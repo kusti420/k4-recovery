@@ -60,7 +60,7 @@ static void SetSdcardUpdateBootloaderMessage() {
 }
 
 // Returns the selected filename, or an empty string.
-std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui) {
+std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images) {
   if (access(path.c_str(), R_OK | X_OK)) {
     PLOG(ERROR) << "error opening " << path;
     return "";
@@ -78,7 +78,8 @@ std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI*
     if (entry.is_directory()) {
       dirs.push_back(name + "/");
     } else if (entry.is_regular_file()) {
-      if (android::base::EndsWithIgnoreCase(name, ".zip") ||
+      if ((images && android::base::EndsWithIgnoreCase(name, ".img")) ||
+          android::base::EndsWithIgnoreCase(name, ".zip") ||
           android::base::EndsWithIgnoreCase(name, ".map")) {
         entries.push_back(name);
       }
@@ -117,7 +118,7 @@ std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI*
     if (new_path.back() == '/') {
       // Recurse down into a subdirectory.
       new_path.pop_back();
-      std::string result = BrowseDirectory(new_path, device, ui);
+      std::string result = BrowseDirectory(new_path, device, ui, images);
       if (!result.empty()) return result;
     } else {
       // Selected a zip file: return the path to the caller.
@@ -213,7 +214,7 @@ InstallResult ApplyFromStorage(Device* device, VolumeInfo& vi) {
   }
 
   std::string path = BrowseDirectory(vi.mPath, device, ui);
-  if (path.empty()) {
+  if (path.empty() || path == "@") {
     VolumeManager::Instance()->volumeUnmount(vi.mId);
     return INSTALL_NONE;
   }

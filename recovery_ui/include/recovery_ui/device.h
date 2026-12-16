@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "ui.h"
+#include "manual_install.h"
 
 class BootState;
 
@@ -73,10 +74,16 @@ class Device {
     SHUTDOWN_FROM_FASTBOOT = 21,
     WIPE_SYSTEM = 100,
     ENABLE_ADB = 101,
+    BACKUP_IMAGE = 110,
+    RESTORE_IMAGE = 111,
+    BROWSE_FILES = 112,
     MENU_BASE = 200,
     MENU_WIPE = 202,
     MENU_ADVANCED = 203,
+    MENU_REBOOT = 204,
   };
+
+  ManualInstall manual_install;
 
   explicit Device(RecoveryUI* ui);
   virtual ~Device();

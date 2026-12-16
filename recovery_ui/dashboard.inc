@@ -1,0 +1,79 @@
+// Included by screen_ui.cpp. Drawing and input share the same 1080 x 2400 layout.
+// All methods run under updateMutex.
+bool ScreenRecoveryUI::HasDashboard() const {
+  return show_text && !fastbootd_logo_enabled_ && menu_ && menu_->IsDashboard() &&
+         ScreenWidth() == 1080 && ScreenHeight() == 2400 && tiles_ && title_ && fish_;
+}
+
+void ScreenRecoveryUI::DrawDashboard() {
+  menu_->SetMenuHeight(9 * (MenuItemHeight() + MenuItemSpacing()));
+  time_t t = time(nullptr);
+  tm local{};
+  localtime_r(&t, &local);
+  char clock[8]{};
+  strftime(clock, sizeof(clock), "%H:%M", &local);
+  gr_color(255, 255, 255, 255);
+  DrawTextLine(75, 58, clock, true);
+  DrawTextLine(790, 58, std::to_string(batt_capacity_) + (charging_ ? "%+" : "%"), true);
+  gr_fill(928, 58, 997, 98);
+  gr_fill(1000, 68, 1006, 88);
+  gr_color(0, 0, 0, 255);
+  gr_fill(933, 63, 992, 93);
+  gr_color(255, 255, 255, 255);
+  int level = std::clamp<int>(batt_capacity_, 0, 100);
+  if (level > 1) gr_fill(936, 66, 936 + 53 * level / 100, 90);
+  int frame = static_cast<int64_t>(now() * 24) % 29;
+  DrawSurface(fish_.get(), 0, 128 * frame, 256, 128, 222, 12);
+  DrawSurface(title_.get(), 0, 0, 1080, 250, 0, 146);
+  for (int i = 0; i < 8; ++i) {
+    DrawSurface(tiles_.get(), 0, 360 * i, 474, 360, custom::x(i), custom::y(i));
+    if (i == menu_->selection()) {
+      gr_color(252, 58, 7, 255);
+      gr_fill(custom::x(i) + 52, custom::y(i) + 334, custom::x(i) + 145, custom::y(i) + 341);
+    }
+  }
+  DrawActivity();
+}
+
+void ScreenRecoveryUI::DrawActivity() {
+  // Never wait on a pipe or follow a symlink supplied in the temporary filesystem.
+  char line[384]{};
+  int fd = open("/tmp/harness.progress", O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+  if (fd >= 0) {
+    if (read(fd, line, sizeof(line) - 1) < 0) line[0] = 0;
+    close(fd);
+  }
+  auto task = custom::activity(line, time(nullptr));
+  std::string label = "Idle";
+  std::string detail = HasDashboard() ? "Tap for recovery logs" : "No active transfer";
+  int percent = 0;
+  if (progressBarType != EMPTY) {
+    label = current_icon_ == ERASING ? "Wiping" : "Working";
+    detail = "Recovery operation";
+    if (progressBarType == DETERMINATE) {
+      percent = std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100);
+      label += " " + std::to_string(percent) + "%";
+    }
+  } else if (!task.state.empty()) {
+    label = task.state + " " + std::to_string(task.percent) + "%";
+    detail = task.file + "  " + std::to_string(task.done / 1048576) + "/" +
+             std::to_string(task.total / 1048576) + " MiB";
+    percent = task.percent;
+  } else if (current_icon_ == ERROR) {
+    label = "Error";
+  }
+  gr_color(38, 21, 17, 255);
+  gr_fill(52, 1990, 1028, 2350);
+  gr_color(255, 113, 74, 255);
+  DrawTextLine(100, 2034, "AI HARNESS", true);
+  gr_color(255, 255, 255, 255);
+  const auto usb = android::base::GetProperty("sys.usb.state", "");
+  DrawTextLine(680, 2034, usb.find("adb") != std::string::npos ? "ADB enabled" : "ADB off", false);
+  DrawTextLine(100, 2115, label, true);
+  DrawTextLine(100, 2260, detail.substr(0, 870 / char_width_), false);
+  gr_color(78, 47, 39, 255);
+  gr_fill(100, 2200, 980, 2218);
+  gr_color(252, 58, 7, 255);
+  if (percent) gr_fill(100, 2200, 100 + 880 * percent / 100, 2218);
+  if (HasDashboard() && menu_->selection() == 8) gr_fill(100, 2320, 193, 2327);
+}

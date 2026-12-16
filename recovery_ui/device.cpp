@@ -31,10 +31,23 @@ typedef std::pair<std::string, Device::BuiltinAction> menu_action_t;
 
 static std::vector<std::string> g_main_header{};
 static std::vector<menu_action_t> g_main_actions{
-  { "Reboot system now", Device::REBOOT },
-  { "Apply update", Device::APPLY_UPDATE },
-  { "Factory reset", Device::MENU_WIPE },
+  { "Install", Device::APPLY_UPDATE },
+  { "Wipe", Device::MENU_WIPE },
+  { "Backup", Device::BACKUP_IMAGE },
+  { "Restore", Device::RESTORE_IMAGE },
+  { "Mount", Device::MOUNT_SYSTEM },
+  { "Files", Device::BROWSE_FILES },
   { "Advanced", Device::MENU_ADVANCED },
+  { "Reboot", Device::MENU_REBOOT },
+  { "Activity logs", Device::VIEW_RECOVERY_LOGS },
+};
+
+static std::vector<std::string> g_reboot_header{ "Reboot" };
+static std::vector<menu_action_t> g_reboot_actions{
+  { "System", Device::REBOOT },
+  { "Recovery", Device::REBOOT_RECOVERY },
+  { "Download mode", Device::REBOOT_BOOTLOADER },
+  { "Power off", Device::SHUTDOWN },
 };
 
 static std::vector<std::string> g_advanced_header{ "Advanced options" };
@@ -101,6 +114,7 @@ const std::vector<std::string>& Device::GetMenuItems() {
 }
 
 const std::vector<std::string>& Device::GetMenuHeaders() {
+  if (current_menu_ == &g_reboot_actions) return g_reboot_header;
   if (current_menu_ == &g_wipe_actions)
       return g_wipe_header;
   if (current_menu_ == &g_advanced_actions)
@@ -113,6 +127,9 @@ Device::BuiltinAction Device::InvokeMenuItem(size_t menu_position) {
 
   if (action > MENU_BASE) {
     switch (action) {
+      case Device::BuiltinAction::MENU_REBOOT:
+        current_menu_ = &g_reboot_actions;
+        break;
       case Device::BuiltinAction::MENU_WIPE:
         current_menu_ = &g_wipe_actions;
         break;

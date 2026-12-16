@@ -15,6 +15,7 @@
  */
 
 #include "recovery_ui/screen_ui.h"
+#include "custom_home.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -597,13 +598,13 @@ void ScreenRecoveryUI::SetColor(UIElement e) const {
       if (fastbootd_logo_enabled_)
         gr_color(0xfd, 0xd8, 0x35, 255);
       else
-        gr_color(0xf8, 0x90, 0xff, 255);
+        gr_color(0xff, 0x71, 0x4a, 255);
       break;
     case UIElement::HEADER:
       if (fastbootd_logo_enabled_)
         gr_color(0xfd, 0xd8,0x35, 255);
       else
-        gr_color(0xf8, 0x90, 0xff, 255);
+        gr_color(0xff, 0x71, 0x4a, 255);
       break;
     case UIElement::MENU:
       gr_color(0xd8, 0xd8, 0xd8, 255);
@@ -612,14 +613,14 @@ void ScreenRecoveryUI::SetColor(UIElement e) const {
       if (fastbootd_logo_enabled_)
         gr_color(0xe6 * 0.20, 0x51 * 0.20, 0x00 * 0.20, 255);
       else
-        gr_color(0x7c * 0.20, 0x4d * 0.20, 0xff * 0.20, 255);
+        gr_color(32, 32, 35, 255);
       break;
     case UIElement::MENU_SEL_BG:
     case UIElement::SCROLLBAR:
       if (fastbootd_logo_enabled_)
         gr_color(0xe6, 0x51, 0x00, 255);
       else
-        gr_color(0x7c, 0x4d, 0xff, 255);
+        gr_color(0xfc, 0x3a, 0x07, 255);
       break;
     case UIElement::MENU_SEL_BG_ACTIVE:
       gr_color(0, 156, 100, 255);
@@ -823,6 +824,8 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
   return HasTouchScreen() ? NO_HELP : HasThreeButtons() ? REGULAR_HELP : LONG_PRESS_HELP;
 }
 
+#include "dashboard.inc"
+
 // Redraws everything on the screen. Does not flip pages. Should only be called with updateMutex
 // locked.
 void ScreenRecoveryUI::draw_screen_locked() {
@@ -835,13 +838,19 @@ void ScreenRecoveryUI::draw_screen_locked() {
   gr_color(0, 0, 0, 255);
   gr_clear();
 
+  if (HasDashboard()) {
+    DrawDashboard();
+    return;
+  }
   draw_menu_and_text_buffer_locked(GetMenuHelpMessage());
+  if (tiles_ && !fastbootd_logo_enabled_) DrawActivity();
   draw_battery_capacity_locked();
 }
 
 // Draws the menu and text buffer on the screen. Should only be called with updateMutex locked.
 void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     const std::vector<std::string>& help_message) {
+  const int bottom = tiles_ && !fastbootd_logo_enabled_ ? 1970 : ScreenHeight();
   int y = margin_height_;
 
   if (menu_) {
@@ -868,7 +877,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     }
     y += menu_->DrawHeader(x, y);
     menu_start_y_ = y + 12; // Skip horizontal rule and some margin
-    menu_->SetMenuHeight(std::max(0, ScreenHeight() - menu_start_y_));
+    menu_->SetMenuHeight(std::max(MenuItemHeight(), bottom - menu_start_y_));
     y += menu_->DrawItems(x, y, ScreenWidth(), IsLongPress());
     if (!help_message.empty()) {
       y -= MenuItemSpacing();
@@ -883,7 +892,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   SetColor(UIElement::LOG);
   int row = text_row_;
   size_t count = 0;
-  for (int ty = ScreenHeight() - margin_height_ - char_height_; ty >= y && count < text_rows_;
+  for (int ty = bottom - margin_height_ - char_height_; ty >= y && count < text_rows_;
        ty -= char_height_, ++count) {
     DrawTextLine(margin_width_, ty, text_[row], false);
     --row;
@@ -1028,13 +1037,19 @@ void ScreenRecoveryUI::BattMonitorThreadLoop() {
 }
 
 void ScreenRecoveryUI::ProgressThreadLoop() {
-  double interval = 1.0 / animation_fps_;
+  double interval = fish_ ? 1.0 / 24 : 1.0 / animation_fps_;
+  double next_poll = 0;
   while (!progress_thread_stopped_) {
     double start = now();
     bool redraw = false;
     {
       std::lock_guard<std::mutex> lg(updateMutex);
 
+      if (HasDashboard()) redraw = true;
+      if (show_text && tiles_ && !fastbootd_logo_enabled_ && start >= next_poll) {
+        next_poll = start + 0.5;
+        redraw = true;
+      }
       // update the installation animation, if active
       // skip this if we have a text overlay (too expensive to update)
       if ((current_icon_ == INSTALLING_UPDATE || current_icon_ == ERASING) && !show_text) {
@@ -1191,6 +1206,11 @@ bool ScreenRecoveryUI::Init(const std::string& locale) {
   // Set up the locale info.
   SetLocale(locale);
 
+  if (ScreenWidth() == 1080 && ScreenHeight() == 2400) {
+    tiles_ = LoadBitmap("custom_tiles");
+    title_ = LoadBitmap("custom_title");
+    fish_ = LoadBitmap("custom_fish");
+  }
   error_icon_ = LoadBitmap("icon_error");
 
   progress_bar_empty_ = LoadBitmap("progress_empty");
@@ -1542,6 +1562,12 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
   int new_sel = Device::kNoAction;
   std::lock_guard<std::mutex> lg(updateMutex);
   if (menu_) {
+    if (HasDashboard()) {
+      int index = custom::hit(point.x(), point.y());
+      if (index < 0) return Device::kNoAction;
+      return menu_->Select(index);
+    }
+    if (tiles_ && !fastbootd_logo_enabled_ && point.y() >= 1970) return Device::kNoAction;
     if (!menu_->IsMain()) {
       // Back arrow hitbox
       const static int logo_width = gr_get_width(lineage_logo_.get());
@@ -1602,8 +1628,11 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
   CHECK(menu != nullptr);
 
   // Starts and displays the menu
-  menu_ = std::move(menu);
-  Redraw();
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    menu_ = std::move(menu);
+    update_screen_locked();
+  }
 
   int selected = menu_->selection();
   int chosen_item = -1;
@@ -1619,8 +1648,9 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
           continue;
         } else {
           LOG(INFO) << "Timed out waiting for key input; rebooting.";
+          std::lock_guard<std::mutex> lg(updateMutex);
           menu_.reset();
-          Redraw();
+          update_screen_locked();
           return static_cast<size_t>(KeyError::TIMED_OUT);
         }
       }
@@ -1694,8 +1724,8 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
     }
   }
 
+  std::lock_guard<std::mutex> lg(updateMutex);
   menu_.reset();
-
   return chosen_item;
 }
 

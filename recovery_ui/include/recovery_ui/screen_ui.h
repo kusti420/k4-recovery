@@ -110,6 +110,7 @@ class Menu {
   virtual int DrawItems(int x, int y, int screen_width, bool long_press) const = 0;
   virtual size_t ItemsCount() const = 0;
   virtual bool IsMain() const = 0;
+  virtual bool IsDashboard() const { return false; }
   virtual void SetMenuHeight(int height) = 0;
 
  protected:
@@ -139,6 +140,12 @@ class TextMenu : public Menu {
   bool IsMain() const override {
     // Main menus have no headers
     return text_headers_.size() == 0;
+  }
+
+  bool IsDashboard() const override {
+    static const std::vector<std::string> home{
+        "Install", "Wipe", "Backup", "Restore", "Mount", "Files", "Advanced", "Reboot", "Activity logs"};
+    return IsMain() && text_items_ == home;
   }
 
   bool wrappable() const {
@@ -476,6 +483,10 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::unique_ptr<GRSurface> wipe_data_confirmation_text_;
   std::unique_ptr<GRSurface> wipe_data_menu_header_text_;
 
+  bool HasDashboard() const;
+  void DrawDashboard();
+  void DrawActivity();
+  std::unique_ptr<GRSurface> tiles_, fish_, title_;
   std::unique_ptr<GRSurface> lineage_logo_;
   std::unique_ptr<GRSurface> back_icon_;
   std::unique_ptr<GRSurface> back_icon_sel_;

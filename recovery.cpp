@@ -58,6 +58,9 @@
 #include "otautil/sysutil.h"
 #include "recovery_ui/screen_ui.h"
 #include "recovery_ui/ui.h"
+#include "recovery_ui/custom_files.h"
+#include "recovery_ui/custom_image.h"
+#include "recovery_ui/custom_backup.h"
 #include "recovery_utils/battery_utils.h"
 #include "recovery_utils/logging.h"
 #include "recovery_utils/roots.h"
@@ -178,37 +181,6 @@ bool ask_to_ab_reboot(Device* device) {
                 "Do you want to reboot to recovery now?");
 }
 
-bool ask_to_continue_unverified(Device* device) {
-  if (get_build_type() == "user") {
-    return false;
-  } else {
-    device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
-    return yes_no(device, "Signature verification failed", "Install anyway?");
-  }
-}
-
-bool ask_to_continue_downgrade(Device* device) {
-  if (get_build_type() == "user") {
-    return false;
-  } else {
-    device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
-    return yes_no(device, "This package will downgrade your system", "Install anyway?");
-  }
-}
-
-bool ask_to_continue_spl_downgrade(Device* device) {
-  if (get_build_type() == "user") {
-    return false;
-  } else {
-    device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
-    return yes_no(device,
-      "WARNING: Security patch level downgrade detected. "
-      "This may require formatting data. "
-      "Device may brick if hardware rollback protection is enabled. ",
-      "Install anyway?");
-  }
-}
-
 static bool ask_to_wipe_data(Device* device) {
   std::vector<std::string> headers{ "Format user data?", "This includes internal storage.", "THIS CANNOT BE UNDONE!" };
   std::vector<std::string> items{ " Cancel", " Format data" };
@@ -239,23 +211,58 @@ bool ask_to_cancel_ota(Device* device) {
   return (chosen_item == 1);
 }
 
+static InstallResult InstallLocal(Device* device) {
+  auto ui = device->GetUI();
+  auto path = BrowseDirectory("/", device, ui, true);
+  if (path.empty() || path == "@") return INSTALL_NONE;
+  if (!android::base::EndsWithIgnoreCase(path, ".img")) {
+    if (android::base::EndsWithIgnoreCase(path, ".map")) path = "@" + path;
+    return InstallWithFuseFromPath(path, device);
+  }
+  auto chosen = ui->ShowMenu(
+      { "Flash image", path }, { "Cancel", "Boot", "Recovery" }, 0, true,
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+  if (chosen != 1 && chosen != 2) return INSTALL_NONE;
+  const char* target = chosen == 1 ? "/dev/block/bootdevice/by-name/boot"
+                                   : "/dev/block/bootdevice/by-name/recovery";
+  android::base::unique_fd input(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+  android::base::unique_fd output(open(target, O_RDWR | O_CLOEXEC));
+  uint64_t capacity = 0;
+  struct stat st{};
+  if (input.get() < 0 || output.get() < 0 || fstat(output.get(), &st) || !S_ISBLK(st.st_mode) ||
+      ioctl(output.get(), BLKGETSIZE64, &capacity)) {
+    ui->Print("Could not open image or target.\n");
+    return INSTALL_ERROR;
+  }
+  ui->SetEnableReboot(false);
+  ui->SetProgressType(RecoveryUI::DETERMINATE);
+  ui->ShowProgress(1, 0);
+  bool ok = custom::flash(input.get(), output.get(), capacity, [ui](float p) { ui->SetProgress(p); });
+  ui->SetProgressType(RecoveryUI::EMPTY);
+  ui->SetEnableReboot(true);
+  ui->Print("%s\n", ok ? "Image verified" : "Image write failed. Check target before reboot.");
+  return ok ? INSTALL_SUCCESS : INSTALL_ERROR;
+}
+
 static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* reboot_action){
   RecoveryUI* ui = device->GetUI();
   std::vector<std::string> headers{ "Apply update" };
   std::vector<std::string> items;
 
   const int item_sideload = 0;
-  const int item_virtiofs = 1;
+  const int item_local = 1;
+  const int item_virtiofs = 2;
   unsigned int non_storage_items;
   std::vector<VolumeInfo> volumes;
 
   InstallResult status = INSTALL_NONE;
 
   for (;;) {
-    non_storage_items = 1; // ADB sideload, at least
+    non_storage_items = 2;
 
     items.clear();
-    items.push_back("Apply from ADB");
+    items.push_back("ADB sideload");
+    items.push_back("Browse ZIP or image");
 
     if (InitializeVirtiofs()) {
       non_storage_items++;
@@ -288,9 +295,12 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
 
     if (chosen == item_sideload) {
       status = ApplyFromAdb(device, false /* rescue_mode */, reboot_action);
-    } else if (chosen == item_virtiofs && InitializeVirtiofs()) {
+    } else if (chosen == item_local) {
+      status = InstallLocal(device);
+    } else if (chosen == item_virtiofs && non_storage_items == 3) {
       status = ApplyFromVirtiofs(device);
     } else {
+      if (chosen < non_storage_items || chosen >= items.size()) return INSTALL_NONE;
       status = ApplyFromStorage(device, volumes[chosen - non_storage_items]);
     }
     break;
@@ -537,6 +547,14 @@ change_menu:
             : device->InvokeMenuItem(chosen_item);
 
     switch (chosen_action) {
+      case Device::BACKUP_IMAGE:
+      case Device::RESTORE_IMAGE:
+        CustomBackup(device, chosen_action == Device::RESTORE_IMAGE);
+        break;
+      case Device::BROWSE_FILES:
+        CustomFiles(device);
+        break;
+      case Device::MENU_REBOOT:
       case Device::MENU_BASE:
       case Device::MENU_WIPE:
       case Device::MENU_ADVANCED:
@@ -615,8 +633,10 @@ change_menu:
           ui->ShowText(false);
           status = ApplyFromAdb(device, true /* rescue_mode */, &reboot_action);
         } else if (chosen_action == Device::APPLY_ADB_SIDELOAD) {
+          ManualInstall::Selection selection(device->manual_install);
           status = ApplyFromAdb(device, false /* rescue_mode */, &reboot_action);
         } else if (chosen_action == Device::APPLY_UPDATE) {
+          ManualInstall::Selection selection(device->manual_install);
           status = apply_update_menu(device, &reboot_action);
         }
 
@@ -1072,6 +1092,21 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
 
   // Save logs and clean up before rebooting or shutting down.
   FinishRecovery(ui);
+  // Read back after upstream cleanup. A stuck command would immediately re-enter recovery.
+  while (next_action == Device::REBOOT) {
+    bootloader_message boot{};
+    std::string err;
+    if (read_bootloader_message(&boot, &err) &&
+        strncmp(boot.command, "boot-recovery", sizeof(boot.command)) != 0) break;
+    LOG(ERROR) << "Cannot verify normal boot: " << err;
+    ui->ShowText(true);
+    auto choice = ui->ShowMenu(
+        { "System boot blocked", "Recovery flag still set or unreadable" },
+        { "Retry cleanup", "Power off" }, 0, true,
+        std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    if (choice != 0) next_action = Device::SHUTDOWN;
+    else FinishRecovery(ui);
+  }
 
   volmgr->unmountAll();
   volmgr->stop();

@@ -26,7 +26,7 @@
 
 using android::volmgr::VolumeInfo;
 
-std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui);
+std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images = false);
 
 // Starts FUSE with the package from |path| as the data source. And installs the package from
 // |FUSE_SIDELOAD_HOST_PATHNAME|. The |path| can point to the location of a package zip file or a

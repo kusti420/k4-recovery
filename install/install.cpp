@@ -66,10 +66,6 @@ using namespace std::chrono_literals;
 
 bool ask_to_ab_reboot(Device* device);
 bool ask_to_cancel_ota(Device* device);
-bool ask_to_continue_unverified(Device* device);
-bool ask_to_continue_downgrade(Device* device);
-bool ask_to_continue_spl_downgrade(Device* device);
-
 static constexpr int kRecoveryApiVersion = 3;
 // We define RECOVERY_API_VERSION in Android.mk, which will be picked up by build system and packed
 // into target_files.zip. Assert the version defined in code and in Android.mk are consistent.
@@ -200,7 +196,9 @@ static bool CheckAbSpecificMetadata(const std::map<std::string, std::string>& me
   }
   const auto post_build = get_value(metadata, "post-build");
   const auto build_fingerprint = android::base::Tokenize(post_build, "/");
-  if (!build_fingerprint.empty() && android::base::GetProperty("ro.build.type", "") == "user") {
+  const bool manual = ui && ui->GetDevice() && ui->GetDevice()->manual_install.active();
+  if (!manual && !build_fingerprint.empty() &&
+      android::base::GetProperty("ro.build.type", "") == "user") {
     const auto& post_build_tag = build_fingerprint.back();
     const auto build_tag = android::base::GetProperty("ro.build.tags", "");
     if (build_tag != post_build_tag) {
@@ -211,7 +209,7 @@ static bool CheckAbSpecificMetadata(const std::map<std::string, std::string>& me
   }
 
   if (!spl_downgrade_approved && undeclared_downgrade &&
-      !(ui->IsTextVisible() && ask_to_continue_downgrade(ui->GetDevice()))) {
+      !manual) {
     return false;
   }
 
@@ -434,18 +432,13 @@ static InstallResult TryUpdateBinary(Package* package, bool* wipe_cache,
   bool device_supports_virtual_ab = android::base::GetBoolProperty("ro.virtual_ab.enabled", false);
 
   bool spl_downgrade_approved = false;
-  const auto allow_spl_downgrade =
-      android::base::GetBoolProperty("persist.vendor.recovery_allow_spl_downgrade", false);
   const auto current_spl = android::base::GetProperty("ro.build.version.security_patch", "");
   if (ViolatesSPLDowngrade(zip, current_spl)) {
-    if (!allow_spl_downgrade || !ui->IsTextVisible()) {
+    if (!device->manual_install.active()) {
       LOG(ERROR) << "Denying OTA because it's SPL downgrade";
       return INSTALL_ERROR;
     }
-    if (!ask_to_continue_spl_downgrade(device)) {
-      LOG(ERROR) << "User denied SPL downgrade";
-      return INSTALL_ERROR;
-    }
+    LOG(WARNING) << "Manual install requests a security patch downgrade";
     spl_downgrade_approved = true;
   }
 
@@ -663,10 +656,12 @@ static InstallResult VerifyAndInstallPackage(Package* package, bool* wipe_cache,
 
   // Verify package.
   if (!verify_package(package, ui)) {
-    log_buffer->push_back(android::base::StringPrintf("error: %d", kZipVerificationFailure));
-    if (!ui->IsTextVisible() || !ask_to_continue_unverified(ui->GetDevice())) {
-        return INSTALL_CORRUPT;
+    if (!device->manual_install.active()) {
+      log_buffer->push_back(android::base::StringPrintf("error: %d", kZipVerificationFailure));
+      return INSTALL_CORRUPT;
     }
+    log_buffer->push_back("Manual install: package signature unverified");
+    ui->Print("Signature unverified. Continuing manual installation.\n");
   }
 
   // Verify and install the contents of the package.
