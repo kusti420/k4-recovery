@@ -824,6 +824,8 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
   return HasTouchScreen() ? NO_HELP : HasThreeButtons() ? REGULAR_HELP : LONG_PRESS_HELP;
 }
 
+static constexpr int kActivityTop = 1970;
+
 #include "dashboard.inc"
 
 // Redraws everything on the screen. Does not flip pages. Should only be called with updateMutex
@@ -850,7 +852,7 @@ void ScreenRecoveryUI::draw_screen_locked() {
 // Draws the menu and text buffer on the screen. Should only be called with updateMutex locked.
 void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     const std::vector<std::string>& help_message) {
-  const int bottom = tiles_ && !fastbootd_logo_enabled_ ? 1970 : ScreenHeight();
+  const int bottom = tiles_ && !fastbootd_logo_enabled_ ? kActivityTop : ScreenHeight();
   int y = margin_height_;
 
   if (menu_) {
@@ -1207,9 +1209,19 @@ bool ScreenRecoveryUI::Init(const std::string& locale) {
   SetLocale(locale);
 
   if (ScreenWidth() == 1080 && ScreenHeight() == 2400) {
-    tiles_ = LoadBitmap("custom_tiles");
-    title_ = LoadBitmap("custom_title");
-    fish_ = LoadBitmap("custom_fish");
+    // gr_blit checks destination bounds only. Reject the entire dashboard
+    // if any sprite sheet is missing or has incompatible frame dimensions.
+    auto sprite = [this](const char* name, size_t width, size_t height) {
+      auto image = LoadBitmap(name);
+      if (image && (image->width != width || image->height != height)) {
+        LOG(ERROR) << "Unexpected sprite dimensions for " << name;
+        image.reset();
+      }
+      return image;
+    };
+    title_ = sprite("custom_title", 1080, 250);
+    fish_ = sprite("custom_fish", 256, 128 * 29);
+    if (title_ && fish_) tiles_ = sprite("custom_tiles", 474, 360 * 8);
   }
   error_icon_ = LoadBitmap("icon_error");
 
@@ -1403,64 +1415,115 @@ void ScreenRecoveryUI::ClearText() {
   }
 }
 
+static Point TouchPosition(const Point& p, int width, int height) {
+  Point point;
+
+  const auto scaleX = static_cast<double>(p.x()) / width;
+  const auto scaleY = static_cast<double>(p.y()) / height;
+
+  // Correct position for touch rotation
+  switch (gr_touch_rotation()) {
+    case GRRotation::NONE:
+      point.x(width * scaleX);
+      point.y(height * scaleY);
+      break;
+    case GRRotation::RIGHT:
+      point.x(width * scaleY);
+      point.y(height - (height * scaleX));
+      break;
+    case GRRotation::DOWN:
+      point.x(width - (width * scaleX));
+      point.y(height - (height * scaleY));
+      break;
+    case GRRotation::LEFT:
+      point.x(width - (width * scaleY));
+      point.y(height * scaleX);
+      break;
+  }
+
+  // Correct position for overscan
+  point.x(point.x() - gr_overscan_offset_x());
+  point.y(point.y() - gr_overscan_offset_y());
+  return point;
+}
+
 void ScreenRecoveryUI::ShowFile(FILE* fp) {
-  std::vector<off_t> offsets;
-  offsets.push_back(ftello(fp));
-  ClearText();
+  // Match draw_menu_and_text_buffer_locked, which reserves the activity bar.
+  int bottom;
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    bottom = tiles_ && !fastbootd_logo_enabled_ ? kActivityTop : ScreenHeight();
+  }
+  const int height = bottom - 2 * margin_height_;
+  if (height < 2 * char_height_ || text_cols_ == 0) return;
+  const auto rows = std::min(text_rows_, static_cast<size_t>(height / char_height_));
+  if (rows < 2) return;
 
-  struct stat sb;
+  std::vector<off_t> offsets{ ftello(fp) };
+  struct stat sb{};
   fstat(fileno(fp), &sb);
-
-  bool show_prompt = false;
-  while (true) {
-    if (show_prompt) {
-      PrintOnScreenOnly("--(%d%% of %d bytes)--",
-                        static_cast<int>(100 * (double(ftello(fp)) / double(sb.st_size))),
-                        static_cast<int>(sb.st_size));
-      Redraw();
-      while (show_prompt) {
-        show_prompt = false;
-        InputEvent evt = WaitInputEvent();
-        if (evt.type() == EventType::EXTRA) {
-          if (evt.key() == static_cast<int>(KeyError::INTERRUPTED)) {
-            return;
-          }
-        }
-        if (evt.type() != EventType::KEY) {
-          show_prompt = true;
-          continue;
-        }
-        if (evt.key() == KEY_POWER || evt.key() == KEY_ENTER || evt.key() == KEY_BACKSPACE ||
-            evt.key() == KEY_BACK || evt.key() == KEY_HOMEPAGE ||
-            evt.key() == KEY_ESC || evt.key() == KEY_LEFTMETA || evt.key() == KEY_RIGHTMETA) {
-          return;
-        } else if (evt.key() == KEY_UP || evt.key() == KEY_VOLUMEUP || evt.key() == KEY_SCROLLUP ||
-                   evt.key() == KEY_PAGEUP) {
-          if (offsets.size() <= 1) {
-            show_prompt = true;
-          } else {
-            offsets.pop_back();
-            fseek(fp, offsets.back(), SEEK_SET);
-          }
-        } else {
-          if (feof(fp)) {
-            return;
-          }
-          offsets.push_back(ftello(fp));
-        }
+  for (;;) {
+    // Read without holding the render lock. Publish a complete page in one go.
+    std::vector<std::string> page(rows);
+    for (size_t row = 0; row < rows - 1; ++row) {
+      auto& line = page[row];
+      while (line.size() < text_cols_) {
+        const int ch = getc(fp);
+        if (ch == EOF || ch == '\n') break;
+        line.push_back(ch);
       }
-      ClearText();
+      if (feof(fp) || ferror(fp)) break;
+    }
+    const off_t offset = ftello(fp);
+    const bool end = feof(fp) || ferror(fp) || (sb.st_size > 0 && offset >= sb.st_size);
+    std::string status;
+    if (ferror(fp)) {
+      status = "Read error";
+    } else if (end) {
+      status = "End";
+    } else if (sb.st_size > 0 && offset >= 0) {
+      status = std::to_string(static_cast<int>(100.0 * offset / sb.st_size)) + "%";
+    }
+    page.back() = "Left: prev | Center: close | Right: next  " + status;
+    {
+      std::lock_guard<std::mutex> lg(updateMutex);
+      for (size_t row = 0; row < rows; ++row) {
+        const auto count = page[row].copy(text_[row], text_cols_);
+        text_[row][count] = '\0';
+      }
+      text_row_ = rows - 1;
+      text_col_ = 0;
+      update_screen_locked();
     }
 
-    int ch = getc(fp);
-    if (ch == EOF) {
-      while (text_row_ < text_rows_ - 1) PutChar('\n');
-      show_prompt = true;
-    } else {
-      PutChar(ch);
-      if (text_col_ == 0 && text_row_ >= text_rows_ - 1) {
-        show_prompt = true;
+    for (;;) {
+      const auto evt = WaitInputEvent();
+      if (evt.type() == EventType::EXTRA) {
+        if (evt.key() == static_cast<int>(KeyError::INTERRUPTED)) return;
+        continue;
       }
+      int key;
+      if (evt.type() == EventType::TOUCH) {
+        const auto point = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
+        if (point.y() >= bottom) continue;
+        if (point.x() < ScreenWidth() / 3) key = KEY_PAGEUP;
+        else if (point.x() >= 2 * ScreenWidth() / 3) key = KEY_PAGEDOWN;
+        else return;
+      } else {
+        key = evt.key();
+      }
+      if (key == KEY_POWER || key == KEY_ENTER || key == KEY_BACKSPACE || key == KEY_BACK ||
+          key == KEY_HOMEPAGE || key == KEY_ESC || key == KEY_LEFTMETA || key == KEY_RIGHTMETA) {
+        return;
+      }
+      if (key == KEY_UP || key == KEY_VOLUMEUP || key == KEY_SCROLLUP || key == KEY_PAGEUP) {
+        if (offsets.size() <= 1 || fseeko(fp, offsets[offsets.size() - 2], SEEK_SET)) continue;
+        offsets.pop_back();
+      } else {
+        if (end) return;
+        offsets.push_back(offset);
+      }
+      break;
     }
   }
 }
@@ -1472,16 +1535,18 @@ void ScreenRecoveryUI::ShowFile(const std::string& filename) {
     return;
   }
 
+  std::unique_lock<std::mutex> lock(updateMutex);
   char** old_text = text_;
-  size_t old_text_col = text_col_;
-  size_t old_text_row = text_row_;
-
-  // Swap in the alternate screen and clear it.
+  const auto old_text_col = text_col_;
+  const auto old_text_row = text_row_;
   text_ = file_viewer_text_;
-  ClearText();
+  for (size_t row = 0; row < text_rows_; ++row) text_[row][0] = '\0';
+  text_col_ = text_row_ = 0;
+  lock.unlock();
 
   ShowFile(fp.get());
 
+  lock.lock();
   text_ = old_text;
   text_col_ = old_text_col;
   text_row_ = old_text_row;
@@ -1530,35 +1595,7 @@ int ScreenRecoveryUI::SelectMenu(int sel) {
 }
 
 int ScreenRecoveryUI::SelectMenu(const Point& p) {
-  Point point;
-
-  const auto scaleX = static_cast<double>(p.x()) / ScreenWidth();
-  const auto scaleY = static_cast<double>(p.y()) / ScreenHeight();
-
-  // Correct position for touch rotation
-  switch (gr_touch_rotation()) {
-    case GRRotation::NONE:
-      point.x(ScreenWidth() * scaleX);
-      point.y(ScreenHeight() * scaleY);
-      break;
-    case GRRotation::RIGHT:
-      point.x(ScreenWidth() * scaleY);
-      point.y(ScreenHeight() - (ScreenHeight() * scaleX));
-      break;
-    case GRRotation::DOWN:
-      point.x(ScreenWidth() - (ScreenWidth() * scaleX));
-      point.y(ScreenHeight() - (ScreenHeight() * scaleY));
-      break;
-    case GRRotation::LEFT:
-      point.x(ScreenWidth() - (ScreenWidth() * scaleY));
-      point.y(ScreenHeight() * scaleX);
-      break;
-  }
-
-  // Correct position for overscan
-  point.x(point.x() - gr_overscan_offset_x());
-  point.y(point.y() - gr_overscan_offset_y());
-
+  const auto point = TouchPosition(p, ScreenWidth(), ScreenHeight());
   int new_sel = Device::kNoAction;
   std::lock_guard<std::mutex> lg(updateMutex);
   if (menu_) {
@@ -1567,7 +1604,7 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
       if (index < 0) return Device::kNoAction;
       return menu_->Select(index);
     }
-    if (tiles_ && !fastbootd_logo_enabled_ && point.y() >= 1970) return Device::kNoAction;
+    if (tiles_ && !fastbootd_logo_enabled_ && point.y() >= kActivityTop) return Device::kNoAction;
     if (!menu_->IsMain()) {
       // Back arrow hitbox
       const static int logo_width = gr_get_width(lineage_logo_.get());
