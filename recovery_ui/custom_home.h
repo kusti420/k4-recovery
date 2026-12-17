@@ -15,6 +15,7 @@ constexpr int hit(int px, int py) {
 }
 
 struct Activity {
+  time_t updated = 0;
   int percent = 0;
   std::string state;
   std::string file;
@@ -34,6 +35,11 @@ inline Activity activity(const std::string& line, time_t now) {
   } else if ((a.state != "Done" && a.state != "Failed") || now - timestamp > 20) {
     return {};
   }
+  a.updated = timestamp;
   return a;
+}
+inline bool prefer_push(const Activity& task, const Activity& push) {
+  if (push.state.empty() || task.state == "Running" || task.state == "Verifying") return false;
+  return push.state == "Running" || task.state.empty() || push.updated > task.updated;
 }
 }  // namespace custom

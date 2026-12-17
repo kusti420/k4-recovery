@@ -37,13 +37,20 @@ void ScreenRecoveryUI::DrawDashboard() {
 
 void ScreenRecoveryUI::DrawActivity() {
   // Never wait on a pipe or follow a symlink supplied in the temporary filesystem.
-  char line[384]{};
-  int fd = open("/tmp/harness.progress", O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
-  if (fd >= 0) {
-    if (read(fd, line, sizeof(line) - 1) < 0) line[0] = 0;
-    close(fd);
-  }
-  auto task = custom::activity(line, time(nullptr));
+  const auto timestamp = time(nullptr);
+  auto read_activity = [timestamp](const char* path) {
+    char line[384]{};
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd >= 0) {
+      if (read(fd, line, sizeof(line) - 1) < 0) line[0] = 0;
+      close(fd);
+    }
+    return custom::activity(line, timestamp);
+  };
+  auto task = read_activity("/tmp/harness.progress");
+  auto push = read_activity("/tmp/adb.progress");
+  bool raw = custom::prefer_push(task, push);
+  bool pulse = false;
   std::string label = "Idle";
   std::string detail = HasDashboard() ? "Tap for recovery logs" : "No active transfer";
   int percent = 0;
@@ -54,6 +61,11 @@ void ScreenRecoveryUI::DrawActivity() {
       percent = std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100);
       label += " " + std::to_string(percent) + "%";
     }
+  } else if (raw) {
+    label = "ADB push  " + push.state;
+    detail = std::to_string(push.done / 1024) + " KiB received";
+    pulse = push.state == "Running";
+    if (push.state == "Done") percent = 100;
   } else if (!task.state.empty()) {
     label = task.state + " " + std::to_string(task.percent) + "%";
     detail = task.file + "  " + std::to_string(task.done / 1048576) + "/" +
@@ -74,6 +86,10 @@ void ScreenRecoveryUI::DrawActivity() {
   gr_color(78, 47, 39, 255);
   gr_fill(100, 2200, 980, 2218);
   gr_color(252, 58, 7, 255);
+  if (pulse) {
+    int left = 100 + static_cast<int64_t>(now() * 420) % 700;
+    gr_fill(left, 2200, left + 180, 2218);
+  }
   if (percent) gr_fill(100, 2200, 100 + 880 * percent / 100, 2218);
   if (HasDashboard() && menu_->selection() == 8) gr_fill(100, 2320, 193, 2327);
 }
