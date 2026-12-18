@@ -77,7 +77,7 @@ void ScreenRecoveryUI::DrawActivity() {
   gr_color(38, 21, 17, 255);
   gr_fill(52, 1990, 1028, 2350);
   gr_color(255, 113, 74, 255);
-  DrawTextLine(100, 2034, "AI HARNESS", true);
+  DrawTextLine(100, 2034, "ACTIVITY", true);
   gr_color(255, 255, 255, 255);
   const auto usb = android::base::GetProperty("sys.usb.state", "");
   DrawTextLine(680, 2034, usb.find("adb") != std::string::npos ? "ADB enabled" : "ADB off", false);
