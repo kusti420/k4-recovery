@@ -12,3 +12,8 @@ python3 tests/custom/transfer.py
 g++ -std=c++17 -Wall -Wextra -Werror tests/custom/render.cpp -o "$work/render" $(pkg-config --cflags --libs cairo)
 "$work/render" "$work/home.png"
 echo "PASS dashboard rendering and camera clearance"
+g++ -std=c++17 -Wall -Wextra -Werror tests/custom/pages.cpp -o "$work/pages" $(pkg-config --cflags --libs cairo)
+pages=${PAGES_OUT:-$work}
+mkdir -p "$pages"
+"$work/pages" "$pages"
+echo "PASS sub page rendering, row pitch and camera clearance"

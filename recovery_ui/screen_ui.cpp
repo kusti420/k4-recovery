@@ -587,6 +587,7 @@ void ScreenRecoveryUI::draw_foreground_locked() {
    fastbootd dark: #E65100
    fastboot light: #FDD835 */
 void ScreenRecoveryUI::SetColor(UIElement e) const {
+  last_color_ = e;
   switch (e) {
     case UIElement::BATTERY_LOW:
       if (fastbootd_logo_enabled_)
@@ -626,7 +627,9 @@ void ScreenRecoveryUI::SetColor(UIElement e) const {
       gr_color(0, 156, 100, 255);
       break;
     case UIElement::MENU_SEL_FG:
-      if (fastbootd_logo_enabled_)
+      if (Styled())
+        gr_color(255, 255, 255, 255);
+      else if (fastbootd_logo_enabled_)
         gr_color(0, 0, 0, 255);
       else
         gr_color(0xd8, 0xd8, 0xd8, 255);
@@ -739,11 +742,25 @@ void ScreenRecoveryUI::DrawSurface(const GRSurface* surface, int sx, int sy, int
 }
 
 int ScreenRecoveryUI::DrawHorizontalRule(int y) const {
+  if (Styled()) {
+    gr_color(46, 46, 50, 255);
+    gr_fill(52, y + 4, ScreenWidth() - 52, y + 6);
+    SetColor(last_color_);  // GraphicMenu draws the next item in the caller's colour.
+    return 8;
+  }
   gr_fill(0, y + 4, ScreenWidth(), y + 6);
   return 8;
 }
 
 void ScreenRecoveryUI::DrawHighlightBar(int x, int y, int width, int height) const {
+  if (Styled()) {
+    // Same box as the stock bar, so touch rows and key paging are unchanged.
+    DrawCard(x, y, width, height,
+             last_color_ == UIElement::MENU_SEL_BG_ACTIVE ? 2
+             : last_color_ == UIElement::MENU_SEL_BG      ? 1
+                                                          : 0);
+    return;
+  }
   if (y + height > ScreenHeight())
     height = ScreenHeight() - y;
   gr_fill(x, y, x + width, y + height);
@@ -824,8 +841,6 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
   return HasTouchScreen() ? NO_HELP : HasThreeButtons() ? REGULAR_HELP : LONG_PRESS_HELP;
 }
 
-static constexpr int kActivityTop = 1970;
-
 #include "dashboard.inc"
 
 // Redraws everything on the screen. Does not flip pages. Should only be called with updateMutex
@@ -833,6 +848,10 @@ static constexpr int kActivityTop = 1970;
 void ScreenRecoveryUI::draw_screen_locked() {
   if (!show_text) {
     draw_background_locked();
+    if (Styled()) {
+      DrawPageHeader(false, false);
+      if (max_stage == -1) DrawActivity();
+    }
     draw_foreground_locked();
     return;
   }
@@ -846,7 +865,7 @@ void ScreenRecoveryUI::draw_screen_locked() {
   }
   draw_menu_and_text_buffer_locked(GetMenuHelpMessage());
   if (tiles_ && !fastbootd_logo_enabled_) DrawActivity();
-  draw_battery_capacity_locked();
+  if (!Styled()) draw_battery_capacity_locked();
 }
 
 // Draws the menu and text buffer on the screen. Should only be called with updateMutex locked.
@@ -855,7 +874,11 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   const int bottom = tiles_ && !fastbootd_logo_enabled_ ? kActivityTop : ScreenHeight();
   int y = margin_height_;
 
-  if (menu_) {
+  if (Styled()) {
+    DrawPageHeader(menu_ && !menu_->IsMain(), menu_ && menu_->selection() == -1);
+    y = kPageTop;
+    if (!menu_) DrawCard(0, y - 16, ScreenWidth(), bottom - y + 16, 0);
+  } else if (menu_) {
     auto& logo = fastbootd_logo_enabled_ ? fastbootd_logo_ : lineage_logo_;
     auto logo_width = gr_get_width(logo.get());
     auto logo_height = gr_get_height(logo.get());
@@ -871,7 +894,9 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
       gr_blit(back_icon_sel_ && menu_->selection() == -1 ? back_icon_sel_.get() : back_icon_.get(),
               0, 0, icon_w, icon_h, icon_x, icon_y);
     }
+  }
 
+  if (menu_) {
     int x = margin_width_ + kMenuIndent;
     if (!title_lines_.empty()) {
       SetColor(UIElement::INFO);
@@ -968,7 +993,8 @@ void ScreenRecoveryUI::update_screen_locked() {
 // Updates only the progress bar, if possible, otherwise redraws the screen.
 // Should only be called with updateMutex locked.
 void ScreenRecoveryUI::update_progress_locked() {
-  if (show_text || !pagesIdentical) {
+  // Styled pages carry the Activity panel, which must follow the progress too.
+  if (show_text || !pagesIdentical || Styled()) {
     draw_screen_locked();  // Must redraw the whole screen
     pagesIdentical = true;
   } else {
@@ -1449,12 +1475,13 @@ static Point TouchPosition(const Point& p, int width, int height) {
 
 void ScreenRecoveryUI::ShowFile(FILE* fp) {
   // Match draw_menu_and_text_buffer_locked, which reserves the activity bar.
-  int bottom;
+  int bottom, top;
   {
     std::lock_guard<std::mutex> lg(updateMutex);
     bottom = tiles_ && !fastbootd_logo_enabled_ ? kActivityTop : ScreenHeight();
+    top = Styled() ? kPageTop : margin_height_;
   }
-  const int height = bottom - 2 * margin_height_;
+  const int height = bottom - top - margin_height_;
   if (height < 2 * char_height_ || text_cols_ == 0) return;
   const auto rows = std::min(text_rows_, static_cast<size_t>(height / char_height_));
   if (rows < 2) return;
@@ -1605,7 +1632,12 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
       return menu_->Select(index);
     }
     if (tiles_ && !fastbootd_logo_enabled_ && point.y() >= kActivityTop) return Device::kNoAction;
-    if (!menu_->IsMain()) {
+    if (!menu_->IsMain() && Styled()) {
+      if (point.x() >= kBackX && point.x() <= kBackX + kBackSize && point.y() >= kBackY &&
+          point.y() <= kBackY + kBackSize) {
+        return Device::kGoBack;
+      }
+    } else if (!menu_->IsMain()) {
       // Back arrow hitbox
       const static int logo_width = gr_get_width(lineage_logo_.get());
       const static int logo_height = gr_get_height(lineage_logo_.get());

@@ -1,0 +1,97 @@
+// Render every sub page shape with the shared header, cards and Activity panel.
+// The menu loop mirrors TextMenu::DrawItems: same pitch, same highlight boxes,
+// so the rows drawn here are the rows SelectMenu hits.
+#include <string>
+#include <vector>
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#include "mock_ui.h"
+
+// font_menu.png is 2592x96: 48 px glyphs. MenuItemPadding() = char height, spacing 8.
+constexpr int kCharH = 48, kPad = kCharH, kSpacing = 8, kItemH = kCharH + 2 * kPad;
+
+struct Page {
+  const char* name;
+  std::vector<std::string> headers, items, log;
+  int selection = 0;
+  bool long_press = false;
+  int progress = -1;  // graphics mode: -1 none
+};
+
+void text(ScreenRecoveryUI& ui, int x, int y, const std::string& s, int r, int g, int b) {
+  gr_color(r, g, b, 255);
+  ui.DrawTextLine(x, y, s, false);
+}
+
+void draw(ScreenRecoveryUI& ui, const Page& p) {
+  gr_color(0, 0, 0, 255);
+  cairo_paint(ctx);
+  const bool menu = !p.items.empty();
+  ui.DrawPageHeader(menu, menu && p.selection == -1);
+  int y = kPageTop, x = 24;
+  if (!menu && p.progress < 0) ui.DrawCard(0, y - 16, 1080, kActivityTop - y + 16, 0);
+  for (auto& h : p.headers) { text(ui, x, y + kPad / 2, h, 0xff, 0x71, 0x4a); y += kCharH + kPad; }
+  if (menu) {
+    const int start = y + 12;
+    y += 12;
+    for (size_t i = 0; i < p.items.size(); ++i) {
+      const bool sel = static_cast<int>(i) == p.selection;
+      ui.DrawCard(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, sel ? (p.long_press ? 2 : 1) : 0);
+      // Touch row from SelectMenu for the card centre must be this item.
+      assert((y + kItemH / 2 - start) / (kItemH + kSpacing) == static_cast<int>(i));
+      if (sel) text(ui, kPad * 2 + x, y + kPad, p.items[i], 255, 255, 255);
+      else text(ui, kPad * 2 + x, y + kPad, p.items[i], 0xd8, 0xd8, 0xd8);
+      y += kItemH + kSpacing;
+    }
+    assert(y <= kActivityTop);
+  }
+  int ty = kActivityTop - kCharH;
+  for (auto it = p.log.rbegin(); it != p.log.rend() && ty >= y; ++it, ty -= kCharH)
+    text(ui, 0, ty, *it, 196, 196, 196);
+  if (p.progress >= 0) {
+    ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
+    ui.progress = p.progress / 100.f;
+    text(ui, 380, 1100, "[stock animation]", 120, 120, 120);
+  } else {
+    ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  }
+  ui.DrawActivity();
+}
+
+int main(int argc, char** argv) {
+  assert(argc > 1);
+  Surface buffer(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
+  ctx = cairo_create(buffer.get());
+  ScreenRecoveryUI ui;
+  ui.home.dashboard = false;
+  assert(ui.Styled() && !ui.HasDashboard());
+  std::vector<Page> pages{
+      {"install", {"Install update"}, {"Apply from ADB", "Choose from SD card", "Choose from internal storage"}},
+      {"install-file", {"Choose a package to install:", "/sdcard"}, {"../", "Download/", "oneui9-9.3.228.zip", "magisk.zip"}, {}, 2},
+      {"install-confirm", {"Signature verification failed", "Install anyway?"}, {"No", "Yes"}, {}, 0},
+      {"sideload", {"Now send the package you want to apply", "to the device with \"adb sideload <filename>\"..."}, {"Cancel sideload"}},
+      {"install-log", {}, {}, {"Supported API: 3", "Finding update package...", "Opening update package...", "Verifying update package...", "Update package verification took 2.1 s (result 0).", "Installing update...", "Install completed with status 0."}},
+      {"install-progress", {}, {}, {}, 0, false, 42},
+      {"wipe", {"Factory reset"}, {"Format data/factory reset", "Format cache partition", "Format system"}},
+      {"wipe-confirm", {"Format user data?", "This can't be undone!"}, {"Cancel", "Format data"}, {}, 1},
+      {"wipe-longpress", {"Format user data?"}, {"Cancel", "Format data"}, {}, 1, true},
+      {"mount", {"Mount / unmount"}, {"Mount /system", "Mount /vendor", "Unmount /data", "Enable ADB"}},
+      {"advanced", {"Advanced"}, {"Reboot to bootloader", "Mount/unmount system", "View recovery logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
+      {"reboot", {"Reboot"}, {"Reboot system now", "Recovery", "Bootloader", "Power off"}},
+      {"back-selected", {"Reboot"}, {"Reboot system now", "Recovery"}, {}, -1},
+      {"logs", {}, {}, {"[    0.000] Starting recovery", "[    0.120] locale is [en-US]", "[    1.402] mounted /metadata", "...", "Left: prev | Center: close | Right: next  42%"}},
+      {"error", {}, {}, {"E:Error in /sideload/package.zip (status 1)", "Installation aborted."}},
+  };
+  for (auto& p : pages) {
+    draw(ui, p);
+    cairo_surface_flush(buffer.get());
+    auto data = cairo_image_surface_get_data(buffer.get());
+    for (int y = 32; y < 88; y++)
+      for (int x = 512; x < 568; x++) {
+        const auto px = data + y * cairo_image_surface_get_stride(buffer.get()) + x * 4;
+        assert(!px[0] && !px[1] && !px[2]);
+      }
+    std::string out = std::string(argv[1]) + "/" + p.name + ".png";
+    assert(!cairo_surface_write_to_png(buffer.get(), out.c_str()));
+  }
+  cairo_destroy(ctx);
+}

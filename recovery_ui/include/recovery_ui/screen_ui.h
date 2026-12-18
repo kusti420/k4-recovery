@@ -486,6 +486,11 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   bool HasDashboard() const;
   void DrawDashboard();
   void DrawActivity();
+  bool Styled() const;
+  void DrawStatusBar();
+  void DrawPageHeader(bool back, bool back_selected);
+  void DrawCard(int x, int y, int w, int h, int kind) const;
+  mutable UIElement last_color_ = UIElement::MENU;
   std::unique_ptr<GRSurface> tiles_, fish_, title_;
   std::unique_ptr<GRSurface> lineage_logo_;
   std::unique_ptr<GRSurface> back_icon_;
