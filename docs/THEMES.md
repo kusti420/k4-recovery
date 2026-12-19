@@ -107,7 +107,9 @@ from your palette, not taken from the default theme.
 | `highlight` | thin light line on card tops (default theme) | on |
 | `fish` | the animated fish in the status bar | on |
 | `big_dots` | the big percent on the install page is made of round dots | off |
-| `activity_image` | the Activity panel body comes from the backdrop image, for baked looks | off |
+| `ring_arc` | `ring` Activity and the install ring draw a continuous arc instead of beads; while idle the hub is copied from `home_sel_image` | off |
+| `ring_digits` | `x,y,w,h` in `home_sel_image` holding 11 equal cells `0123456789%`: the big percent in the ring, on the ring's colour | none |
+| `activity_image` | the Activity panel body comes from the backdrop image, for glass and other baked looks | off |
 
 ### Typography
 
@@ -444,3 +446,17 @@ once per radius (4x4 supersampled); only the partly covered edge pixels are
 blended. Cards cast an 8-row soft shadow; Glow is six 2 px rings with a
 quadratic falloff. Large gradients, glass and blur stay baked into the
 backdrop images by build.py.
+
+### Proportional body text (`body_font`)
+
+`body_font = body.png` with `art.body_font = Family[:weight=N]` (size
+defaults to `art.font_size`): build.py bakes the atlas plus `body.metrics`
+(regular and bold rows of 96 "left advance" pairs from the font's real
+advance widths). The atlas must have the theme font's line height. With it,
+all small text outside rows and headlines (Activity panel, header and hint
+lines, install page, status lines, Mount names, ring readouts) is drawn
+proportionally (`BText`), measured with `BW` and shortened with `BFit`, so
+centring, right alignment and ellipsis use real widths. Console and installer
+output keep the fixed fonts (`TText` in the console-tail panel,
+`DrawMonoLine`). Without `body_font` everything stays as before; the default
+theme is unchanged.

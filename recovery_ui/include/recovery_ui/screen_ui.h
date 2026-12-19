@@ -615,6 +615,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   theme::Rgb ActBody() const;
   void DrawActivityThemed();
   void DrawRingLive();
+  bool DrawDigits(int cx, int cy, const std::string& s) const;
   void DrawActivityLiveThemed();
   void DrawInstallThemed();
   void ReadConsole(int cols, int line_h);
@@ -635,6 +636,13 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   // Host tests group glyph-by-glyph type into one text span; nothing on the phone.
   void TextRun(bool, int, int, int, int, const std::string&) const {}
   void MidT(int x, int y, const std::string& s) const;
+  // Proportional body text (theme key body_font + its .metrics).
+  int body_font_w_ = 0, body_font_h_ = 0;
+  std::vector<int> body_left_[2], body_adv_[2];
+  int BW(const std::string& s, bool bold = false) const;
+  void BText(int x, int y, const std::string& s, bool bold) const;
+  std::string BFit(const std::string& s, int px, int cw_unused = 0) const;
+  GRFont* body_font_ = nullptr;
   // Optional page-name type (theme key name_font).
   GRFont* name_font_ = nullptr;
   int name_font_w_ = 0, name_font_h_ = 0;

@@ -234,6 +234,7 @@ struct ScreenRecoveryUI {
   theme::Rgb ActBody() const;
   void DrawActivityThemed();
   void DrawRingLive();
+  bool DrawDigits(int cx, int cy, const std::string& s) const;
   void DrawActivityLiveThemed();
   void DrawInstallThemed();
   void ReadConsole(int cols, int line_h);
@@ -249,6 +250,13 @@ struct ScreenRecoveryUI {
   std::vector<int> mid_left_, mid_adv_;
   int MidW(const std::string& s) const;
   void MidT(int x, int y, const std::string& s) const;
+  // Proportional body text (theme key body_font + its .metrics).
+  int body_font_w_ = 0, body_font_h_ = 0;
+  std::vector<int> body_left_[2], body_adv_[2];
+  int BW(const std::string& s, bool bold = false) const;
+  void BText(int x, int y, const std::string& s, bool bold) const;
+  std::string BFit(const std::string& s, int px, int cw_unused = 0) const;
+  Surface body_font_;
   Surface name_font_;
   int name_font_w_ = 0, name_font_h_ = 0;
   std::vector<int> name_left_, name_adv_;

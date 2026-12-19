@@ -552,6 +552,27 @@ void ScreenRecoveryUI::DrawHeroRing() {
   const Rgb off = th.hero_off, lit_from = th.is_default() ? Rgb{ 255, 170, 110 } : th.accent2;
   Dot(cx, cy, R + 60, th.hero_disc);
   Dot(cx, cy, R - 40, th.hero_inner);
+  if (th.ring_arc) {
+    const int n = 240, lit = n * percent / 100, head = static_cast<int64_t>(t * 120) % n;
+    for (int i = 0; i < n; ++i) {
+      const double a = -M_PI / 2 + 2 * M_PI * i / n;
+      const int bx = cx + static_cast<int>(R * std::cos(a)), by = cy + static_cast<int>(R * std::sin(a));
+      const bool on = determinate ? i < lit : !error && (head - i + n) % n < 50;
+      Dot(bx, by, 16, on ? tint : off);
+    }
+    const std::string sub = error ? "failed" : percent >= 100 ? "finishing" : current_icon_ == ERASING ? "wiping" : "installing";
+    if (determinate && !error && DrawDigits(cx, cy - 30, std::to_string(percent) + "%")) {
+      Color(th.mute);
+      BText(cx - BW(sub) / 2, cy + th.ring_digits.h / 2 - 10, sub, false);
+      return;
+    }
+    const std::string big = error ? "ERROR" : determinate ? std::to_string(percent) + "%" : current_icon_ == ERASING ? "WIPING" : "WORKING";
+    Color(th.ink);
+    BText(cx - BW(big) / 2, cy - TCH(), big, true);
+    Color(th.mute);
+    BText(cx - BW(sub) / 2, cy + 20, sub, false);
+    return;
+  }
   const int beads = 60, lit = beads * percent / 100;
   const int head = static_cast<int64_t>(t * 30) % beads;
   for (int i = 0; i < beads; ++i) {
@@ -571,11 +592,11 @@ void ScreenRecoveryUI::DrawHeroRing() {
   const std::string big = error ? "ERROR" : determinate ? std::to_string(percent) + "%"
                           : current_icon_ == ERASING ? "WIPING" : "WORKING";
   Color(th.ink);
-  TText(cx - static_cast<int>(big.size()) * TCW() / 2, cy - 30, big, true);
+  BText(cx - BW(big) / 2, cy - 30, big, true);
   const std::string sub = error ? "Failed" : percent >= 100 ? "Finishing"
                           : current_icon_ == ERASING ? "Wiping" : "Installing";
   Color(th.accent2);
-  TText(cx - static_cast<int>(sub.size()) * TCW() / 2, cy + 30, sub, false);
+  BText(cx - BW(sub) / 2, cy + 30, sub, false);
 }
 
 void ScreenRecoveryUI::DrawInstallHero() {
@@ -1028,7 +1049,7 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
         MidT(x + lpad, nt, n);
         path_y = nt + mid_font_h_ + 2;
       } else {
-        TText(x + lpad, top, Fit(n, text_w, TCW()), true);
+        BText(x + lpad, top, BFit(n, text_w, TCW()), true);
       }
     } else {
       MenuText(x + pad, top, FitEnd(name, text_w / cw), true);
