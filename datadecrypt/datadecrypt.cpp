@@ -202,6 +202,17 @@ static bool KmInit() {
     name = std::string(n) + " / " + std::string(a);
   });
   say("step: keymaster " + name);
+  // Keystore does HMAC sharing at boot; the TA authorises operations only after it.
+  ErrorCode err = ErrorCode::UNKNOWN_ERROR;
+  HmacSharingParameters hp;
+  g_km->getHmacSharingParameters([&](ErrorCode e, const HmacSharingParameters& p) { err = e; hp = p; });
+  if (err != ErrorCode::OK) {
+    say("warn: getHmacSharingParameters: " + toString(err));
+    return true;
+  }
+  hidl_vec<HmacSharingParameters> all{hp};
+  g_km->computeSharedHmac(all, [&](ErrorCode e, const hidl_vec<uint8_t>&) { err = e; });
+  say("step: keymaster HMAC sharing " + toString(err));
   return true;
 }
 
