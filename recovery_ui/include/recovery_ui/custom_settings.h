@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -213,7 +214,7 @@ inline std::string NextZone(const std::string& z) {
 }
 
 // Rows of the Settings page. Fixed order; the page maps a row index to an action.
-enum Row { kZone, kClock, kBright, kDimRow, kVibe, kTheme, kAdb, kSideload, kAwake, kVerbose, kSaveLog, kReset, kRows };
+enum Row { kZone, kClock, kBright, kDimRow, kVibe, kTheme, kAdb, kSideload, kAwake, kVerbose, kSaveLog, kReset, kSaveNow, kRows };
 
 inline std::string Label(const std::string& name, const std::string& value) {
   std::string s = name;
@@ -251,7 +252,47 @@ inline std::vector<std::string> Rows(const Settings& s, bool adb_running) {
       Label("Verbose log", s.verbose ? "On" : "Off"),
       Label("Save log on exit", SaveLogText(s.save_log)),
       "Reset settings",
+      "Save log now",
   };
+}
+
+// Copy of this session's log, with the reason on screen when it fails.
+struct LogSave {
+  bool ok = false;
+  std::string dest, reason;
+};
+constexpr const char* kLogName = "k4-recovery.log";
+
+// |ready| is false when |place| could not be mounted or is not writable (a
+// locked /data looks like that).
+inline LogSave SaveLogInto(const std::string& log_path, const std::string& dir, const std::string& place,
+                           bool ready) {
+  LogSave r;
+  r.dest = dir + "/" + kLogName;
+  if (!ready) {
+    r.reason = place + " is not available (is data locked?)";
+    return r;
+  }
+  FILE* f = fopen(log_path.c_str(), "re");
+  if (!f) {
+    r.reason = "Could not read " + log_path + ": " + strerror(errno);
+    return r;
+  }
+  std::string text;
+  char buf[4096];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, n);
+  fclose(f);
+  if (!WriteDurably(r.dest, text)) {
+    r.reason = "Could not write " + r.dest + ": " + strerror(errno);
+    return r;
+  }
+  r.ok = true;
+  return r;
+}
+
+inline std::string LogSaveText(const LogSave& r) {
+  return r.ok ? "Saved the log to " + r.dest : "Log not saved. " + r.reason;
 }
 
 // Rows with more than two values open a sheet listing every value, so any

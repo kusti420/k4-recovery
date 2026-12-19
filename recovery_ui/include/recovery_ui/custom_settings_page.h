@@ -73,24 +73,46 @@ struct AwakeWhileInstalling {
   RecoveryUI* ui_;
 };
 
-// FinishRecovery: copy this session's log when asked.
-inline void SaveLogOnExit() {
+inline LogSave SaveLogTo(int where) {
+  if (where == kLogCache) {
+    const bool ready = ensure_path_mounted("/cache") == 0 && (mkdir("/cache/recovery", 0770) == 0 || errno == EEXIST);
+    return SaveLogInto("/tmp/recovery.log", "/cache/recovery", "/cache", ready);
+  }
+  const bool ready = ensure_path_mounted("/data") == 0 && access("/data/media/0", W_OK) == 0;
+  return SaveLogInto("/tmp/recovery.log", "/data/media/0", "Internal storage", ready);
+}
+
+// FinishRecovery (each return to the menu and the exit): copy this session's
+// log when asked. A failure is printed once, not only logged.
+inline void SaveLogOnExit(RecoveryUI* ui) {
+  static std::string last_failure;
   const int where = Current().save_log;
   if (where == kLogOff) return;
-  std::string log;
-  if (!android::base::ReadFileToString("/tmp/recovery.log", &log)) return;
-  std::string dest;
-  if (where == kLogCache && ensure_path_mounted("/cache") == 0) {
-    dest = "/cache/recovery/k4-recovery.log";
-  } else if (where == kLogSdcard && ensure_path_mounted("/data") == 0 &&
-             access("/data/media/0", W_OK) == 0) {
-    dest = "/data/media/0/k4-recovery.log";
-  }
-  if (dest.empty() || !android::base::WriteStringToFile(log, dest)) {
-    LOG(WARNING) << "Could not save the recovery log";
+  const LogSave r = SaveLogTo(where);
+  if (r.ok) {
+    LOG(INFO) << LogSaveText(r);
+    last_failure.clear();
     return;
   }
-  LOG(INFO) << "Saved the recovery log to " << dest;
+  LOG(WARNING) << LogSaveText(r);
+  if (r.reason != last_failure) ui->Print("%s\n", LogSaveText(r).c_str());
+  last_failure = r.reason;
+}
+
+// Settings -> Save log now: internal storage when it is usable, else /cache.
+inline void SaveLogNow(Device* device) {
+  LogSave r = SaveLogTo(kLogSdcard);
+  if (!r.ok) {
+    const LogSave cache = SaveLogTo(kLogCache);
+    if (cache.ok) r = cache;
+    else r.reason += ". " + cache.reason;
+  }
+  LOG(INFO) << LogSaveText(r);
+  std::vector<std::string> headers{ r.ok ? "Log saved" : "Log not saved" };
+  ui_strings::Wrap(r.ok ? r.dest : r.reason, &headers);
+  device->GetUI()->ShowMenu(
+      headers, { "OK" }, 0, true,
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
 }
 
 // A list of every value of one setting, the current one highlighted and
@@ -143,6 +165,9 @@ inline void SettingsPage(Device* device) {
         case kSideload: s.sideload_reboot = !s.sideload_reboot; break;
         case kAwake: s.install_awake = !s.install_awake; break;
         case kVerbose: s.verbose = !s.verbose; break;
+        case kSaveNow:
+          SaveLogNow(device);
+          continue;
         case kReset:
           if (!AskReset(device)) continue;
           s = Settings();

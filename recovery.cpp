@@ -151,7 +151,7 @@ static void FinishRecovery(RecoveryUI* ui) {
   }
 
   copy_logs(save_current_log);
-  custom_settings::SaveLogOnExit();
+  custom_settings::SaveLogOnExit(ui);
 
   // Reset to normal system boot so recovery won't cycle indefinitely.
   std::string err;

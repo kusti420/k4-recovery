@@ -149,6 +149,10 @@ static void UnitTests(const std::string& dir) {
     assert(page.find("ShowThemePicker()") != std::string::npos);
     const std::string device = Read("recovery_ui/device.cpp");
     assert(device.find("\"Theme\"") == std::string::npos);
+    // Save log now is a row; on-exit failures reach the screen.
+    assert(page.find("case kSaveNow:") != std::string::npos && page.find("SaveLogNow(device)") != std::string::npos);
+    const size_t exit_at = page.find("inline void SaveLogOnExit(RecoveryUI* ui)");
+    assert(exit_at != std::string::npos && page.find("ui->Print", exit_at) < page.find("\n}\n", exit_at));
     // Reset asks first.
     assert(page.find("AskReset(device)") != std::string::npos);
   }
@@ -166,6 +170,25 @@ static void UnitTests(const std::string& dir) {
   tm l{};
   localtime_r(&t, &l);
   assert(l.tm_hour == 21);
+  // Saving the log: success names the file, every failure says why.
+  {
+    const std::string log = dir + "/recovery.log";
+    FILE* f = fopen(log.c_str(), "w");
+    fputs("line 1\n", f);
+    fclose(f);
+    LogSave ok = SaveLogInto(log, dir, "Internal storage", true);
+    assert(ok.ok && ok.dest == dir + "/k4-recovery.log" && Read(ok.dest) == "line 1\n");
+    assert(LogSaveText(ok) == "Saved the log to " + ok.dest);
+    LogSave locked = SaveLogInto(log, dir, "Internal storage", false);
+    assert(!locked.ok && locked.reason.find("Internal storage is not available") == 0);
+    assert(LogSaveText(locked).find("Log not saved. ") == 0);
+    LogSave nodir = SaveLogInto(log, dir + "/no/such", "/cache", true);
+    assert(!nodir.ok && nodir.reason.find("Could not write") == 0);
+    LogSave nolog = SaveLogInto(dir + "/missing.log", dir, "/cache", true);
+    assert(!nolog.ok && nolog.reason.find("Could not read") == 0);
+    remove(ok.dest.c_str());
+    remove(log.c_str());
+  }
   // Rows: one per setting, fit the card width (34 columns at 27 px from x=120).
   auto rows = Rows(s, true);
   assert(rows.size() == kRows);
