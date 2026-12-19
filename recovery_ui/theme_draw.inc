@@ -365,6 +365,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
       break;
     }
     case theme::Activity::ConsoleTail: {
+      // Text inset: 20 px in the panel, never nearer than 40 px to the screen edge.
+      const int ix = std::max(r.x + 20, 40) - r.x;
       if (!baked) Patch(r.x, r.y, r.x + r.w, r.y + r.h, t.bg);
       const int line_h = ch + 14;
       int y = r.y + 20;
@@ -383,31 +385,31 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         y = r.y + 140;
       } else {
         Col(t.text);
-        TText(r.x + 20, y, "$ jobs", false);
+        TText(r.x + ix, y, "$ jobs", false);
         y += line_h;
         Col(a.state ? t.ink : t.mute);
-        TText(r.x + 20, y, Fit(a.state ? "[1]+ " + Lower(a.label) : "(no jobs running)", r.w - 40, cw), a.state != 0);
+        TText(r.x + ix, y, Fit(a.state ? "[1]+ " + Lower(a.label) : "(no jobs running)", r.w - 2 * ix, cw), a.state != 0);
         y += line_h;
         if (a.show_percent || a.pulse) {
           const int n = 24, lit = a.pulse ? 0 : n * a.percent / 100;
           Col(tint);
-          TText(r.x + 20, y, "[" + std::string(lit, '#') + std::string(n - lit, '.') + "] " + pct, true);
+          TText(r.x + ix, y, "[" + std::string(lit, '#') + std::string(n - lit, '.') + "] " + pct, true);
           y += line_h;
         }
         Col(t.text);
-        TText(r.x + 20, y, Fit("> " + a.detail, r.w - 40, cw), false);
+        TText(r.x + ix, y, Fit("> " + a.detail, r.w - 2 * ix, cw), false);
         y += line_h;
         Col(a.usb ? t.ok : t.mute);
-        TText(r.x + 20, y, a.usb ? "adb: on" : "adb: off", false);
+        TText(r.x + ix, y, a.usb ? "adb: on" : "adb: off", false);
         y += line_h + 10;
       }
       // Tail of the recovery log, dimmer.
-      ReadConsole(std::max(12, (r.w - 40) / std::max(1, cw)), line_h);
+      ReadConsole(std::max(12, (r.w - 2 * ix) / std::max(1, cw)), line_h);
       const int rows = std::max(0, (r.y + r.h - 20 - y) / line_h);
       const int total = static_cast<int>(console_lines_.size());
       Col(t.mute);
-      for (int i = std::max(0, total - rows); i < total; ++i, y += line_h) TText(r.x + 20 + (console_lines_[i].first ? 0 : 2 * cw), y, console_lines_[i].text, false);
-      if (rows) live_bar_ = { r.x + 20, y, cw, ch };
+      for (int i = std::max(0, total - rows); i < total; ++i, y += line_h) TText(r.x + ix + (console_lines_[i].first ? 0 : 2 * cw), y, console_lines_[i].text, false);
+      if (rows) live_bar_ = { r.x + ix, y, cw, ch };
       break;
     }
     case theme::Activity::Ring: {

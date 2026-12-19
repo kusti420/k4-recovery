@@ -8,6 +8,7 @@
 //  contrast the text colour against the darkest/lightest decile beneath is
 //           below 4.5:1 (3:1 for large or bold type);
 //  clip     the span runs off the screen;
+//  edge     its ink starts within 24 px of a side edge;
 //  grid     text stacked in one column whose left edges disagree by 1..7 px;
 //  baseline spans of the same size in one row disagree by 1..7 px.
 // Hits are listed and counted; ART_STRICT=1 aborts on any. ART_OUT=dir keeps
@@ -59,6 +60,8 @@ inline std::vector<Hit> Check(cairo_surface_t* bare, const std::vector<ScreenRec
     if (Blank(s.text)) continue;
     const theme::Rect b = InkBox(s);
     if (s.cut) out.push_back({ "clip", s.text, b });
+    // Side margin: no text closer than 24 px to either screen edge.
+    if (b.w > 0 && (b.x < 24 || b.x + b.w > 1056)) out.push_back({ "edge", s.text, b });
     if (b.w <= 0 || b.h <= 0) continue;
     std::vector<int> ch[3];
     std::vector<double> lum;
@@ -140,7 +143,7 @@ inline void Report(cairo_surface_t* full, const std::vector<Hit>& h, const std::
 inline long Total(const char* kind) { auto it = hits.find(kind); return it == hits.end() ? 0 : it->second; }
 
 inline void Summary() {
-  printf("art check: %ld frames; decor %ld, contrast %ld, clip %ld, grid %ld, baseline %ld\n", frames, Total("decor"),
-         Total("contrast"), Total("clip"), Total("grid"), Total("baseline"));
+  printf("art check: %ld frames; decor %ld, contrast %ld, clip %ld, edge %ld, grid %ld, baseline %ld\n", frames, Total("decor"),
+         Total("contrast"), Total("clip"), Total("edge"), Total("grid"), Total("baseline"));
 }
 }  // namespace art

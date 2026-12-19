@@ -398,3 +398,8 @@ on any hit. The engine lifts dim inks to a readable contrast with
 the console pill), so a theme's `mute` stays dim but never drops below 4.5:1
 on the body it sits on. The `statusbar` Activity draws progress as a 10 px
 strip on its bottom edge, never as a band behind its text.
+- `edge` (also on every page of tests/custom/pages.cpp): no text within 24 px
+  of a side edge. The engine keeps `margin_width_` at 40 px or more, so log
+  lines and menu headers never start at x = 0.
+- The console's "Jump to latest" pill owns the bottom rows while scrolled up:
+  no log row is drawn under it. Mount row pills and paths use `Readable`.
