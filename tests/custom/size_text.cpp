@@ -17,6 +17,6 @@ int main() {
   size_t n;
   while ((n = fread(b, 1, sizeof(b), f)) > 0) s.append(b, n);
   fclose(f);
-  assert(s.find("KiB received") == std::string::npos && s.find("size_text::Bytes(push.done)") != std::string::npos);
+  assert(s.find("KiB received") == std::string::npos && s.find("size_text::Bytes(pick.push_bytes)") != std::string::npos);
   return 0;
 }

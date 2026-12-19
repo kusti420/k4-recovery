@@ -197,6 +197,7 @@ struct ScreenRecoveryUI {
   bool FishOn() const;
   bool anim_drew_ = false;  // the last animation frame changed pixels
   Activity activity_;
+  custom::PanelArbiter arbiter_;  // who owns the Activity panel
   double anim_poll_at_ = 0;
   long drawn_minute_ = 0;
   long console_size_ = -1;

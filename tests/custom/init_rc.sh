@@ -13,3 +13,10 @@ for trigger in init boot; do
     exit 1
   }
 done
+# /tmp is RAM: it must have a size cap, or a big push into it takes the phone down.
+for rc in etc/init.rc; do
+  grep -Eq '^[[:space:]]*mount tmpfs tmpfs /tmp .*size=[0-9]+[kmg]' "$rc" || {
+    echo "FAIL $rc: /tmp tmpfs has no size cap" >&2
+    exit 1
+  }
+done

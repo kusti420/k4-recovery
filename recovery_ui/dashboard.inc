@@ -347,75 +347,100 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
     }
     return sideload_status::Parse(line, timestamp);
   }();
+  // One owner for the panel (custom::PanelArbiter): its state changes only
+  // when the owner or the owner's own state changes, never per pushed file.
+  using Arb = custom::PanelArbiter;
+  const bool failed = side.state == "Failed" || current_icon_ == ERROR;
+  const bool install = side.state == "Done" || progressBarType != EMPTY;
+  bool active[5]{};
+  active[Arb::kError] = failed;
+  active[Arb::kTask] = install || (!task.state.empty() && !raw);
+  active[Arb::kSideload] = side.state == "Receiving" || side.state == "Waiting";
+  std::string push_line;
+  if (!push.state.empty())
+    push_line = std::to_string(push.updated) + " " + std::to_string(push.done) + " " + push.state + " " + push.file;
+  const auto pick = arbiter_.Feed(now(), active, push_line, push.done, push.state == "Running");
   Activity a;
-  a.label = "Idle";
-  a.detail = HasDashboard() ? "Tap for recovery logs" : "No active transfer";
-  if (side.state == "Done") {
-    a.label = "Install complete";
-    a.detail = side.name;
-    a.percent = 100;
-    a.show_percent = true;
-    a.state = 2;
-  } else if (side.state == "Failed") {
-    a.label = "Install failed";
-    a.detail = !first_error_.empty() ? first_error_
-               : !side.message.empty() ? side.name + ": " + side.message : side.name;
-    a.state = 3;
-  } else if (progressBarType != EMPTY) {
-    a.label = current_icon_ == ERASING ? "Wiping" : "Working";
-    a.detail = last_step_.empty() ? "Recovery operation" : last_step_;
-    a.state = 1;
-    if (progressBarType == DETERMINATE) {
-      a.percent = std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100);
-      a.show_percent = true;
-      // Finished: the last step text would be stale now.
-      if (a.percent >= 100) a.state = 2, a.label = "Done", a.detail = "Complete";
-    } else {
-      a.pulse = true;
-    }
-  } else if (side.state == "Receiving") {
-    a.label = "Receiving " + side.name;
-    a.detail = sideload_status::ReceiveLine(side) + " from adb";
-    a.percent = sideload_status::Percent(side);
-    a.show_percent = true;
-    a.state = 1;
-  } else if (side.state == "Waiting") {
-    a.label = "Waiting for adb sideload from PC";
-    a.detail = "On the PC run: adb sideload <file.zip>";
-    a.pulse = true;
-    a.state = 1;
-  } else if (raw) {
-    a.label = "ADB push  " + push.state;
-    a.detail = size_text::Bytes(push.done) + " received";
-    a.pulse = push.state == "Running";
-    a.state = a.pulse ? 1 : 0;
-    if (push.state == "Done") a.percent = 100, a.state = 2;
-  } else if (!task.state.empty()) {
-    a.label = task.state;
-    a.detail = task.file + "  " + std::to_string(task.done / 1048576) + "/" +
-               std::to_string(task.total / 1048576) + " MiB";
-    a.percent = task.percent;
-    a.show_percent = true;
-    a.state = task.percent >= 100 || task.state == "Done" ? 2 : 1;
-  } else if (current_icon_ == ERROR) {
-    a.label = "Error";
-    a.state = 3;
-    if (!last_step_.empty()) a.detail = last_step_;
-  } else {
-    // Startup: touch driver, data, then Ready. Probed twice a second.
-    const auto st = StartupState();
-    if (st.step < 3) {
-      a.label = st.label;
-      a.detail = st.detail;
-      a.percent = (st.step + 1) * 25;
+  switch (pick.owner) {
+    case Arb::kError:
+      if (side.state == "Failed") {
+        a.label = "Install failed";
+        a.detail = !first_error_.empty() ? first_error_
+                   : !side.message.empty() ? side.name + ": " + side.message : side.name;
+      } else {
+        a.label = "Error";
+        a.detail = last_step_.empty() ? "Tap for recovery logs" : last_step_;
+      }
+      a.state = 3;
+      break;
+    case Arb::kTask:
+      if (side.state == "Done") {
+        a.label = "Install complete";
+        a.detail = side.name;
+        a.percent = 100;
+        a.show_percent = true;
+        a.state = 2;
+      } else if (progressBarType != EMPTY) {
+        a.label = current_icon_ == ERASING ? "Wiping" : "Working";
+        a.detail = last_step_.empty() ? "Recovery operation" : last_step_;
+        a.state = 1;
+        if (progressBarType == DETERMINATE) {
+          a.percent = std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100);
+          a.show_percent = true;
+          // Finished: the last step text would be stale now.
+          if (a.percent >= 100) a.state = 2, a.label = "Done", a.detail = "Complete";
+        } else {
+          a.pulse = true;
+        }
+      } else if (!task.state.empty()) {
+        a.label = task.state;
+        a.detail = task.file + "  " + std::to_string(task.done / 1048576) + "/" +
+                   std::to_string(task.total / 1048576) + " MiB";
+        a.percent = task.percent;
+        a.show_percent = true;
+        a.state = task.percent >= 100 || task.state == "Done" ? 2 : 1;
+      } else {
+        a.label = "Done";  // held for a moment after the task file went away
+        a.state = 2;
+      }
+      break;
+    case Arb::kSideload:
+      if (side.state == "Receiving") {
+        a.label = "Receiving " + side.name;
+        a.detail = sideload_status::ReceiveLine(side) + " from adb";
+        a.percent = sideload_status::Percent(side);
+        a.show_percent = true;
+      } else {
+        a.label = "Waiting for adb sideload from PC";
+        a.detail = "On the PC run: adb sideload <file.zip>";
+        a.pulse = true;
+      }
       a.state = 1;
-    } else if (st.fresh) {
-      a.label = "Ready";
-      a.detail = st.detail;
-      a.percent = 100;
-      a.state = 2;
-    } else if (!st.detail.empty()) {
-      a.detail = st.detail;
+      break;
+    case Arb::kPush:
+      // Short: the Brutalist headline cut "ADB push  Done" at the edge.
+      a.label = pick.push_running ? "Push" : "Push done";
+      a.detail = size_text::Bytes(pick.push_bytes) + " via adb";
+      a.pulse = pick.push_running;
+      a.state = pick.push_running ? 1 : 2;
+      if (!pick.push_running) a.percent = 100;
+      break;
+    case Arb::kRest: {
+      // Startup: touch driver, data, then Ready. Probed twice a second. Ready
+      // is one calm look for good (it used to turn into Idle at 120 s).
+      const auto st = StartupState();
+      a.detail = HasDashboard() ? "Tap for recovery logs" : "No active transfer";
+      if (st.step < 3) {
+        a.label = st.label;
+        a.detail = st.detail;
+        a.percent = (st.step + 1) * 25;
+        a.state = 1;
+      } else {
+        a.label = "Ready";
+        if (!st.detail.empty()) a.detail = st.detail;
+        a.state = 0;
+      }
+      break;
     }
   }
   a.usb = android::base::GetProperty("sys.usb.state", "").find("adb") != std::string::npos;

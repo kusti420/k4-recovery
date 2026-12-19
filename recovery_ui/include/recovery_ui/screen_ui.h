@@ -17,6 +17,7 @@
 #ifndef RECOVERY_SCREEN_UI_H
 #define RECOVERY_SCREEN_UI_H
 
+#include "../../custom_home.h"
 #include <stdio.h>
 
 #include <atomic>
@@ -582,6 +583,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   bool FishOn() const;
   bool anim_drew_ = false;  // the last animation frame changed pixels
   Activity activity_;
+  custom::PanelArbiter arbiter_;  // who owns the Activity panel
   double anim_poll_at_ = 0;
   long drawn_minute_ = 0;
   long console_size_ = -1;

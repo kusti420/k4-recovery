@@ -48,6 +48,7 @@ int main(int argc, char** argv) {
     sideload_status::Status s;
     s.state = "Waiting";
     sideload_status::Write(s, path.c_str());
+    frame += 48;  // 2 s on: past the panel hold of the previous phase
     auto a = ui.ComputeActivity();
     expect(a.label == "Waiting for adb sideload from PC", mode, "waiting label: " + a.label);
     expect(a.detail.find("adb sideload") != std::string::npos, mode, "waiting command: " + a.detail);
@@ -59,6 +60,7 @@ int main(int argc, char** argv) {
     s.total = 4939212390LL;
     s.done = (s.total * 46 + 99) / 100;
     sideload_status::Write(s, path.c_str());
+    frame += 48;  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Receiving package", mode, "receiving label: " + a.label);
     expect(a.show_percent && a.percent == 46, mode, "receiving percent " + std::to_string(a.percent));
@@ -71,6 +73,7 @@ int main(int argc, char** argv) {
     ui.progressScopeSize = 0.5;
     ui.progress = 0.5;
     ui.last_step_ = "Patching system image unconditionally...";
+    frame += 48;  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.detail == ui.last_step_, mode, "install step: " + a.detail);
     expect(a.show_percent && a.percent == 50, mode, "install percent " + std::to_string(a.percent));
@@ -86,6 +89,7 @@ int main(int argc, char** argv) {
     s.name = "package.zip";
     s.message = "status 1";
     sideload_status::Write(s, path.c_str());
+    frame += 48;  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Install failed" && a.state == 3, mode, "failed label: " + a.label);
     expect(a.detail == abort_line, mode, "failed detail: " + a.detail);
@@ -96,6 +100,7 @@ int main(int argc, char** argv) {
     s.state = "Done";
     s.message.clear();
     sideload_status::Write(s, path.c_str());
+    frame += 48;  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Install complete" && a.state == 2 && a.percent == 100, mode, "done: " + a.label);
     render(ui, buffer.get(), png((std::string(mode) + "-5-done").c_str()), hero);
@@ -106,6 +111,7 @@ int main(int argc, char** argv) {
   ui.show_text = true;
   ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
   ui.last_step_ = "Verifying update package...";
+  frame += 48;  // 2 s on: past the panel hold of the previous phase
   auto a = ui.ComputeActivity();
   expect(a.detail == ui.last_step_ && a.show_percent, "storage", "install step: " + a.detail);
   // A stale or garbled status never shows.

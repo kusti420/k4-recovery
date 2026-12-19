@@ -207,6 +207,7 @@ static void LiveCheck(ScreenRecoveryUI& ui, const std::string& id, const char* p
     }
   frame = frame0;
   ui.progressBarType = ScreenRecoveryUI::EMPTY, ui.current_icon_ = ScreenRecoveryUI::EMPTY, ui.progress = .5f;
+  ui.arbiter_ = {};  // frozen test clock: no hold left over from the states above
   ui.last_step_.clear();
   auto count = [&](const theme::Rect& r) {
     long n = 0;
