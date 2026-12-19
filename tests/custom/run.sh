@@ -17,3 +17,6 @@ pages=${PAGES_OUT:-$work}
 mkdir -p "$pages"
 "$work/pages" "$pages"
 echo "PASS sub page rendering, row pitch and camera clearance"
+g++ -fno-rtti -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/bench.cpp -o "$work/bench" $(pkg-config --cflags --libs cairo)
+"$work/bench"
+echo "PASS draw cost budget"

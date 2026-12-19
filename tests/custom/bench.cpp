@@ -1,0 +1,50 @@
+// Draw cost per frame on the host: wall time with cairo, gr_fill calls, pixels
+// written and pixels alpha-blended (the expensive part for software minui).
+#include <chrono>
+#include <cstdio>
+#include "mock_ui.h"
+
+template <typename F>
+void bench(const char* name, F draw) {
+  fills = fill_px = blend_px = 0;
+  draw();
+  long f = fills, px = fill_px, bl = blend_px;
+  const int n = 20;
+  auto t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < n; ++i) { ++frame; draw(); }
+  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n;
+  printf("%-14s %6.2f ms  %5ld fills  %5.2f Mpx  %5.2f Mpx blended\n", name, ms, f, px / 1e6, bl / 1e6);
+  // Budgets: software minui pays per blended pixel, so keep those few.
+  assert(ms < 8);
+  assert(bl < 200000);
+}
+
+int main() {
+  Surface buffer(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
+  ctx = cairo_create(buffer.get());
+  ScreenRecoveryUI ui;
+  auto clear = [] { gr_color(0, 0, 0, 255); cairo_paint(ctx); };
+  bench("home", [&] { clear(); ui.DrawDashboard(); });
+  ui.home.dashboard = false;
+  bench("sub page", [&] {
+    clear(); ui.DrawBackdrop(); ui.DrawPageHeader(true, false);
+    for (int i = 0; i < 5; ++i) ui.DrawCard(72, 620 + i * 152, 936, 144, i == 1);
+    ui.DrawActivity();
+  });
+  ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
+  ui.last_step_ = "Installing system";
+  bench("install", [&] { clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
+  // Animation frames between full redraws (what runs at 24 fps now).
+  ui.home.dashboard = true;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  clear(); ui.DrawDashboard();
+  bench("anim idle", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(false); });
+  ui.home.dashboard = false;
+  ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
+  ui.DrawActivity();
+  bench("anim install", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(true); });
+  ui.progressBarType = ScreenRecoveryUI::INDETERMINATE;
+  ui.DrawActivity();
+  bench("anim spinner", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(true); });
+  cairo_destroy(ctx);
+}

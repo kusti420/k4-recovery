@@ -37,9 +37,8 @@ void ScreenRecoveryUI::DrawStatusBar() {
   gr_color(255, 255, 255, 255);
   int level = std::clamp<int>(batt_capacity_, 0, 100);
   if (level > 1) gr_fill(936, 66, 936 + 53 * level / 100, 90);
-  // Every styled page redraws at 24 fps, so the fish swims on sub pages too.
-  int frame = static_cast<int64_t>(now() * 24) % 29;
-  DrawSurface(fish_.get(), 0, 128 * frame, 256, 128, 222, 12);
+  drawn_minute_ = t / 60;
+  DrawFish();
 }
 
 // ---- Drawing helpers: only gr_color/gr_fill, so they cost a few hundred fills.
@@ -140,7 +139,10 @@ void ScreenRecoveryUI::DrawCard(int x, int y, int w, int h, int kind) const {
   if (w <= 0 || h <= 0) return;
   const int r = 28;
   // Drop shadow below the card.
-  if (y + h + 6 <= 2400) RoundRect(x + 4, y + 6, w - 8, h, r, { 0, 0, 0 }, { 0, 0, 0 }, 150);
+  for (int k = 0; k < 3 && y + h + k * 2 + 2 <= 2400; ++k) {
+    gr_color(0, 0, 0, 110 - k * 30);
+    gr_fill(x + r, y + h + k * 2, x + w - r, y + h + k * 2 + 2);
+  }
   Rgb top{ 34, 34, 38 }, bottom{ 24, 24, 27 }, rim{ 48, 48, 54 };
   if (kind == 1) top = { 62, 40, 33 }, bottom = { 44, 30, 27 }, rim = kAccent;
   if (kind == 2) top = { 0, 104, 70 }, bottom = { 0, 78, 52 }, rim = kGood;
@@ -202,8 +204,39 @@ void ScreenRecoveryUI::DrawDashboard() {
   DrawActivity();
 }
 
-void ScreenRecoveryUI::DrawActivity() {
+// Activity card geometry and its opaque body (gradient with the state tint baked
+// into the top 90 rows), so animation frames can repaint a patch of it exactly.
+static constexpr int kActX = 52, kActY = 1990, kActW = 976, kActH = 360, kActR = 40;
+static constexpr int kBarX = 100, kBarY = 2192, kBarW = 880, kBarH = 26;
+static constexpr int kDotX = 108, kDotY = 2051;
+
+static style::Rgb ActivityBodyAt(int row, style::Rgb tint) {
   using namespace style;
+  const int band = row - (row - kActY) % 6;
+  Rgb c = Mix({ 40, 30, 30 }, { 20, 17, 19 }, band - kActY, kActH);
+  if (row >= kActY + 3 && row < kActY + 93) c = Mix(c, tint, 18, 255);
+  return c;
+}
+
+// Paint the card body inside [l, r) x [t, b), one fill per row, corners clipped.
+static void ActivityBody(int l, int t, int r, int b, style::Rgb tint) {
+  using namespace style;
+  for (int row = std::max(t, kActY); row < std::min(b, kActY + kActH); ++row) {
+    const int i = row - kActY, from_bottom = kActY + kActH - 1 - row;
+    const int in = Inset(kActR, std::min(i, from_bottom));
+    const int x0 = std::max(l, kActX + in), x1 = std::min(r, kActX + kActW - in);
+    if (x1 <= x0) continue;
+    Color(ActivityBodyAt(row, tint));
+    gr_fill(x0, row, x1, row + 1);
+  }
+}
+
+static style::Rgb ActivityTint(int state) {
+  using namespace style;
+  return state == 1 ? kAccent : state == 2 ? kGood : state == 3 ? kBad : kIdle;
+}
+
+ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
   // Never wait on a pipe or follow a symlink supplied in the temporary filesystem.
   const auto timestamp = time(nullptr);
   auto read_activity = [timestamp](const char* path) {
@@ -218,133 +251,140 @@ void ScreenRecoveryUI::DrawActivity() {
   auto task = read_activity("/tmp/harness.progress");
   auto push = read_activity("/tmp/adb.progress");
   bool raw = custom::prefer_push(task, push);
-  bool pulse = false;
-  std::string label = "Idle";
-  std::string detail = HasDashboard() ? "Tap for recovery logs" : "No active transfer";
-  int percent = 0;
-  bool show_percent = false;
-  // 0 idle, 1 working, 2 done, 3 error
-  int state = 0;
+  Activity a;
+  a.label = "Idle";
+  a.detail = HasDashboard() ? "Tap for recovery logs" : "No active transfer";
   if (progressBarType != EMPTY) {
-    label = current_icon_ == ERASING ? "Wiping" : "Working";
-    detail = last_step_.empty() ? "Recovery operation" : last_step_;
-    state = 1;
+    a.label = current_icon_ == ERASING ? "Wiping" : "Working";
+    a.detail = last_step_.empty() ? "Recovery operation" : last_step_;
+    a.state = 1;
     if (progressBarType == DETERMINATE) {
-      percent = std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100);
-      show_percent = true;
-      if (percent >= 100) state = 2;
+      a.percent = std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100);
+      a.show_percent = true;
+      if (a.percent >= 100) a.state = 2;
     } else {
-      pulse = true;
+      a.pulse = true;
     }
   } else if (raw) {
-    label = "ADB push  " + push.state;
-    detail = std::to_string(push.done / 1024) + " KiB received";
-    pulse = push.state == "Running";
-    state = pulse ? 1 : 0;
-    if (push.state == "Done") percent = 100, state = 2;
+    a.label = "ADB push  " + push.state;
+    a.detail = std::to_string(push.done / 1024) + " KiB received";
+    a.pulse = push.state == "Running";
+    a.state = a.pulse ? 1 : 0;
+    if (push.state == "Done") a.percent = 100, a.state = 2;
   } else if (!task.state.empty()) {
-    label = task.state;
-    detail = task.file + "  " + std::to_string(task.done / 1048576) + "/" +
-             std::to_string(task.total / 1048576) + " MiB";
-    percent = task.percent;
-    show_percent = true;
-    state = task.percent >= 100 || task.state == "Done" ? 2 : 1;
+    a.label = task.state;
+    a.detail = task.file + "  " + std::to_string(task.done / 1048576) + "/" +
+               std::to_string(task.total / 1048576) + " MiB";
+    a.percent = task.percent;
+    a.show_percent = true;
+    a.state = task.percent >= 100 || task.state == "Done" ? 2 : 1;
   } else if (current_icon_ == ERROR) {
-    label = "Error";
-    state = 3;
-    if (!last_step_.empty()) detail = last_step_;
+    a.label = "Error";
+    a.state = 3;
+    if (!last_step_.empty()) a.detail = last_step_;
   } else {
     // Startup: touch driver, data, then Ready. Probed twice a second.
     const auto st = StartupState();
     if (st.step < 3) {
-      label = st.label;
-      detail = st.detail;
-      percent = (st.step + 1) * 25;
-      state = 1;
+      a.label = st.label;
+      a.detail = st.detail;
+      a.percent = (st.step + 1) * 25;
+      a.state = 1;
     } else if (st.fresh) {
-      label = "Ready";
-      detail = st.detail;
-      percent = 100;
-      state = 2;
+      a.label = "Ready";
+      a.detail = st.detail;
+      a.percent = 100;
+      a.state = 2;
     } else if (!st.detail.empty()) {
-      detail = st.detail;
+      a.detail = st.detail;
     }
   }
-  const Rgb tint = state == 1 ? kAccent : state == 2 ? kGood : state == 3 ? kBad : kIdle;
-  const bool selected = HasDashboard() && menu_->selection() == 8;
-  const double t = now();
-  const int breath = Breath(t);
+  a.usb = android::base::GetProperty("sys.usb.state", "").find("adb") != std::string::npos;
+  return a;
+}
 
-  // Card: shadow, soft gradient, state rim with a halo while working or selected.
-  const int x = 52, y = 1990, w = 976, h = 360, r = 40;
-  RoundRect(x + 6, y + 10, w - 12, h - 10, r, { 0, 0, 0 }, { 0, 0, 0 }, 160);
+// The parts of the Activity panel that move: the breathing dot and the bar
+// (pulse or sheen). Each repaints its own patch of the opaque card body first.
+void ScreenRecoveryUI::DrawActivityLive() {
+  using namespace style;
+  const Activity& a = activity_;
+  const Rgb tint = ActivityTint(a.state);
+  const double t = now();
+  ActivityBody(kDotX - 18, kDotY - 18, kDotX + 18, kDotY + 18, tint);
+  const int dot_a = a.state == 1 ? 110 + Breath(t) * 145 / 255 : 255;
+  Dot(kDotX, kDotY, 16, tint, dot_a / 4);
+  Dot(kDotX, kDotY, 9, tint, dot_a);
+
+  ActivityBody(kBarX - 2, kBarY - 2, kBarX + kBarW + 2, kBarY + kBarH + 2, tint);
+  RoundRect(kBarX, kBarY, kBarW, kBarH, kBarH / 2, { 22, 16, 16 }, { 48, 34, 32 });
+  Rim(kBarX, kBarY, kBarW, kBarH, kBarH / 2, 1, { 80, 58, 52 }, 160);
+  const Rgb hi = a.state == 2 ? Rgb{ 120, 240, 170 } : Rgb{ 255, 150, 90 };
+  const Rgb lo = a.state == 2 ? kGood : a.state == 3 ? kBad : kAccent;
+  int fill_l = kBarX, fill_w = 0;
+  if (a.pulse) {
+    fill_l = kBarX + static_cast<int64_t>(t * 420) % (kBarW - 200);
+    fill_w = 200;
+  } else if (a.percent) {
+    fill_w = std::max(kBarH, kBarW * a.percent / 100);
+  }
+  if (!fill_w) return;
+  RoundRect(fill_l, kBarY, fill_w, kBarH, kBarH / 2, hi, lo);
+  if (a.state == 1 && !a.pulse && fill_w > 80) {
+    // Sheen: a light band sweeping across the filled part.
+    const int span = fill_w + 120;
+    const int sx = fill_l - 60 + static_cast<int64_t>(t * 360) % span;
+    const int l = std::max(fill_l + kBarH / 2, sx), r = std::min(fill_l + fill_w - kBarH / 2, sx + 120);
+    if (r > l) {
+      gr_color(255, 255, 255, 60);
+      gr_fill(l, kBarY + 5, r, kBarY + kBarH - 5);
+    }
+  }
+}
+
+void ScreenRecoveryUI::DrawActivity() {
+  using namespace style;
+  activity_ = ComputeActivity();
+  const Activity& a = activity_;
+  const Rgb tint = ActivityTint(a.state);
+  const bool selected = HasDashboard() && menu_->selection() == 8;
+  const int x = kActX, y = kActY, w = kActW, h = kActH, r = kActR;
+
+  // Card: shadow strip, halo, opaque body, state rim.
+  for (int k = 0; k < 3; ++k) {
+    gr_color(0, 0, 0, 90 - k * 25);
+    gr_fill(x + r, y + h + k * 3, x + w - r, y + h + k * 3 + 3);
+  }
   if (selected) Glow(x, y, w, h, r, kAccent, 130);
-  else if (state) Glow(x, y, w, h, r, tint, state == 1 ? 30 + breath / 6 : 60);
-  RoundRect(x, y, w, h, r, { 40, 30, 30 }, { 20, 17, 19 });
-  // Faint tint wash in the upper part of the card.
-  RoundRect(x + 3, y + 3, w - 6, 90, r - 3, tint, tint, 18);
-  Rim(x, y, w, h, r, selected ? 3 : 2, selected ? kAccent : tint, state || selected ? 255 : 160);
+  else if (a.state) Glow(x, y, w, h, r, tint, 60);
+  ActivityBody(x, y, x + w, y + h, tint);
+  Rim(x, y, w, h, r, selected ? 3 : 2, selected ? kAccent : tint, a.state || selected ? 255 : 160);
   Color({ 255, 255, 255 }, 24);
   gr_fill(x + r, y + 4, x + w - r, y + 5);
 
-  // Header: breathing status dot, ACTIVITY, ADB chip on the right.
-  const int dot_a = state == 1 ? 110 + breath * 145 / 255 : 255;
-  Dot(108, 2051, 16, tint, dot_a / 4);
-  Dot(108, 2051, 9, tint, dot_a);
   Color(kAccentSoft);
   DrawTextLine(140, 2034, "ACTIVITY", true);
-  const auto usb = android::base::GetProperty("sys.usb.state", "");
-  const bool on = usb.find("adb") != std::string::npos;
-  const std::string chip = on ? "ADB on" : "ADB off";
+  const std::string chip = a.usb ? "ADB on" : "ADB off";
   const int chip_w = static_cast<int>(chip.size()) * char_width_ + 64;
   const int chip_x = 980 - chip_w;
-  RoundRect(chip_x, 2024, chip_w, 54, 27, on ? Rgb{ 18, 58, 40 } : Rgb{ 44, 44, 50 },
-            on ? Rgb{ 14, 44, 31 } : Rgb{ 34, 34, 39 });
-  Rim(chip_x, 2024, chip_w, 54, 27, 1, on ? kGood : kIdle, 200);
-  Dot(chip_x + 26, 2051, 6, on ? kGood : Rgb{ 120, 120, 128 });
-  gr_color(on ? 200 : 170, on ? 240 : 170, on ? 215 : 176, 255);
+  RoundRect(chip_x, 2024, chip_w, 54, 27, a.usb ? Rgb{ 18, 58, 40 } : Rgb{ 44, 44, 50 },
+            a.usb ? Rgb{ 14, 44, 31 } : Rgb{ 34, 34, 39 });
+  Rim(chip_x, 2024, chip_w, 54, 27, 1, a.usb ? kGood : kIdle, 200);
+  Dot(chip_x + 26, 2051, 6, a.usb ? kGood : Rgb{ 120, 120, 128 });
+  gr_color(a.usb ? 200 : 170, a.usb ? 240 : 170, a.usb ? 215 : 176, 255);
   DrawTextLine(chip_x + 42, 2034, chip, false);
 
   // Label big and white, percent right-aligned, detail dimmer below the bar.
   gr_color(255, 255, 255, 255);
-  DrawTextLine(100, 2112, label, true);
-  if (show_percent) {
-    const std::string pct = std::to_string(percent) + "%";
-    Color(state == 2 ? kGood : kAccentSoft);
+  DrawTextLine(100, 2112, a.label, true);
+  if (a.show_percent) {
+    const std::string pct = std::to_string(a.percent) + "%";
+    Color(a.state == 2 ? kGood : kAccentSoft);
     DrawTextLine(980 - static_cast<int>(pct.size()) * char_width_, 2112, pct, true);
   }
-
-  // Pill progress bar with a moving sheen.
-  const int bx = 100, by = 2192, bw = 880, bh = 26;
-  RoundRect(bx, by, bw, bh, bh / 2, { 22, 16, 16 }, { 48, 34, 32 });
-  Rim(bx, by, bw, bh, bh / 2, 1, { 80, 58, 52 }, 160);
-  const Rgb hi = state == 2 ? Rgb{ 120, 240, 170 } : Rgb{ 255, 150, 90 };
-  const Rgb lo = state == 2 ? kGood : state == 3 ? kBad : kAccent;
-  int fill_l = bx, fill_w = 0;
-  if (pulse) {
-    fill_l = bx + static_cast<int64_t>(t * 420) % (bw - 200);
-    fill_w = 200;
-  } else if (percent) {
-    fill_w = std::max(bh, bw * percent / 100);
-  }
-  if (fill_w) {
-    RoundRect(fill_l, by, fill_w, bh, bh / 2, hi, lo);
-    if (state == 1 && !pulse && fill_w > 80) {
-      // Sheen: a translucent highlight sweeping across the filled part.
-      const int span = fill_w + 120;
-      const int sx = fill_l - 60 + static_cast<int64_t>(t * 360) % span;
-      for (int k = 0; k < 6; ++k) {
-        int l = std::max(fill_l + bh / 2, sx + k * 10), rr = std::min(fill_l + fill_w - bh / 2, sx + 120 - k * 10);
-        if (rr > l) {
-          gr_color(255, 255, 255, 18);
-          gr_fill(l, by + 4, rr, by + bh - 4);
-        }
-      }
-    }
-  }
+  DrawActivityLive();
 
   gr_color(150, 140, 138, 255);
-  DrawTextLine(100, 2252, detail.substr(0, 580 / char_width_), false);
+  DrawTextLine(100, 2252, a.detail.substr(0, 580 / char_width_), false);
   // Console button.
   RoundRect(kConsoleX, kConsoleY, kConsoleW, kConsoleH, kConsoleH / 2,
             console_open_ ? Rgb{ 90, 40, 26 } : Rgb{ 50, 40, 40 },
@@ -359,9 +399,11 @@ void ScreenRecoveryUI::DrawActivity() {
 }
 
 // Install / wipe progress with the text overlay off: our own centrepiece in
-// place of the stock animation. A ring of 60 beads fills with the progress, the
+// place of the stock animation. A ring of 60 beads fills with the progress; the
 // running step sits below it; indeterminate work runs a comet round the ring.
-void ScreenRecoveryUI::DrawInstallHero() {
+// The ring and its centre text sit on an opaque disc, so animation frames
+// redraw only the ring.
+void ScreenRecoveryUI::DrawHeroRing() {
   using namespace style;
   const double t = now();
   const int cx = 540, cy = 1080, R = 300;
@@ -371,28 +413,24 @@ void ScreenRecoveryUI::DrawInstallHero() {
                   : 0;
   const bool error = current_icon_ == ERROR;
   const Rgb tint = error ? kBad : percent >= 100 ? kGood : kAccent;
-  // Backing disc.
-  Dot(cx, cy, R + 60, { 20, 15, 15 }, 255);
-  Dot(cx, cy, R - 40, { 12, 10, 11 }, 255);
+  Dot(cx, cy, R + 60, { 20, 15, 15 });
+  Dot(cx, cy, R - 40, { 12, 10, 11 });
   const int beads = 60, lit = beads * percent / 100;
   const int head = static_cast<int64_t>(t * 30) % beads;
   for (int i = 0; i < beads; ++i) {
     const double a = -M_PI / 2 + 2 * M_PI * i / beads;
     const int bx = cx + static_cast<int>(R * std::cos(a)), by = cy + static_cast<int>(R * std::sin(a));
     if (determinate && i < lit) {
-      Dot(bx, by, 16, tint, 60);
+      Dot(bx, by, 14, Mix({ 20, 15, 15 }, tint, 60, 255));
       Dot(bx, by, 10, Mix({ 255, 170, 110 }, tint, i, beads));
     } else if (!determinate && !error) {
       int d = (head - i + beads) % beads;
-      int a2 = d < 12 ? 255 - d * 20 : 0;
-      Dot(bx, by, 9, { 60, 44, 40 });
-      if (a2) Dot(bx, by, 10, tint, a2);
+      Dot(bx, by, d < 12 ? 10 : 9, d < 12 ? Mix(tint, { 60, 44, 40 }, d, 12) : Rgb{ 60, 44, 40 });
     } else {
       Dot(bx, by, 9, { 60, 44, 40 });
     }
   }
-  // Centre text: percent (or state), with a breathing halo dot above it.
-  Dot(cx, cy - 90, 10, tint, 100 + Breath(t) * 155 / 255);
+  Dot(cx, cy - 90, 10, tint);
   const std::string big = error ? "ERROR" : determinate ? std::to_string(percent) + "%"
                           : current_icon_ == ERASING ? "WIPING" : "WORKING";
   gr_color(255, 255, 255, 255);
@@ -401,14 +439,48 @@ void ScreenRecoveryUI::DrawInstallHero() {
                           : current_icon_ == ERASING ? "Wiping" : "Installing";
   Color(kAccentSoft);
   DrawTextLine(cx - static_cast<int>(sub.size()) * char_width_ / 2, cy + 30, sub, false);
-  // Running step under the ring.
+}
+
+void ScreenRecoveryUI::DrawInstallHero() {
+  DrawHeroRing();
+  const int cx = 540, below = 1080 + 300;
   std::string step = last_step_.empty() ? "Recovery operation" : last_step_;
   step = step.substr(0, 900 / char_width_);
   gr_color(220, 214, 212, 255);
-  DrawTextLine(cx - static_cast<int>(step.size()) * char_width_ / 2, cy + R + 110, step, false);
+  DrawTextLine(cx - static_cast<int>(step.size()) * char_width_ / 2, below + 110, step, false);
   gr_color(130, 122, 120, 255);
   const std::string hint = "Do not power off";
-  DrawTextLine(cx - static_cast<int>(hint.size()) * char_width_ / 2, cy + R + 170, hint, false);
+  DrawTextLine(cx - static_cast<int>(hint.size()) * char_width_ / 2, below + 170, hint, false);
+}
+
+void ScreenRecoveryUI::DrawFish() {
+  // The sprite is opaque, so a frame is a plain blit.
+  int frame = static_cast<int64_t>(now() * 24) % 29;
+  DrawSurface(fish_.get(), 0, 128 * frame, 256, 128, 222, 12);
+}
+
+// One animation frame without a full redraw: fish, Activity dot and bar while
+// working, and the ring on the install page while it runs indeterminate.
+// Returns false when the page content changed and needs a full redraw instead.
+bool ScreenRecoveryUI::DrawAnimationFrame(bool install_page) {
+  const double t = now();
+  if (t >= anim_poll_at_) {
+    anim_poll_at_ = t + 0.5;
+    const Activity a = ComputeActivity();
+    const Activity& b = activity_;
+    if (a.label != b.label || a.detail != b.detail || a.percent != b.percent || a.state != b.state ||
+        a.pulse != b.pulse || a.usb != b.usb || a.show_percent != b.show_percent)
+      return false;
+    if (time(nullptr) / 60 != drawn_minute_) return false;
+    if (console_open_) {
+      struct stat st {};
+      if (stat(console_log_.c_str(), &st) == 0 && st.st_size != console_size_) return false;
+    }
+  }
+  DrawFish();
+  if (activity_.state == 1) DrawActivityLive();
+  if (install_page && progressBarType == INDETERMINATE && current_icon_ != ERROR) DrawHeroRing();
+  return true;
 }
 
 // Startup probe. root_ prefixes every path so the host test can fake a device.
@@ -464,6 +536,7 @@ void ScreenRecoveryUI::DrawConsole() {
     int fd = open(console_log_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
     if (fd >= 0) {
       off_t end = lseek(fd, 0, SEEK_END);
+      console_size_ = end;
       off_t from = std::max<off_t>(0, end - 48 * 1024);
       lseek(fd, from, SEEK_SET);
       char buf[8192];

@@ -1013,12 +1013,26 @@ void ScreenRecoveryUI::draw_battery_capacity_locked() {
 void ScreenRecoveryUI::update_screen_locked() {
   draw_screen_locked();
   gr_flip();
+  full_pending_ = 1;  // the other buffer still shows an older frame
 }
 
 // Updates only the progress bar, if possible, otherwise redraws the screen.
 // Should only be called with updateMutex locked.
 void ScreenRecoveryUI::update_progress_locked() {
-  // Styled pages carry the Activity panel, which must follow the progress too.
+  // Styled pages carry the Activity panel, which must follow the progress too,
+  // but only a change in the shown percent is worth a full redraw.
+  if (Styled() && (show_text || max_stage == -1)) {
+    const int percent =
+        progressBarType == DETERMINATE
+            ? std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100)
+            : -1;
+    if (percent == drawn_percent_ && progressBarType == drawn_progress_type_ && pagesIdentical) return;
+    drawn_percent_ = percent;
+    drawn_progress_type_ = progressBarType;
+    update_screen_locked();
+    pagesIdentical = true;
+    return;
+  }
   if (show_text || !pagesIdentical || Styled()) {
     draw_screen_locked();  // Must redraw the whole screen
     pagesIdentical = true;
@@ -1098,14 +1112,28 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
     {
       std::lock_guard<std::mutex> lg(updateMutex);
 
-      if (HasDashboard() || Styled()) redraw = true;
-      if (show_text && tiles_ && !fastbootd_logo_enabled_ && start >= next_poll) {
+      // Styled pages: full redraws only on change (input, progress, polled
+      // state); in between only the fish and the live Activity parts move.
+      const bool animated = Styled() && (show_text || max_stage == -1);
+      if (animated) {
+        const bool install_page = !show_text;
+        if (full_pending_ > 0) {
+          draw_screen_locked();
+          gr_flip();
+          --full_pending_;
+        } else if (!DrawAnimationFrame(install_page)) {
+          update_screen_locked();
+        } else {
+          gr_flip();
+        }
+      }
+      if (!animated && show_text && tiles_ && !fastbootd_logo_enabled_ && start >= next_poll) {
         next_poll = start + 0.5;
         redraw = true;
       }
       // update the installation animation, if active
       // skip this if we have a text overlay (too expensive to update)
-      if ((current_icon_ == INSTALLING_UPDATE || current_icon_ == ERASING) && !show_text) {
+      if ((current_icon_ == INSTALLING_UPDATE || current_icon_ == ERASING) && !show_text && !animated) {
         if (!intro_done_) {
           if (current_frame_ == intro_frames_.size() - 1) {
             intro_done_ = true;
@@ -1128,7 +1156,8 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
         if (p > 1.0) p = 1.0;
         if (p > progress) {
           progress = p;
-          redraw = true;
+          if (animated) update_progress_locked();
+          else redraw = true;
         }
       }
 

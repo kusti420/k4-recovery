@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cassert>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <memory>
 #include <map>
@@ -22,13 +23,18 @@ Surface load(const char* name) {
   return s;
 }
 cairo_t* ctx;
+// Cost counters for the bench: calls, pixels written, pixels alpha-blended.
+long fills, fill_px, blend_px;
+double cur_alpha = 1;
 int frame;
 double now() { return (frame + 0.1) / 24; }
 void gr_color(int r, int g, int b, int a) {
+  cur_alpha = a / 255.;
   cairo_set_source_rgba(ctx,r/255.,g/255.,b/255.,a/255.);
 }
 void gr_fill(int x,int y,int r,int b) {
   assert(x>=0 && y>=0 && r<=1080 && b<=2400);
+  if (r > x && b > y) { ++fills; long a = long(r - x) * (b - y); fill_px += a; if (cur_alpha < 1) blend_px += a; }
   cairo_rectangle(ctx,x,y,r-x,b-y);
   cairo_fill(ctx);
 }
@@ -50,7 +56,7 @@ struct ScreenRecoveryUI {
   int MenuItemHeight(){return 100;}
   int MenuItemSpacing(){return 20;}
   int batt_capacity_=86, char_width_=20, char_height_=40;
-  enum {EMPTY,DETERMINATE,ERROR,ERASING};
+  enum {EMPTY,DETERMINATE,INDETERMINATE,ERROR,ERASING};
   int progressBarType=EMPTY,current_icon_=EMPTY;
   std::string last_step_;
   float progressScopeStart=0,progress=.5,progressScopeSize=1;
@@ -86,6 +92,21 @@ struct ScreenRecoveryUI {
   mutable Startup startup_cache_;
   mutable double startup_next_ = 0;
   void DrawConsole();
+  struct Activity {
+    std::string label, detail;
+    int percent = 0, state = 0;  // state: 0 idle, 1 working, 2 done, 3 error
+    bool show_percent = false, pulse = false, usb = false;
+  };
+  Activity ComputeActivity();
+  void DrawActivityLive();
+  void DrawHeroRing();
+  void DrawFish();
+  bool DrawAnimationFrame(bool install_page);
+  Activity activity_;
+  double anim_poll_at_ = 0;
+  long drawn_minute_ = 0;
+  long console_size_ = -1;
+  int full_pending_ = 2;  // full redraws still owed to the other buffer
   bool console_open_ = false;
   int console_scroll_ = 0, console_rows_ = 1;
   double console_read_at_ = 0;

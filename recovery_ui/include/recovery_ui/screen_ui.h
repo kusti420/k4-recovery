@@ -503,6 +503,22 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   mutable Startup startup_cache_;
   mutable double startup_next_ = 0;
   void DrawConsole();
+  struct Activity {
+    std::string label, detail;
+    int percent = 0, state = 0;  // state: 0 idle, 1 working, 2 done, 3 error
+    bool show_percent = false, pulse = false, usb = false;
+  };
+  Activity ComputeActivity();
+  void DrawActivityLive();
+  void DrawHeroRing();
+  void DrawFish();
+  bool DrawAnimationFrame(bool install_page);
+  Activity activity_;
+  double anim_poll_at_ = 0;
+  long drawn_minute_ = 0;
+  long console_size_ = -1;
+  int full_pending_ = 2;  // full redraws still owed to the other buffer
+  int drawn_percent_ = -2, drawn_progress_type_ = -1;
   void ShowConsole();
   bool console_open_ = false;
   int console_scroll_ = 0, console_rows_ = 1;
