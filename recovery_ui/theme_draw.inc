@@ -413,6 +413,7 @@ static theme::Activity PageStyle(theme::Activity s) {
 theme::Rgb ScreenRecoveryUI::ActBody() const {
   const theme::Theme& t = theme_;
   const Activity& a = activity_;
+  if (act_style_ == theme::Activity::Slab && t.activity_image) return t.surface;
   if (act_style_ == theme::Activity::Slab)
     return a.state == 1 ? t.accent : a.state == 2 ? t.ok : a.state == 3 ? t.danger : t.surface;
   if (act_style_ == theme::Activity::ConsoleTail) return t.bg;
@@ -426,7 +427,7 @@ void ScreenRecoveryUI::DrawActivityThemed() {
   const Activity& a = activity_;
   const Rect r = act_rect_;
   const theme::Rgb body = ActBody(), tint = StateTint(t, a.state);
-  const bool on_body = act_style_ == theme::Activity::Slab && a.state;
+  const bool on_body = act_style_ == theme::Activity::Slab && a.state && !t.activity_image;
   const theme::Rgb ink = theme::Readable(on_body ? t.bg : t.ink, body, 3.0),
                    mute = theme::Readable(on_body ? t.bg : t.mute, body);
   const std::string pct = a.show_percent ? std::to_string(a.percent) + "%" : "";
@@ -733,7 +734,7 @@ void ScreenRecoveryUI::DrawActivityLiveThemed() {
   const bool slab = act_style_ == theme::Activity::Slab;
   Patch(b.x - 2, b.y - 2, b.x + b.w + 2, b.y + b.h + 2, body);
   const int rr = slab ? 0 : b.h / 2;
-  const theme::Rgb track = slab && a.state ? Mix(body, t.bg, 1, 2) : t.track;
+  const theme::Rgb track = slab && a.state && !t.activity_image ? Mix(body, t.bg, 1, 2) : t.track;
   if (t.bar_segments && !a.pulse) {
     // Opaque blocks with 8 px gaps, lit up to the percent.
     const int n = t.bar_segments, pitch = (b.w + 8) / n, lit = n * a.percent / 100;
@@ -752,7 +753,7 @@ void ScreenRecoveryUI::DrawActivityLiveThemed() {
     w = std::max(b.h, b.w * a.percent / 100);
   }
   if (!w) return;
-  const theme::Rgb fill = slab && a.state ? t.bg : StateTint(t, a.state == 0 ? 2 : a.state);
+  const theme::Rgb fill = slab && a.state && !t.activity_image ? t.bg : StateTint(t, a.state == 0 ? 2 : a.state);
   RoundRect(l, b.y, w, b.h, rr, fill, fill);
 }
 
@@ -785,9 +786,11 @@ void ScreenRecoveryUI::DrawInstallThemed() {
       }
       DrawHeroRing();
       Col(t.text);
-      TCenter(540, hero_cy_ + hero_r_ + 100, Fit(step, 960, cw), false);
+      // A finished install says so; no step left over from the work.
+      const bool done = determinate && percent >= 100 && !error;
+      TCenter(540, hero_cy_ + hero_r_ + 100, Fit(done ? "Complete" : step, 960, cw), false);
       Col(t.mute);
-      TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
+      if (!done) TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
       break;
     }
     case theme::Install::Steps: {

@@ -74,7 +74,7 @@ prebuilt_etc {
     name: "recovery-theme-oneui-native",
     recovery: true,
     sub_dir: "recovery-themes/oneui-native",
-    srcs: ["oneui-native/font.png", "oneui-native/theme.conf", "oneui-native/title.png"],
+    srcs: ["oneui-native/font.png", "oneui-native/home.png", "oneui-native/home_sel.png", "oneui-native/mid.png", "oneui-native/page.png", "oneui-native/theme.conf", "oneui-native/title.png"],
 }
 
 prebuilt_etc {
