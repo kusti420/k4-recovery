@@ -38,18 +38,16 @@ void ScreenRecoveryUI::DrawStatusBar() {
   int level = std::clamp<int>(batt_capacity_, 0, 100);
   if (level > 1) gr_fill(936, 66, 936 + 53 * level / 100, 90);
   drawn_minute_ = t / 60;
-  DrawFish();
+  if (theme_.fish) DrawFish();
 }
 
 // ---- Drawing helpers: only gr_color/gr_fill, so they cost a few hundred fills.
 namespace style {
-struct Rgb { int r, g, b; };
+using Rgb = theme::Rgb;
 constexpr Rgb kAccent{252, 58, 7}, kAccentSoft{255, 113, 74}, kGood{46, 204, 113},
     kBad{240, 52, 52}, kIdle{70, 70, 78};
 
-inline Rgb Mix(Rgb a, Rgb b, int t, int n) {
-  return {a.r + (b.r - a.r) * t / n, a.g + (b.g - a.g) * t / n, a.b + (b.b - a.b) * t / n};
-}
+using theme::Mix;
 inline void Color(Rgb c, int a = 255) { gr_color(c.r, c.g, c.b, a); }
 
 // Inset of a rounded corner of radius r on row i (0 = outer edge).
@@ -121,9 +119,12 @@ inline int Breath(double t) {
 }
 }  // namespace style
 
+#include "theme_draw.inc"
+
 // Sub page backdrop: black behind the status bar and title sprites (they carry a
 // black background), then a faint warm fall towards the bottom.
 void ScreenRecoveryUI::DrawBackdrop() const {
+  if (!theme_.is_default()) return DrawBackdropThemed(false);
   for (int y = 400; y < 2400; y += 16) {
     int t = (y - 400) * 255 / 2000;
     gr_color(t * 18 / 255, t * 10 / 255, t * 9 / 255, 255);
@@ -135,6 +136,7 @@ void ScreenRecoveryUI::DrawBackdrop() const {
 // 3 selected destructive item, 4 destructive during long press.
 void ScreenRecoveryUI::DrawCard(int x, int y, int w, int h, int kind) const {
   using namespace style;
+  if (!theme_.is_default()) return DrawCardThemed(x, y, w, h, kind);
   if (y + h > 2400) h = 2400 - y;
   if (w <= 0 || h <= 0) return;
   const int r = 28;
@@ -163,6 +165,7 @@ void ScreenRecoveryUI::DrawCard(int x, int y, int w, int h, int kind) const {
 // Header shared by every sub page: status bar, the Recovery title and, below
 // the main menu, a back arrow at kBackX/kBackY (also its touch target).
 void ScreenRecoveryUI::DrawPageHeader(bool back, bool back_selected) {
+  if (!theme_.is_default()) return DrawPageHeaderThemed(back, back_selected);
   DrawStatusBar();
   const int shift = back ? kBackX + kBackSize : 0;
   DrawSurface(title_.get(), 0, 0, 1080 - shift, 250, shift, 146);
@@ -187,6 +190,7 @@ void ScreenRecoveryUI::DrawPageHeader(bool back, bool back_selected) {
 
 void ScreenRecoveryUI::DrawDashboard() {
   menu_->SetMenuHeight(9 * (MenuItemHeight() + MenuItemSpacing()));
+  if (!theme_.is_default()) return DrawDashboardThemed();
   DrawStatusBar();
   DrawSurface(title_.get(), 0, 0, 1080, 250, 0, 146);
   for (int i = 0; i < 8; ++i) {
@@ -307,6 +311,7 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
 // (pulse or sheen). Each repaints its own patch of the opaque card body first.
 void ScreenRecoveryUI::DrawActivityLive() {
   using namespace style;
+  if (!theme_.is_default()) return DrawActivityLiveThemed();
   const Activity& a = activity_;
   const Rgb tint = ActivityTint(a.state);
   const double t = now();
@@ -344,6 +349,18 @@ void ScreenRecoveryUI::DrawActivityLive() {
 void ScreenRecoveryUI::DrawActivity() {
   using namespace style;
   activity_ = ComputeActivity();
+  act_home_ = HasDashboard();
+  if (!theme_.is_default()) {
+    if (act_home_) {
+      geo_ = theme::HomeGeometry(theme_);
+      act_rect_ = geo_.activity;
+      act_style_ = theme_.activity;
+    } else {
+      act_rect_ = theme::kPageActivity;
+      act_style_ = PageStyle(theme_.activity);
+    }
+    return DrawActivityThemed();
+  }
   const Activity& a = activity_;
   const Rgb tint = ActivityTint(a.state);
   const bool selected = HasDashboard() && menu_->selection() == 8;
@@ -406,42 +423,45 @@ void ScreenRecoveryUI::DrawActivity() {
 void ScreenRecoveryUI::DrawHeroRing() {
   using namespace style;
   const double t = now();
-  const int cx = 540, cy = 1080, R = 300;
+  const theme::Theme& th = theme_;
+  const int cx = hero_cx_, cy = hero_cy_, R = hero_r_;
   const bool determinate = progressBarType == DETERMINATE;
   const int percent =
       determinate ? std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100)
                   : 0;
   const bool error = current_icon_ == ERROR;
-  const Rgb tint = error ? kBad : percent >= 100 ? kGood : kAccent;
-  Dot(cx, cy, R + 60, { 20, 15, 15 });
-  Dot(cx, cy, R - 40, { 12, 10, 11 });
+  const Rgb tint = error ? th.danger : percent >= 100 ? th.ok : th.accent;
+  const Rgb off = th.hero_off, lit_from = th.is_default() ? Rgb{ 255, 170, 110 } : th.accent2;
+  Dot(cx, cy, R + 60, th.hero_disc);
+  Dot(cx, cy, R - 40, th.hero_inner);
   const int beads = 60, lit = beads * percent / 100;
   const int head = static_cast<int64_t>(t * 30) % beads;
   for (int i = 0; i < beads; ++i) {
     const double a = -M_PI / 2 + 2 * M_PI * i / beads;
     const int bx = cx + static_cast<int>(R * std::cos(a)), by = cy + static_cast<int>(R * std::sin(a));
     if (determinate && i < lit) {
-      Dot(bx, by, 14, Mix({ 20, 15, 15 }, tint, 60, 255));
-      Dot(bx, by, 10, Mix({ 255, 170, 110 }, tint, i, beads));
+      Dot(bx, by, 14, Mix(th.hero_disc, tint, 60, 255));
+      Dot(bx, by, 10, Mix(lit_from, tint, i, beads));
     } else if (!determinate && !error) {
       int d = (head - i + beads) % beads;
-      Dot(bx, by, d < 12 ? 10 : 9, d < 12 ? Mix(tint, { 60, 44, 40 }, d, 12) : Rgb{ 60, 44, 40 });
+      Dot(bx, by, d < 12 ? 10 : 9, d < 12 ? Mix(tint, off, d, 12) : off);
     } else {
-      Dot(bx, by, 9, { 60, 44, 40 });
+      Dot(bx, by, 9, off);
     }
   }
   Dot(cx, cy - 90, 10, tint);
   const std::string big = error ? "ERROR" : determinate ? std::to_string(percent) + "%"
                           : current_icon_ == ERASING ? "WIPING" : "WORKING";
-  gr_color(255, 255, 255, 255);
-  DrawTextLine(cx - static_cast<int>(big.size()) * char_width_ / 2, cy - 30, big, true);
+  Color(th.ink);
+  TText(cx - static_cast<int>(big.size()) * TCW() / 2, cy - 30, big, true);
   const std::string sub = error ? "Failed" : percent >= 100 ? "Finishing"
                           : current_icon_ == ERASING ? "Wiping" : "Installing";
-  Color(kAccentSoft);
-  DrawTextLine(cx - static_cast<int>(sub.size()) * char_width_ / 2, cy + 30, sub, false);
+  Color(th.accent2);
+  TText(cx - static_cast<int>(sub.size()) * TCW() / 2, cy + 30, sub, false);
 }
 
 void ScreenRecoveryUI::DrawInstallHero() {
+  if (!theme_.is_default()) return DrawInstallThemed();
   DrawHeroRing();
   const int cx = 540, below = 1080 + 300;
   std::string step = last_step_.empty() ? "Recovery operation" : last_step_;
@@ -472,14 +492,15 @@ bool ScreenRecoveryUI::DrawAnimationFrame(bool install_page) {
         a.pulse != b.pulse || a.usb != b.usb || a.show_percent != b.show_percent)
       return false;
     if (time(nullptr) / 60 != drawn_minute_) return false;
-    if (console_open_) {
+    if (console_open_ || (!install_page && theme_.activity == theme::Activity::ConsoleTail)) {
       struct stat st {};
       if (stat(console_log_.c_str(), &st) == 0 && st.st_size != console_size_) return false;
     }
   }
   DrawFish();
   if (activity_.state == 1) DrawActivityLive();
-  if (install_page && progressBarType == INDETERMINATE && current_icon_ != ERROR) DrawHeroRing();
+  const bool ring = theme_.install == theme::Install::Ring || theme_.install == theme::Install::Sheet;
+  if (install_page && ring && progressBarType == INDETERMINATE && current_icon_ != ERROR) DrawHeroRing();
   return true;
 }
 
@@ -526,48 +547,54 @@ ScreenRecoveryUI::Startup ScreenRecoveryUI::StartupState() const {
 
 // Live console: tail of the recovery log, refreshed twice a second, wrapped to
 // the card width. console_scroll_ counts lines up from the newest.
+// Tail of the recovery log, refreshed twice a second, wrapped to cols.
+void ScreenRecoveryUI::ReadConsole(int cols) {
+  const double t = now();
+  if (t < console_read_at_ && cols == console_cols_) return;
+  console_read_at_ = t + 0.5;
+  console_cols_ = cols;
+  std::string tail;
+  int fd = open(console_log_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+  if (fd >= 0) {
+    off_t end = lseek(fd, 0, SEEK_END);
+    console_size_ = end;
+    off_t from = std::max<off_t>(0, end - 48 * 1024);
+    lseek(fd, from, SEEK_SET);
+    char buf[8192];
+    ssize_t n;
+    while ((n = read(fd, buf, sizeof(buf))) > 0) tail.append(buf, n);
+    close(fd);
+    if (from > 0) tail.erase(0, tail.find('\n') + 1);
+  }
+  console_lines_.clear();
+  size_t pos = 0;
+  while (pos < tail.size()) {
+    size_t nl = tail.find('\n', pos);
+    std::string line = tail.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+    pos = nl == std::string::npos ? tail.size() : nl + 1;
+    for (char& c : line) if (c == '\t' || static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) c = ' ';
+    do {
+      console_lines_.push_back(line.substr(0, cols));
+      line.erase(0, std::min<size_t>(cols, line.size()));
+    } while (!line.empty());
+  }
+  if (console_lines_.empty()) console_lines_.push_back("(the recovery log is empty)");
+}
+
 void ScreenRecoveryUI::DrawConsole() {
   using namespace style;
   const double t = now();
-  const int cols = std::max(10, 960 / std::max(1, char_width_));
-  struct stat log_st {};
-  const bool log_ok = stat(console_log_.c_str(), &log_st) == 0;
-  if (t >= console_read_at_ && (!log_ok || log_st.st_size != console_size_ || console_lines_.empty())) {
-    console_read_at_ = t + 0.5;
-    std::string tail;
-    int fd = open(console_log_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
-    if (fd >= 0) {
-      off_t end = lseek(fd, 0, SEEK_END);
-      console_size_ = end;
-      off_t from = std::max<off_t>(0, end - 512 * 1024);
-      lseek(fd, from, SEEK_SET);
-      char buf[8192];
-      ssize_t n;
-      while ((n = read(fd, buf, sizeof(buf))) > 0) tail.append(buf, n);
-      close(fd);
-      if (from > 0) tail.erase(0, tail.find('\n') + 1);
-    }
-    console_lines_.clear();
-    size_t pos = 0;
-    while (pos < tail.size()) {
-      size_t nl = tail.find('\n', pos);
-      std::string line = tail.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
-      pos = nl == std::string::npos ? tail.size() : nl + 1;
-      for (char& c : line) if (c == '\t' || static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) c = ' ';
-      do {
-        console_lines_.push_back(line.substr(0, cols));
-        line.erase(0, std::min<size_t>(cols, line.size()));
-      } while (!line.empty());
-    }
-    if (console_lines_.empty()) console_lines_.push_back("(the recovery log is empty)");
-  }
+  ReadConsole(std::max(10, 960 / std::max(1, char_width_)));
   const int top = kPageTop, bottom = kActivityTop - 30;
   DrawCard(24, top - 10, 1032, bottom - top + 10, 0);
-  RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
+  const bool themed = !theme_.is_default();
+  const theme::Theme& th = theme_;
+  if (themed) RoundRect(24, top - 10, 1032, 70, std::min(28, th.radius), th.surface2, th.surface2);
+  else RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
   Dot(64, top + 25, 8, kGood, 100 + Breath(t) * 155 / 255);
   Color(kAccentSoft);
   DrawTextLine(86, top + 8, console_title_, true);
-  gr_color(150, 140, 138, 255);
+  Color(th.mute);
   const std::string hint = "Vol: scroll  Power: close";
   DrawTextLine(1030 - static_cast<int>(hint.size()) * char_width_, top + 8, hint, false);
   const int line_h = std::max(1, char_height_ + 4);
@@ -590,6 +617,8 @@ void ScreenRecoveryUI::DrawConsole() {
       gr_color(255, 120, 110, 255);
     else if (line.find("W:") != std::string::npos || line.find("arn") != std::string::npos)
       gr_color(255, 200, 110, 255);
+    else if (themed)
+      Color(th.text);
     else
       gr_color(206, 200, 198, 255);
     DrawTextLine(48, ly, line, false);

@@ -27,6 +27,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 class Device;
@@ -309,6 +310,15 @@ class RecoveryUI {
   void SetSideloadAutoReboot(bool sar) {
     sideload_auto_reboot_ = sar;
   }
+
+ public:
+  // Themes (ScreenRecoveryUI). Ids with display names, "default" first; apply
+  // one now (persist: also keep it for the next boot in /cache/recovery/theme);
+  // the active id; the Advanced -> Theme picker with live preview.
+  virtual std::vector<std::pair<std::string, std::string>> ThemeList() { return {}; }
+  virtual bool ApplyTheme(const std::string& /* id */, bool /* persist */) { return false; }
+  virtual std::string CurrentTheme() { return "default"; }
+  virtual void ShowThemePicker() {}
 
  protected:
   // A finger drag on the screen, in screen pixels since the last call. Return true

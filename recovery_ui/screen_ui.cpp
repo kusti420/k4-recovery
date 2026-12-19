@@ -41,6 +41,7 @@
 #include <aidl/android/hardware/health/BatteryStatus.h>
 
 #include <android-base/chrono_utils.h>
+#include <android-base/file.h>
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <android-base/stringprintf.h>
@@ -852,6 +853,198 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
 
 #include "dashboard.inc"
 
+void ScreenRecoveryUI::TText(int x, int y, const std::string& s, bool bold) const {
+  gr_text(theme_font_ ? theme_font_ : gr_sys_font(), x, y, s.c_str(), bold);
+}
+
+// ---- Themes. A theme is a directory with theme.conf and optional sprites;
+// user themes in /cache override the built-in ones. See docs/THEMES.md.
+static const char* const kThemeDirs[] = { "/cache/recovery/themes", "/system/etc/recovery-themes" };
+static constexpr const char* kThemeChoice = "/cache/recovery/theme";
+static constexpr double kThemeBudgetMs = 60;  // a full redraw on the device
+
+static std::string ThemeDir(const std::string& id) {
+  if (!theme::SafeAsset(id)) return "";
+  for (const char* dir : kThemeDirs) {
+    const std::string d = std::string(dir) + "/" + id;
+    if (access((d + "/theme.conf").c_str(), R_OK) == 0) return d;
+  }
+  return "";
+}
+
+static bool ReadSmall(const std::string& path, std::string* out) {
+  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) return false;
+  char buf[4096];
+  ssize_t n;
+  out->clear();
+  while (out->size() < 32768 && (n = read(fd, buf, sizeof(buf))) > 0) out->append(buf, n);
+  close(fd);
+  return true;
+}
+
+// Load and switch to a theme. Called under updateMutex. On any error the
+// current theme stays and false comes back.
+bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
+  theme::Theme t;
+  std::unique_ptr<GRSurface> home, sel, page;
+  GRFont* font = nullptr;
+  if (!id.empty() && id != "default") {
+    const std::string dir = ThemeDir(id);
+    std::string text;
+    if (dir.empty() || !ReadSmall(dir + "/theme.conf", &text)) {
+      LOG(ERROR) << "Theme " << id << " not found";
+      return false;
+    }
+    if (!theme::Parse(text, &t)) {
+      for (const auto& e : t.errors) LOG(ERROR) << "Theme " << id << ": " << e;
+      return false;
+    }
+    t.id = id;
+    t.dir = dir;
+    for (auto [name, out] : { std::pair{ &t.home_image, &home }, std::pair{ &t.home_sel_image, &sel },
+                              std::pair{ &t.page_image, &page } }) {
+      if (name->empty()) continue;
+      *out = LoadBitmap(dir + "/" + *name);
+      if (!*out || (*out)->width != 1080 || (*out)->height != 2400) {
+        LOG(ERROR) << "Theme " << id << ": " << *name << " missing or not 1080x2400";
+        return false;
+      }
+    }
+    if (!t.font.empty()) {
+      if (gr_init_font((dir + "/" + t.font).c_str(), &font) != 0 || font->char_width < 8 ||
+          font->char_height < 16) {
+        LOG(ERROR) << "Theme " << id << ": bad font " << t.font;
+        return false;
+      }
+    }
+  }
+  if (theme_font_) {
+    res_free_surface(theme_font_->texture);
+    free(theme_font_);
+  }
+  theme_font_ = font;
+  theme_font_w_ = font ? font->char_width : 0;
+  theme_font_h_ = font ? font->char_height : 0;
+  theme_ = t;
+  home_img_ = std::move(home);
+  home_sel_img_ = std::move(sel);
+  page_img_ = std::move(page);
+  geo_ = theme::HomeGeometry(theme_);
+  steps_.clear();
+  console_read_at_ = 0;
+  full_pending_ = 2;
+  return true;
+}
+
+std::vector<std::pair<std::string, std::string>> ScreenRecoveryUI::ThemeList() {
+  std::vector<std::pair<std::string, std::string>> out{ { "default", theme::Theme{}.name } };
+  std::vector<std::string> ids;
+  for (const char* dir : kThemeDirs) {
+    DIR* d = opendir(dir);
+    if (!d) continue;
+    while (dirent* e = readdir(d)) {
+      const std::string id = e->d_name;
+      if (id == "default" || !theme::SafeAsset(id) || id[0] == '.') continue;
+      if (std::find(ids.begin(), ids.end(), id) == ids.end() && !ThemeDir(id).empty()) ids.push_back(id);
+    }
+    closedir(d);
+  }
+  std::sort(ids.begin(), ids.end());
+  for (const auto& id : ids) {
+    std::string text, name = id;
+    theme::Theme t;
+    if (ReadSmall(ThemeDir(id) + "/theme.conf", &text) && theme::Parse(text, &t)) name = t.name;
+    out.emplace_back(id, name);
+  }
+  return out;
+}
+
+std::string ScreenRecoveryUI::CurrentTheme() {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  return theme_.id;
+}
+
+bool ScreenRecoveryUI::ApplyTheme(const std::string& id, bool persist) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  const std::string old = theme_.id;
+  if (!LoadTheme(id)) return false;
+  // A theme whose full redraw is too slow on this device falls back.
+  const double t0 = now();
+  draw_screen_locked();
+  if ((now() - t0) * 1000 > kThemeBudgetMs) {
+    LOG(ERROR) << "Theme " << id << " took " << (now() - t0) * 1000 << " ms per frame; keeping " << old;
+    LoadTheme(old);
+    update_screen_locked();
+    return false;
+  }
+  gr_flip();
+  full_pending_ = 1;
+  if (persist) {
+    mkdir("/cache/recovery", 0770);
+    if (!android::base::WriteStringToFile(theme_.id + "\n", kThemeChoice))
+      PLOG(ERROR) << "Cannot save the theme to " << kThemeChoice;
+  }
+  return true;
+}
+
+// Advanced -> Theme. Moving the highlight previews the theme at once; the
+// previewed row tapped again, or power/enter, keeps it; back restores.
+void ScreenRecoveryUI::ShowThemePicker() {
+  const auto list = ThemeList();
+  const std::string original = CurrentTheme();
+  std::vector<std::string> names;
+  size_t current = 0;
+  for (size_t i = 0; i < list.size(); ++i) {
+    names.push_back(list[i].second);
+    if (list[i].first == original) current = i;
+  }
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    menu_ = CreateMenu({ "Theme", "Highlight to preview. Tap again or press power to keep." }, names, current);
+    update_screen_locked();
+  }
+  FlushKeys();
+  size_t previewed = current;
+  for (;;) {
+    const InputEvent evt = WaitInputEvent();
+    int pick = -1;
+    bool keep = false, cancel = false;
+    if (evt.type() == EventType::EXTRA) {
+      if (evt.key() == static_cast<int>(KeyError::INTERRUPTED)) cancel = true;
+      else continue;
+    } else if (evt.type() == EventType::TOUCH) {
+      const int r = SelectMenu(evt.pos());
+      if (r == Device::kGoBack) cancel = true;
+      else if (r >= 0) {
+        keep = static_cast<size_t>(r) == previewed;
+        pick = r;
+      }
+    } else {
+      const int key = evt.key();
+      if (key == KEY_UP || key == KEY_VOLUMEUP) pick = SelectMenu(static_cast<int>(previewed) - 1);
+      else if (key == KEY_DOWN || key == KEY_VOLUMEDOWN) pick = SelectMenu(static_cast<int>(previewed) + 1);
+      else if (key == KEY_POWER || key == KEY_ENTER) keep = true;
+      else if (key == KEY_BACK || key == KEY_BACKSPACE || key == KEY_ESC) cancel = true;
+    }
+    if (pick >= 0 && static_cast<size_t>(pick) < list.size() && static_cast<size_t>(pick) != previewed) {
+      if (ApplyTheme(list[pick].first, false)) previewed = pick;
+      else Print("Theme %s failed to load\n", list[pick].first.c_str());
+    }
+    if (keep) {
+      ApplyTheme(list[previewed].first, true);
+      break;
+    }
+    if (cancel) {
+      ApplyTheme(original, false);
+      break;
+    }
+  }
+  std::lock_guard<std::mutex> lg(updateMutex);
+  menu_.reset();
+  update_screen_locked();
+}
+
 // Redraws everything on the screen. Does not flip pages. Should only be called with updateMutex
 // locked.
 void ScreenRecoveryUI::draw_screen_locked() {
@@ -1311,6 +1504,12 @@ bool ScreenRecoveryUI::Init(const std::string& locale) {
     title_ = sprite("custom_title", 1080, 250);
     fish_ = sprite("custom_fish", 256, 128 * 29);
     if (title_ && fish_) tiles_ = sprite("custom_tiles", 474, 360 * 8);
+    // The theme chosen in Advanced -> Theme; the default when it cannot load.
+    std::string choice;
+    if (tiles_ && ReadSmall(kThemeChoice, &choice)) {
+      choice = android::base::Trim(choice);
+      if (!choice.empty() && choice != "default" && !LoadTheme(choice)) LoadTheme("default");
+    }
   }
   error_icon_ = LoadBitmap("icon_error");
 

@@ -58,6 +58,7 @@ static std::vector<menu_action_t> g_advanced_actions{
   { "Mount/unmount system", Device::MOUNT_SYSTEM },
   { "View recovery logs", Device::VIEW_RECOVERY_LOGS },
   { "Enable ADB", Device::ENABLE_ADB },
+  { "Theme", Device::NO_ACTION },
   { "Run graphics test", Device::RUN_GRAPHICS_TEST },
   { "Run locale test", Device::RUN_LOCALE_TEST },
   { "Enter rescue", Device::ENTER_RESCUE },
@@ -124,6 +125,11 @@ const std::vector<std::string>& Device::GetMenuHeaders() {
 
 Device::BuiltinAction Device::InvokeMenuItem(size_t menu_position) {
   Device::BuiltinAction action = (*current_menu_)[menu_position].second;
+  // Advanced -> Theme runs its own picker page and returns to the menu.
+  if (current_menu_ == &g_advanced_actions && (*current_menu_)[menu_position].first == "Theme") {
+    ui_->ShowThemePicker();
+    return NO_ACTION;
+  }
 
   if (action > MENU_BASE) {
     switch (action) {
