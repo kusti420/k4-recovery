@@ -226,10 +226,10 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   ui.home.dashboard = true;
   LiveCheck(ui, id, "home", true, [&] { ui.DrawDashboard(); });
   ui.home.dashboard = false;
-  LiveCheck(ui, id, "install", false, [&] { ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
+  LiveCheck(ui, id, "install", false, [&] { ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
   LiveCheck(ui, id, "page", false, [&] { SubPage(ui); });
   ui.console_open_ = true;
-  LiveCheck(ui, id, "console", false, [&] { ui.console_read_at_ = 0; ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
+  LiveCheck(ui, id, "console", false, [&] { ui.console_read_at_ = 0; ui.DrawBackdrop(); ui.page_name_ = "Console"; ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
   ui.console_open_ = false;
   ui.home.dashboard = true;
   auto corner = [&](const char* page, bool home, auto draw) {
@@ -284,14 +284,14 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
 
   ui.home.dashboard = false;
   ui.last_step_ = "Verifying update package";
-  Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
+  Clear(); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
   ui.last_step_ = "Installing system (2.1 / 6.0 GiB)";
-  corner("install", false, [&] { ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
-  Bench(id, "install", [&] { Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
+  corner("install", false, [&] { ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
+  Bench(id, "install", [&] { Clear(); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
   CheckCamera("install");
   Save(out, id, "install");
   ui.progressBarType = ScreenRecoveryUI::INDETERMINATE;
-  Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
+  Clear(); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
   Bench(id, "anim spinner", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(true); });
 
   ui.progressBarType = ScreenRecoveryUI::EMPTY;
@@ -302,9 +302,9 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
 
   ui.console_open_ = true;
   ui.console_read_at_ = 0;
-  corner("console", false, [&] { ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
+  corner("console", false, [&] { ui.DrawBackdrop(); ui.page_name_ = "Console"; ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
   ui.console_read_at_ = 0;
-  Bench(id, "console", [&] { Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
+  Bench(id, "console", [&] { Clear(); ui.DrawBackdrop(); ui.page_name_ = "Console"; ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
   CheckCamera("console");
   Save(out, id, "console");
   ui.console_open_ = false;

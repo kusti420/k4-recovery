@@ -487,7 +487,7 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         // the step on one line, the bar, the USB line beside the console button.
         const int w = r.w - 80;
         Col(ink);
-        const bool done = a.state == 1 && a.show_percent && a.percent >= 100;
+        const bool done = a.state != 3 && a.show_percent && a.percent >= 100;
         MidT(r.x + 40, y - 6, done ? "DONE" : Upper(a.label));
         if (!pct.empty()) MidT(r.x + r.w - 40 - MidW(pct), y - 6, pct);
         y += mid_font_h_ - 2;
@@ -797,6 +797,7 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         if (sp == std::string::npos || sp == 0) sp = cols;
         first = s.substr(0, sp);
         second = FitWords(s.substr(sp + (s[sp] == ' ' ? 1 : 0)), 960, cw);
+        if (second.find(' ') == std::string::npos) second.clear();  // a lone fragment says nothing
       }
       TCenter(540, ty, first, true);
       if (!second.empty()) TCenter(540, ty += ch + 16, second, true);
