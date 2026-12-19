@@ -391,7 +391,7 @@ static bool SetupMetadata(std::string* dm_path) {
 
 static bool IsMounted(const char* mp) {
   std::string m;
-  ReadFile("/proc/mounts", &m);
+  ReadFile("/proc/self/mounts", &m);
   for (const auto& l : android::base::Split(m, "\n")) {
     auto f = android::base::Split(l, " ");
     if (f.size() > 1 && f[1] == mp) return true;
