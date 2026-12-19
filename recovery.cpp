@@ -1369,6 +1369,12 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
         set_retry_bootloader_message(retry_count + 1, args);
       }
 
+      // A package on encrypted /data needs the decrypting mount first: SetupPackageMount's plain
+      // fs_mgr mount of userdata fails ("Invalid f2fs superblock") and the install aborts (9.3.229).
+      if (android::base::StartsWith(update_package, "/data/") && mount_data) {
+        std::string why;
+        if (!mount_data(&why)) LOG(ERROR) << "Could not unlock /data for the package: " << why;
+      }
       bool should_use_fuse = false;
       if (!SetupPackageMount(update_package, &should_use_fuse)) {
         LOG(INFO) << "Failed to set up the package access, skipping installation";
