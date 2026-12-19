@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d tests/custom/run.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
-for test in home manual image backup files menu_rows; do
+for test in home manual image backup files menu_rows input_wait; do
   g++ -fno-rtti -Irecovery_ui/include -Wall -Wextra -Werror -std=c++17 "tests/custom/$test.cpp" -o "$work/$test" -lcrypto
   "$work/$test"
   echo "PASS $test"
