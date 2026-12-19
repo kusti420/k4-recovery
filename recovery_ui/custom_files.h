@@ -11,6 +11,7 @@
 #include <vector>
 #ifndef CUSTOM_FILES_HOST_TEST
 #include "recovery_ui/device.h"
+#include "recovery_ui/custom_file_ops.h"
 #endif
 
 namespace custom_files {
@@ -127,6 +128,7 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
                     entries.end());
     std::vector<std::string> items{ stack.size() == 1 ? "Close" : ".." };
     if (source >= 0) items.push_back(move ? "Move here" : "Copy here");
+    else items.push_back("Folder actions");
     size_t offset = items.size();
     for (const auto& e : entries) items.push_back(e.name + (e.directory ? "/" : ""));
     auto index =
@@ -137,6 +139,10 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
       if (stack.size() == 1) return;
       stack.pop_back();
       paths.pop_back();
+      continue;
+    }
+    if (index < offset && source < 0) {
+      status = file_ops::Page(device).FolderMenu(fd, paths.back());
       continue;
     }
     if (index < offset) {
@@ -160,7 +166,8 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
       paths.push_back(paths.back() + e.name + "/");
       continue;
     }
-    auto action = choose({ paths.back(), e.name }, { "Cancel", "Copy", "Move", "Delete" });
+    auto action = choose({ paths.back(), e.name }, { "Cancel", "Copy", "Move", "Delete", "Rename or details" });
+    if (action == 4) status = file_ops::Page(device).EntryMenu(fd, paths.back(), e.name);
     if (action == 1 || action == 2) Browse(device, fd, e.name, action == 2, root);
     if (action == 3 &&
         choose({ "Delete file?", paths.back(), e.name }, { "Cancel", "Delete" }) == 1) {
