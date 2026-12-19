@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include "../../recovery_ui/custom_home.h"
+#include "../../recovery_ui/theme.h"
 namespace android::base {
 std::map<std::string, std::string> props{{"sys.usb.state", "adb"}};
 std::string GetProperty(const char* k, const char* d) { auto it = props.find(k); return it == props.end() ? d : it->second; }
@@ -26,7 +27,7 @@ Surface load(const char* name) {
 }
 cairo_t* ctx;
 // Cost counters for the bench: calls, pixels written, pixels alpha-blended.
-long fills, fill_px, blend_px;
+long fills, fill_px, blend_px, blit_px;
 double cur_alpha = 1;
 int frame;
 double now() { return (frame + 0.1) / 24; }
@@ -47,7 +48,9 @@ struct Menu {
   bool dashboard=true;
   bool IsDashboard(){return dashboard;}
   void SetMenuHeight(int h){assert(h>0);}
-  int selection(){return 0;}
+  int sel = 0;
+  int selection(){return sel;}
+  std::string TextItem(int i){static const char* n[]={"Install","Wipe","Backup","Restore","Mount","Files","Advanced","Reboot","Activity logs"};return i>=0&&i<9?n[i]:"";}
 };
 // One drawn console row: a wrapped piece of a log line and how it is shown.
 struct ConsoleRow {
@@ -98,7 +101,30 @@ struct ScreenRecoveryUI {
     cairo_move_to(ctx,x,y+31);
     cairo_show_text(ctx,text.c_str());
   }
-  void DrawSurface(cairo_surface_t* surface,int sx,int sy,int w,int h,int x,int y){
+  // Theme font: a minui atlas (96 glyphs, normal row then bold row), drawn
+  // as an alpha mask the way gr_text does; set pixels count as blended.
+  void TText(int x,int y,const std::string& text,bool bold) const {
+    if (!theme_font_) { const_cast<ScreenRecoveryUI*>(this)->DrawTextLine(x,y,text,bold); return; }
+    const int cw=theme_font_w_, ch=theme_font_h_;
+    spans_note(x, y, x + static_cast<int>(text.size()) * cw, text);
+    unsigned char* d=cairo_image_surface_get_data(theme_font_.get());
+    const int stride=cairo_image_surface_get_stride(theme_font_.get());
+    const bool has_bold = cairo_image_surface_get_height(theme_font_.get()) >= 2*ch;
+    for (char c: text) {
+      if (x+cw>1080 || y+ch>2400) break;
+      if (c>=' ' && c<127) {
+        const int gx=(c-' ')*cw, gy=bold&&has_bold?ch:0;
+        for (int yy=0;yy<ch;++yy) for (int xx=0;xx<cw;++xx) if (d[(gy+yy)*stride+gx+xx]) ++blend_px;
+        cairo_save(ctx);
+        cairo_rectangle(ctx,x,y,cw,ch); cairo_clip(ctx);
+        cairo_mask_surface(ctx,theme_font_.get(),x-gx,y-gy);
+        cairo_restore(ctx);
+      }
+      x+=cw;
+    }
+  }
+  void DrawSurface(cairo_surface_t* surface,int sx,int sy,int w,int h,int x,int y) const {
+    blit_px += long(w) * h;
     assert(sx+w<=cairo_image_surface_get_width(surface) && sy+h<=cairo_image_surface_get_height(surface));
     assert(x>=0 && y>=0 && x+w<=1080 && y+h<=2400);
     cairo_set_source_surface(ctx,surface,x-sx,y-sy);
@@ -134,6 +160,35 @@ struct ScreenRecoveryUI {
   long drawn_minute_ = 0;
   long console_size_ = -1;
   int full_pending_ = 2;  // full redraws still owed to the other buffer
+  // ---- Themes (theme.h, theme_draw.inc).
+  theme::Theme theme_;
+  theme::Geometry geo_ = theme::HomeGeometry(theme::Theme{});
+  theme::Rect act_rect_, live_bar_;
+  theme::Activity act_style_ = theme::Activity::Card;
+  bool act_home_ = false;
+  struct Ring { int cx = 0, cy = 0, r = 0; } ring_;
+  int hero_cx_ = 540, hero_cy_ = 1080, hero_r_ = 300;
+  int theme_font_w_ = 0, theme_font_h_ = 0, console_cols_ = 0;
+  std::vector<std::string> steps_;
+  int TCW() const;
+  int TCH() const;
+  void TCenter(int cx, int y, const std::string& s, bool bold) const;
+  void Patch(int l, int t, int r, int b, theme::Rgb fill) const;
+  void DrawBackdropThemed(bool home) const;
+  void DrawCardThemed(int x, int y, int w, int h, int kind) const;
+  void DrawBackArrow(bool selected) const;
+  void DrawPageHeaderThemed(bool back, bool back_selected);
+  void DrawSelection(const theme::Rect& r) const;
+  void DrawHomeItem(int i, const theme::Rect& r, bool selected);
+  void DrawConsoleButtonThemed(const theme::Rect& r) const;
+  void DrawDashboardThemed();
+  theme::Rgb ActBody() const;
+  void DrawActivityThemed();
+  void DrawRingLive();
+  void DrawActivityLiveThemed();
+  void DrawInstallThemed();
+  void ReadConsole(int cols, int line_h);
+  Surface home_img_, home_sel_img_, page_img_, title_img_, theme_font_;
   bool console_open_ = false;
   double console_px_ = 0;
   std::string console_title_ = "CONSOLE";

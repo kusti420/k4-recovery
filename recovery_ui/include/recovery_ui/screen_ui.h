@@ -27,6 +27,9 @@
 #include <vector>
 
 #include "ui.h"
+#include "theme.h"
+
+struct GRFont;
 
 // From minui/minui.h.
 class GRSurface;
@@ -553,6 +556,47 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   long console_size_ = -1;
   int full_pending_ = 2;  // full redraws still owed to the other buffer
   int drawn_percent_ = -2, drawn_progress_type_ = -1;
+  // ---- Themes (theme.h, theme_draw.inc).
+  theme::Theme theme_;
+  theme::Geometry geo_ = theme::HomeGeometry(theme::Theme{});
+  theme::Rect act_rect_, live_bar_;
+  theme::Activity act_style_ = theme::Activity::Card;
+  bool act_home_ = false;
+  struct Ring { int cx = 0, cy = 0, r = 0; } ring_;
+  int hero_cx_ = 540, hero_cy_ = 1080, hero_r_ = 300;
+  int theme_font_w_ = 0, theme_font_h_ = 0, console_cols_ = 0;
+  std::vector<std::string> steps_;
+  void TText(int x, int y, const std::string& s, bool bold) const;
+  int TCW() const;
+  int TCH() const;
+  void TCenter(int cx, int y, const std::string& s, bool bold) const;
+  void Patch(int l, int t, int r, int b, theme::Rgb fill) const;
+  void DrawBackdropThemed(bool home) const;
+  void DrawCardThemed(int x, int y, int w, int h, int kind) const;
+  void DrawBackArrow(bool selected) const;
+  void DrawPageHeaderThemed(bool back, bool back_selected);
+  void DrawSelection(const theme::Rect& r) const;
+  void DrawHomeItem(int i, const theme::Rect& r, bool selected);
+  void DrawConsoleButtonThemed(const theme::Rect& r) const;
+  void DrawDashboardThemed();
+  theme::Rgb ActBody() const;
+  void DrawActivityThemed();
+  void DrawRingLive();
+  void DrawActivityLiveThemed();
+  void DrawInstallThemed();
+  void ReadConsole(int cols, int line_h);
+  std::unique_ptr<GRSurface> home_img_, home_sel_img_, page_img_, title_img_;
+  GRFont* theme_font_ = nullptr;
+  bool theme_budget_pending_ = false;
+  bool LoadTheme(const std::string& id);
+
+ public:
+  std::vector<std::pair<std::string, std::string>> ThemeList() override;
+  bool ApplyTheme(const std::string& id, bool persist) override;
+  std::string CurrentTheme() override;
+  void ShowThemePicker() override;
+
+ protected:
   void ShowConsole(const std::string& path = "");
   bool OnDrag(int dy, bool release, double velocity) override;
   void StepFling(double t);
@@ -650,5 +694,11 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void SelectAndShowBackgroundText(const std::vector<std::string>& locales_entries, size_t sel);
 
 };
+
+// Themes for a settings page, acting on the running ScreenRecoveryUI: theme
+// ids ("default" first), apply and keep one for the next boot, the active id.
+std::vector<std::string> ThemeList();
+bool ApplyTheme(const std::string& id);
+std::string CurrentTheme();
 
 #endif  // RECOVERY_UI_H
