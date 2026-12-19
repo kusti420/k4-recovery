@@ -15,6 +15,7 @@
  */
 
 #include "recovery_ui/ui.h"
+#include "recovery_ui/key_nav.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -825,6 +826,12 @@ RecoveryUI::KeyAction RecoveryUI::CheckKey(int key, bool is_long_press) {
   if (HasThreeButtons() || (HasPowerKey() && HasTouchScreen() && touch_screen_allowed_)) {
     if ((key == KEY_VOLUMEUP || key == KEY_UP) && IsKeyPressed(KEY_POWER)) {
       return TOGGLE;
+    }
+    // No Back key on the phone: holding power goes back (key_nav.h).
+    const int mapped = key_nav::LongPressKey(key, is_long_press, IsTextVisible());
+    if (mapped >= 0) {
+      EnqueueKey(mapped);
+      return IGNORE;
     }
   } else {
     // Otherwise long press of any button toggles to the text display,

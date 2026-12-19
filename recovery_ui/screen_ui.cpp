@@ -15,6 +15,9 @@
  */
 
 #include "recovery_ui/screen_ui.h"
+#include "recovery_ui/key_nav.h"
+#include "recovery_ui/theme_picker.h"
+#include "recovery_ui/ui_strings.h"
 #include "custom_home.h"
 #include "recovery_ui/sideload_status.h"
 #include "menu_rows.h"
@@ -1172,25 +1175,22 @@ bool ApplyTheme(const std::string& name) {
 }
 std::string CurrentTheme() { return g_themed_ui ? g_themed_ui->CurrentTheme() : "default"; }
 
-// Advanced -> Theme. Moving the highlight previews the theme at once; the
-// previewed row tapped again, or power/enter, keeps it; back restores.
+// Settings -> Theme. Moving the highlight previews the theme at once; the
+// previewed row tapped again, or power/enter, keeps it. The top row, back or
+// holding power cancels and restores the saved theme.
 void ScreenRecoveryUI::ShowThemePicker() {
   const auto list = ThemeList();
   const std::string original = CurrentTheme();
-  std::vector<std::string> names;
-  size_t current = 0;
-  for (size_t i = 0; i < list.size(); ++i) {
-    names.push_back(list[i].second);
-    if (list[i].first == original) current = i;
-  }
+  const auto rows = theme_picker::Rows(list, original);
+  size_t previewed = theme_picker::SavedRow(list, original);
   {
     std::lock_guard<std::mutex> lg(updateMutex);
     page_hold_.Release();
-    menu_ = CreateMenu({ "Theme", "Highlight to preview. Tap again or press power to keep." }, names, current);
+    menu_ = CreateMenu({ "Theme", "Highlight a theme to preview it.", "Tap it again or press power to keep." },
+                       rows, previewed);
     update_screen_locked();
   }
   FlushKeys();
-  size_t previewed = current;
   for (;;) {
     const InputEvent evt = WaitInputEvent();
     int pick = -1;
@@ -1200,8 +1200,8 @@ void ScreenRecoveryUI::ShowThemePicker() {
       else continue;
     } else if (evt.type() == EventType::TOUCH) {
       const int r = SelectMenu(evt.pos());
-      if (r == Device::kGoBack) cancel = true;
-      else if (r >= 0) {
+      if (r == Device::kGoBack || r == 0) cancel = true;
+      else if (r > 0) {
         keep = static_cast<size_t>(r) == previewed;
         pick = r;
       }
@@ -1214,12 +1214,15 @@ void ScreenRecoveryUI::ShowThemePicker() {
       else if (key == KEY_POWER || key == KEY_ENTER) keep = true;
       else if (key == KEY_BACK || key == KEY_BACKSPACE || key == KEY_ESC) cancel = true;
     }
-    if (pick >= 0 && static_cast<size_t>(pick) < list.size() && static_cast<size_t>(pick) != previewed) {
-      if (ApplyTheme(list[pick].first, false)) previewed = pick;
-      else Print("Theme %s failed to load\n", list[pick].first.c_str());
+    if (pick >= 0 && static_cast<size_t>(pick) < rows.size() && static_cast<size_t>(pick) != previewed) {
+      // Row 0 (Cancel) previews the saved theme again.
+      const std::string id = pick == 0 ? original : list[pick - 1].first;
+      if (ApplyTheme(id, false)) previewed = pick;
+      else Print("Theme %s failed to load\n", id.c_str());
     }
+    if (keep && previewed == 0) cancel = true, keep = false;
     if (keep) {
-      ApplyTheme(list[previewed].first, true);
+      ApplyTheme(list[previewed - 1].first, true);
       break;
     }
     if (cancel) {
@@ -1337,6 +1340,9 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     }
   }
 
+  // Key-only users get one hint line above the Activity panel (key_nav.h).
+  const bool key_hint = menu_ && key_nav::ShowKeyHint(Styled(), menu_->IsMain());
+  const int menu_bottom = key_hint ? bottom - char_height_ - 24 : bottom;
   if (menu_) {
     int x = margin_width_ + kMenuIndent;
     if (!title_lines_.empty()) {
@@ -1345,9 +1351,12 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     }
     y += menu_->DrawHeader(x, y);
     menu_start_y_ = y + 12; // Skip horizontal rule and some margin
-    menu_->SetMenuHeight(std::max(MenuItemHeight(), bottom - menu_start_y_));
+    menu_->SetMenuHeight(std::max(MenuItemHeight(), menu_bottom - menu_start_y_));
     y += menu_->DrawItems(x, y, ScreenWidth(), IsLongPress());
-    if (!help_message.empty()) {
+    if (key_hint) {
+      SetColor(UIElement::INFO);
+      DrawTextLine(x, menu_bottom + 8, ui_strings::kKeyHint, false);
+    } else if (!help_message.empty()) {
       y -= MenuItemSpacing();
       y += 12; // Skip horizontal rule and some margin
       SetColor(UIElement::INFO);
@@ -1365,7 +1374,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   size_t count = 0;
   // Styled pages: the log sits inside the card, clear of its edges.
   const int log_x = Styled() ? std::max(margin_width_, 56) : margin_width_;
-  const int log_bottom = Styled() && !menu_ ? bottom - 48 : bottom - margin_height_;
+  const int log_bottom = Styled() && !menu_ ? bottom - 48 : menu_bottom - margin_height_;
   for (int ty = log_bottom - char_height_; ty >= y && count < text_rows_;
        ty -= char_height_, ++count) {
     DrawMonoLine(log_x, ty, text_[row], false);

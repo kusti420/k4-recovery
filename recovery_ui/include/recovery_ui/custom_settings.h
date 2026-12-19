@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -71,21 +72,8 @@ struct Settings {
 
 inline std::string ShownTheme() { return CurrentTheme ? CurrentTheme() : "Default"; }
 
-inline std::string NextTheme(const std::string& cur) {
-  if (!ThemeList) return "Default";
-  std::vector<std::string> list = ThemeList();
-  if (list.empty()) return "Default";
-  for (size_t i = 0; i < list.size(); ++i)
-    if (list[i] == cur) return list[(i + 1) % list.size()];
-  return list[0];
-}
-
-// Theme row: step to the next theme and store it through the engine.
-inline void StepTheme(Settings& s) {
-  s.theme = NextTheme(ShownTheme());
-  if (ApplyTheme && s.theme != "Default") ApplyTheme(s.theme);
-  s.theme = ShownTheme();
-}
+// The Theme row opens the previewing theme picker (ShowThemePicker), the same
+// page as before in Advanced; the row only shows what is stored.
 
 // At start, once /cache is mounted: load whatever theme was picked last.
 inline void ThemeAtStart(Settings& s) {
@@ -233,7 +221,7 @@ inline std::string NextZone(const std::string& z) {
 }
 
 // Rows of the Settings page. Fixed order; the page maps a row index to an action.
-enum Row { kZone, kClock, kBright, kDimRow, kVibe, kTheme, kAdb, kSideload, kAwake, kVerbose, kSaveLog, kAutomount, kJoel, kReset, kRows };
+enum Row { kZone, kClock, kBright, kDimRow, kVibe, kTheme, kAdb, kSideload, kAwake, kVerbose, kSaveLog, kAutomount, kJoel, kReset, kSaveNow, kRows };
 
 inline std::string Label(const std::string& name, const std::string& value) {
   std::string s = name;
@@ -247,15 +235,21 @@ inline std::string DimText(int d) {
   return d < 60 ? std::to_string(d) + " s" : std::to_string(d / 60) + " min";
 }
 
+inline const char* SaveLogText(int where) {
+  static const char* kLog[] = {"Off", "/cache", "Internal storage"};
+  return kLog[where >= kLogOff && where <= kLogSdcard ? where : kLogOff];
+}
+constexpr int kBrightSteps[] = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+inline std::string BrightText(int b) { return b ? std::to_string(b) + "%" : "Default"; }
+
 // adb_running: live state of adbd, shown next to the stored choice when they differ.
 inline std::vector<std::string> Rows(const Settings& s, bool adb_running) {
-  static const char* kLog[] = {"Off", "/cache", "/sdcard"};
   std::string adb = s.adb ? "On" : "Off";
   if (adb_running != s.adb) adb += adb_running ? " (running)" : " (stopped)";
   return {
       Label("Time zone", s.zone),
       Label("Clock", s.clock24 ? "24 hour" : "12 hour"),
-      Label("Brightness", s.brightness ? std::to_string(s.brightness) + "%" : "Default"),
+      Label("Brightness", BrightText(s.brightness)),
       Label("Dim screen", DimText(s.dim)),
       Label("Vibrate on touch", s.vibrate ? "On" : "Off"),
       Label("Theme", s.theme),
@@ -263,11 +257,111 @@ inline std::vector<std::string> Rows(const Settings& s, bool adb_running) {
       Label("After sideload", s.sideload_reboot ? "Reboot" : "Stay"),
       Label("Awake installing", s.install_awake ? "On" : "Off"),
       Label("Verbose log", s.verbose ? "On" : "Off"),
-      Label("Save log on exit", kLog[s.save_log]),
+      Label("Save log on exit", SaveLogText(s.save_log)),
       Label("Mount at start", s.automount ? "On" : "Off"),
       Label("Joel", s.joel ? "On" : "Off"),
       "Reset settings",
+      "Save log now",
   };
+}
+
+// Copy of this session's log, with the reason on screen when it fails.
+struct LogSave {
+  bool ok = false;
+  std::string dest, reason;
+};
+constexpr const char* kLogName = "k4-recovery.log";
+
+// |ready| is false when |place| could not be mounted or is not writable (a
+// locked /data looks like that).
+inline LogSave SaveLogInto(const std::string& log_path, const std::string& dir, const std::string& place,
+                           bool ready) {
+  LogSave r;
+  r.dest = dir + "/" + kLogName;
+  if (!ready) {
+    r.reason = place + " is not available (is data locked?)";
+    return r;
+  }
+  FILE* f = fopen(log_path.c_str(), "re");
+  if (!f) {
+    r.reason = "Could not read " + log_path + ": " + strerror(errno);
+    return r;
+  }
+  std::string text;
+  char buf[4096];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, n);
+  fclose(f);
+  if (!WriteDurably(r.dest, text)) {
+    r.reason = "Could not write " + r.dest + ": " + strerror(errno);
+    return r;
+  }
+  r.ok = true;
+  return r;
+}
+
+inline std::string LogSaveText(const LogSave& r) {
+  return r.ok ? "Saved the log to " + r.dest : "Log not saved. " + r.reason;
+}
+
+// Rows with more than two values open a sheet listing every value, so any
+// value is one pick away in either direction; on/off rows just flip.
+struct Choice {
+  std::string title;
+  std::vector<std::string> values;
+  size_t current = 0;
+};
+inline bool HasSheet(int row) { return row == kZone || row == kBright || row == kDimRow || row == kSaveLog; }
+
+inline Choice Choices(int row, const Settings& s) {
+  Choice c;
+  auto add = [&c](const std::string& v, bool cur) {
+    if (cur) c.current = c.values.size();
+    c.values.push_back(v);
+  };
+  switch (row) {
+    case kZone:
+      c.title = "Time zone";
+      for (auto& z : kZones) add(z.name, s.zone == z.name);
+      break;
+    case kBright:
+      c.title = "Brightness";
+      for (int b : kBrightSteps) add(BrightText(b), s.brightness == b);
+      break;
+    case kDimRow:
+      c.title = "Dim screen";
+      for (int d : kDim) add(DimText(d), s.dim == d);
+      break;
+    case kSaveLog:
+      c.title = "Save log on exit";
+      for (int w = kLogOff; w <= kLogSdcard; ++w) add(SaveLogText(w), s.save_log == w);
+      break;
+  }
+  return c;
+}
+
+// Sheet rows: the current value is marked, so it stays visible in the list.
+inline std::vector<std::string> SheetRows(const Choice& c) {
+  std::vector<std::string> rows = c.values;
+  if (c.current < rows.size()) rows[c.current] += " (current)";
+  return rows;
+}
+
+inline void ApplyChoice(int row, size_t idx, Settings& s) {
+  switch (row) {
+    case kZone:
+      if (idx < sizeof(kZones) / sizeof(kZones[0])) s.zone = kZones[idx].name;
+      break;
+    case kBright:
+      if (idx < sizeof(kBrightSteps) / sizeof(kBrightSteps[0])) s.brightness = kBrightSteps[idx];
+      break;
+    case kDimRow:
+      if (idx < sizeof(kDim) / sizeof(kDim[0])) s.dim = kDim[idx];
+      break;
+    case kSaveLog:
+      if (idx <= kLogSdcard) s.save_log = static_cast<int>(idx);
+      break;
+  }
 }
 
 }  // namespace custom_settings

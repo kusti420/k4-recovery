@@ -14,6 +14,7 @@
 #include "recovery_ui/custom_settings.h"
 #include "recovery_ui/device.h"
 #include "recovery_ui/ui.h"
+#include "recovery_ui/ui_strings.h"
 #include "recovery_utils/roots.h"
 
 namespace custom_settings {
@@ -72,27 +73,68 @@ struct AwakeWhileInstalling {
   RecoveryUI* ui_;
 };
 
-// FinishRecovery: copy this session's log when asked.
-inline void SaveLogOnExit() {
-  const int where = Current().save_log;
-  if (where == kLogOff) return;
-  std::string log;
-  if (!android::base::ReadFileToString("/tmp/recovery.log", &log)) return;
-  std::string dest;
-  if (where == kLogCache && ensure_path_mounted("/cache") == 0) {
-    dest = "/cache/recovery/k4-recovery.log";
-  } else if (where == kLogSdcard && ensure_path_mounted("/data") == 0 &&
-             access("/data/media/0", W_OK) == 0) {
-    dest = "/data/media/0/k4-recovery.log";
+inline LogSave SaveLogTo(int where) {
+  if (where == kLogCache) {
+    const bool ready = ensure_path_mounted("/cache") == 0 && (mkdir("/cache/recovery", 0770) == 0 || errno == EEXIST);
+    return SaveLogInto("/tmp/recovery.log", "/cache/recovery", "/cache", ready);
   }
-  if (dest.empty() || !android::base::WriteStringToFile(log, dest)) {
-    LOG(WARNING) << "Could not save the recovery log";
-    return;
-  }
-  LOG(INFO) << "Saved the recovery log to " << dest;
+  const bool ready = ensure_path_mounted("/data") == 0 && access("/data/media/0", W_OK) == 0;
+  return SaveLogInto("/tmp/recovery.log", "/data/media/0", "Internal storage", ready);
 }
 
-// One row per setting; selecting a row (tap or power key) steps it to the next value.
+// FinishRecovery (each return to the menu and the exit): copy this session's
+// log when asked. A failure is printed once, not only logged.
+inline void SaveLogOnExit(RecoveryUI* ui) {
+  static std::string last_failure;
+  const int where = Current().save_log;
+  if (where == kLogOff) return;
+  const LogSave r = SaveLogTo(where);
+  if (r.ok) {
+    LOG(INFO) << LogSaveText(r);
+    last_failure.clear();
+    return;
+  }
+  LOG(WARNING) << LogSaveText(r);
+  if (r.reason != last_failure) ui->Print("%s\n", LogSaveText(r).c_str());
+  last_failure = r.reason;
+}
+
+// Settings -> Save log now: internal storage when it is usable, else /cache.
+inline void SaveLogNow(Device* device) {
+  LogSave r = SaveLogTo(kLogSdcard);
+  if (!r.ok) {
+    const LogSave cache = SaveLogTo(kLogCache);
+    if (cache.ok) r = cache;
+    else r.reason += ". " + cache.reason;
+  }
+  LOG(INFO) << LogSaveText(r);
+  std::vector<std::string> headers{ r.ok ? "Log saved" : "Log not saved" };
+  ui_strings::Wrap(r.ok ? r.dest : r.reason, &headers);
+  device->GetUI()->ShowMenu(
+      headers, { "OK" }, 0, true,
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+}
+
+// A list of every value of one setting, the current one highlighted and
+// marked. Back (or hold power) leaves it unchanged.
+inline void ValueSheet(Device* device, int row, Settings& s) {
+  const Choice c = Choices(row, s);
+  const size_t chosen = device->GetUI()->ShowMenu(
+      { c.title + ": " + c.values[c.current] }, SheetRows(c), c.current, true,
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+  if (chosen < c.values.size()) ApplyChoice(row, chosen, s);
+}
+
+inline bool AskReset(Device* device) {
+  const auto& c = ui_strings::kResetSettings;
+  return device->GetUI()->ShowMenu(
+             ui_strings::Headers(c), ui_strings::Items(c), 0, true,
+             std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2)) ==
+         ui_strings::kYes;
+}
+
+// One row per setting. On/off rows flip; rows with more values open a sheet
+// of every value; Theme opens the previewing theme picker.
 inline void SettingsPage(Device* device) {
   RecoveryUI* ui = device->GetUI();
   Settings s = Current();
@@ -108,30 +150,36 @@ inline void SettingsPage(Device* device) {
         chosen == static_cast<size_t>(RecoveryUI::KeyError::TIMED_OUT) || chosen >= kRows)
       return;
     selected = chosen;
-    switch (chosen) {
-      case kZone: s.zone = NextZone(s.zone); break;
-      case kClock: s.clock24 = !s.clock24; break;
-      case kBright: {
-        constexpr int kSteps[] = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
-        s.brightness = Next(kSteps, s.brightness);
-        break;
+    const Settings before = s;
+    if (HasSheet(static_cast<int>(chosen))) {
+      ValueSheet(device, static_cast<int>(chosen), s);
+    } else {
+      switch (chosen) {
+        case kClock: s.clock24 = !s.clock24; break;
+        case kVibe: s.vibrate = !s.vibrate; break;
+        case kTheme:
+          ui->ShowThemePicker();  // stores the theme itself
+          s.theme = ShownTheme();
+          continue;
+        case kAdb: s.adb = !s.adb; break;
+        case kSideload: s.sideload_reboot = !s.sideload_reboot; break;
+        case kAwake: s.install_awake = !s.install_awake; break;
+        case kVerbose: s.verbose = !s.verbose; break;
+        case kSaveNow:
+          SaveLogNow(device);
+          continue;
+        case kReset:
+          if (!AskReset(device)) continue;
+          s = Settings();
+          if (ApplyTheme) ApplyTheme("default");
+          s.theme = ShownTheme();
+          ui->Print("%s\n", ui_strings::kResetSettings.done);
+          break;
+        case kAutomount: s.automount = !s.automount; break;
+        case kJoel: s.joel = !s.joel; break;
       }
-      case kDimRow: s.dim = Next(kDim, s.dim); break;
-      case kVibe: s.vibrate = !s.vibrate; break;
-      case kTheme: StepTheme(s); break;
-      case kAdb: s.adb = !s.adb; break;
-      case kSideload: s.sideload_reboot = !s.sideload_reboot; break;
-      case kAwake: s.install_awake = !s.install_awake; break;
-      case kVerbose: s.verbose = !s.verbose; break;
-      case kAutomount: s.automount = !s.automount; break;
-      case kSaveLog: s.save_log = (s.save_log + 1) % 3; break;
-      case kJoel: s.joel = !s.joel; break;
-      case kReset:
-        s = Settings();
-        if (ApplyTheme) ApplyTheme("default");
-        s.theme = ShownTheme();
-        break;
     }
+    if (s == before && chosen != kReset) continue;
     Apply(ui, s);
     if (!Store(s)) ui->Print("Could not save settings to %s\n", kFile);
   }

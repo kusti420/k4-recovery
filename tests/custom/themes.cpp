@@ -12,6 +12,7 @@
 #include "mock_ui.h"
 
 #include "theme_host.h"
+#include "recovery_ui/ui_strings.h"
 #include "corner_check.h"
 #include "art_check.h"
 
@@ -127,9 +128,9 @@ static Cost Bench(const std::string& id, const char* name, F draw) {
 static void SubPage(ScreenRecoveryUI& ui) {
   ui.DrawBackdrop();
   ui.DrawPageHeader(true, false);
-  const char* items[] = { "Format data/factory reset", "Format cache partition", "Format system partition" };
+  const char* items[] = { ui_strings::kWipeDataRow, ui_strings::kWipeCacheRow, ui_strings::kWipeSystemRow };
   gr_color(ui.theme_.accent2.r, ui.theme_.accent2.g, ui.theme_.accent2.b, 255);
-  ui.DrawTextLine(24, 444, "Factory reset", false);
+  ui.DrawTextLine(24, 444, ui_strings::kWipeHeader, false);
   for (int i = 0; i < 3; ++i) {
     const int y = 552 + i * 152;
     ui.DrawCard(72, y, 936, 144, i == 1 ? 1 : 0);
