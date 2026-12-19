@@ -36,6 +36,10 @@ settings_out=${SETTINGS_OUT:-$work}
 mkdir -p "$settings_out"
 "$work/settings" "$work" "$settings_out"
 echo "PASS settings file and settings page rendering"
+g++ -fno-rtti -Irecovery_ui/include -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/picker.cpp -o "$work/picker" $(pkg-config --cflags --libs cairo)
+# PICKER_OUT=dir keeps the gallery and preview renders (OUT/<theme>/*.png).
+"$work/picker" ${PICKER_OUT:-}
+echo "PASS theme picker: gallery, preview, keys only, cancel restores, draw cost"
 g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/joel.cpp -o "$work/joel" $(pkg-config --cflags --libs cairo)
 "$work/joel"
 echo "PASS Joel off: no fish, no fish frames"

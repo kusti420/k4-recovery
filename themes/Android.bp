@@ -4,126 +4,126 @@ prebuilt_etc {
     name: "recovery-theme-bottom-sheet-activity",
     recovery: true,
     sub_dir: "recovery-themes/bottom-sheet-activity",
-    srcs: ["bottom-sheet-activity/font.png", "bottom-sheet-activity/theme.conf", "bottom-sheet-activity/title.png"],
+    srcs: ["bottom-sheet-activity/font.png", "bottom-sheet-activity/theme.conf", "bottom-sheet-activity/thumb.png", "bottom-sheet-activity/title.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-brutalist-type",
     recovery: true,
     sub_dir: "recovery-themes/brutalist-type",
-    srcs: ["brutalist-type/big.png", "brutalist-type/body.metrics", "brutalist-type/body.png", "brutalist-type/font.png", "brutalist-type/home.png", "brutalist-type/home_sel.png", "brutalist-type/mid.png", "brutalist-type/name.png", "brutalist-type/page.png", "brutalist-type/theme.conf"],
+    srcs: ["brutalist-type/big.png", "brutalist-type/body.metrics", "brutalist-type/body.png", "brutalist-type/font.png", "brutalist-type/home.png", "brutalist-type/home_sel.png", "brutalist-type/mid.png", "brutalist-type/name.png", "brutalist-type/page.png", "brutalist-type/theme.conf", "brutalist-type/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-card-stack",
     recovery: true,
     sub_dir: "recovery-themes/card-stack",
-    srcs: ["card-stack/font.png", "card-stack/home.png", "card-stack/home_sel.png", "card-stack/page.png", "card-stack/theme.conf"],
+    srcs: ["card-stack/font.png", "card-stack/home.png", "card-stack/home_sel.png", "card-stack/page.png", "card-stack/theme.conf", "card-stack/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-dashboard-gauges",
     recovery: true,
     sub_dir: "recovery-themes/dashboard-gauges",
-    srcs: ["dashboard-gauges/font.png", "dashboard-gauges/home.png", "dashboard-gauges/home_sel.png", "dashboard-gauges/page.png", "dashboard-gauges/theme.conf"],
+    srcs: ["dashboard-gauges/font.png", "dashboard-gauges/home.png", "dashboard-gauges/home_sel.png", "dashboard-gauges/page.png", "dashboard-gauges/theme.conf", "dashboard-gauges/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-dot-matrix",
     recovery: true,
     sub_dir: "recovery-themes/dot-matrix",
-    srcs: ["dot-matrix/font.png", "dot-matrix/home.png", "dot-matrix/home_sel.png", "dot-matrix/page.png", "dot-matrix/theme.conf"],
+    srcs: ["dot-matrix/font.png", "dot-matrix/home.png", "dot-matrix/home_sel.png", "dot-matrix/page.png", "dot-matrix/theme.conf", "dot-matrix/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-e-ink-paper",
     recovery: true,
     sub_dir: "recovery-themes/e-ink-paper",
-    srcs: ["e-ink-paper/font.png", "e-ink-paper/theme.conf", "e-ink-paper/title.png"],
+    srcs: ["e-ink-paper/font.png", "e-ink-paper/theme.conf", "e-ink-paper/thumb.png", "e-ink-paper/title.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-industrial-hud",
     recovery: true,
     sub_dir: "recovery-themes/industrial-hud",
-    srcs: ["industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/page.png", "industrial-hud/theme.conf"],
+    srcs: ["industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/page.png", "industrial-hud/theme.conf", "industrial-hud/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-ios-sheets",
     recovery: true,
     sub_dir: "recovery-themes/ios-sheets",
-    srcs: ["ios-sheets/font.png", "ios-sheets/home.png", "ios-sheets/home_sel.png", "ios-sheets/page.png", "ios-sheets/theme.conf"],
+    srcs: ["ios-sheets/font.png", "ios-sheets/home.png", "ios-sheets/home_sel.png", "ios-sheets/page.png", "ios-sheets/theme.conf", "ios-sheets/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-material-you-pills",
     recovery: true,
     sub_dir: "recovery-themes/material-you-pills",
-    srcs: ["material-you-pills/font.png", "material-you-pills/theme.conf", "material-you-pills/title.png"],
+    srcs: ["material-you-pills/font.png", "material-you-pills/theme.conf", "material-you-pills/thumb.png", "material-you-pills/title.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-minimal-mono",
     recovery: true,
     sub_dir: "recovery-themes/minimal-mono",
-    srcs: ["minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/page.png", "minimal-mono/theme.conf"],
+    srcs: ["minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/page.png", "minimal-mono/theme.conf", "minimal-mono/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-oneui-native",
     recovery: true,
     sub_dir: "recovery-themes/oneui-native",
-    srcs: ["oneui-native/font.png", "oneui-native/theme.conf", "oneui-native/title.png"],
+    srcs: ["oneui-native/font.png", "oneui-native/theme.conf", "oneui-native/thumb.png", "oneui-native/title.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-radial-menu",
     recovery: true,
     sub_dir: "recovery-themes/radial-menu",
-    srcs: ["radial-menu/font.png", "radial-menu/theme.conf", "radial-menu/title.png"],
+    srcs: ["radial-menu/font.png", "radial-menu/theme.conf", "radial-menu/thumb.png", "radial-menu/title.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-retro-crt",
     recovery: true,
     sub_dir: "recovery-themes/retro-crt",
-    srcs: ["retro-crt/font.png", "retro-crt/home.png", "retro-crt/home_sel.png", "retro-crt/page.png", "retro-crt/theme.conf"],
+    srcs: ["retro-crt/font.png", "retro-crt/home.png", "retro-crt/home_sel.png", "retro-crt/page.png", "retro-crt/theme.conf", "retro-crt/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-single-column-list",
     recovery: true,
     sub_dir: "recovery-themes/single-column-list",
-    srcs: ["single-column-list/font.png", "single-column-list/home.png", "single-column-list/home_sel.png", "single-column-list/page.png", "single-column-list/theme.conf"],
+    srcs: ["single-column-list/font.png", "single-column-list/home.png", "single-column-list/home_sel.png", "single-column-list/page.png", "single-column-list/theme.conf", "single-column-list/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-split-console",
     recovery: true,
     sub_dir: "recovery-themes/split-console",
-    srcs: ["split-console/font.png", "split-console/theme.conf", "split-console/title.png"],
+    srcs: ["split-console/font.png", "split-console/theme.conf", "split-console/thumb.png", "split-console/title.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-statusbar-activity",
     recovery: true,
     sub_dir: "recovery-themes/statusbar-activity",
-    srcs: ["statusbar-activity/font.png", "statusbar-activity/theme.conf", "statusbar-activity/title.png"],
+    srcs: ["statusbar-activity/font.png", "statusbar-activity/theme.conf", "statusbar-activity/thumb.png", "statusbar-activity/title.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-terminal-cli",
     recovery: true,
     sub_dir: "recovery-themes/terminal-cli",
-    srcs: ["terminal-cli/font.png", "terminal-cli/theme.conf", "terminal-cli/title.png"],
+    srcs: ["terminal-cli/font.png", "terminal-cli/theme.conf", "terminal-cli/thumb.png", "terminal-cli/title.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-timeline-stepper",
     recovery: true,
     sub_dir: "recovery-themes/timeline-stepper",
-    srcs: ["timeline-stepper/font.png", "timeline-stepper/theme.conf", "timeline-stepper/title.png"],
+    srcs: ["timeline-stepper/font.png", "timeline-stepper/theme.conf", "timeline-stepper/thumb.png", "timeline-stepper/title.png"],
 }
 
 phony {

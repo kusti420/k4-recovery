@@ -2,7 +2,8 @@
 """Pre-render theme assets on the PC: font atlases, title strips and scene
 backdrops. Everything expensive (blur, glow, gradients, big type) is baked
 here so the phone only blits. Reads themes/<id>/theme.conf (the art.* keys),
-writes PNGs next to it. Usage: tools/themes/build.py [theme_id ...]
+writes PNGs next to it, and the picker thumbnail (thumb.png).
+Usage: tools/themes/build.py [theme_id ...] | --default | --thumbs [theme_id ...]
 
 Needs python3-pillow, g++ and fontconfig (fc-match). See docs/THEMES.md.
 """
@@ -111,8 +112,7 @@ def font(family, size, bold=False):
 _geometry_bin = None
 
 
-def geometry(conf_path):
-    """The layout table, from the same C++ header the phone uses."""
+def _host_bin():
     global _geometry_bin
     if _geometry_bin is None:
         tmp = tempfile.TemporaryDirectory()
@@ -122,7 +122,33 @@ def geometry(conf_path):
                        + subprocess.run(['pkg-config', '--cflags', '--libs', 'cairo'], capture_output=True,
                                         text=True, check=True).stdout.split(), check=True)
         _geometry_bin = out
-    res = subprocess.run([str(_geometry_bin), '--geometry', str(conf_path)], capture_output=True, text=True,
+    return _geometry_bin
+
+
+THUMB_W, THUMB_H = 360, 800  # theme_picker.h kThumbW, kThumbH
+
+
+def build_thumb(theme_id, dest):
+    """The picker thumbnail: the theme's idle home as the engine draws it
+    (host twin of the phone draw), at 1/3 scale. Rewritten only when more
+    than the status bar clock changed, so rebuilds stay quiet in git."""
+    with tempfile.TemporaryDirectory() as tmp:
+        full = Path(tmp) / 'home.png'
+        subprocess.run([str(_host_bin()), '--thumb', theme_id, str(full)], check=True, cwd=ROOT)
+        img = Image.open(full).convert('RGB').resize((THUMB_W, THUMB_H), Image.Resampling.LANCZOS)
+    if dest.exists():
+        old = Image.open(dest).convert('RGB')
+        if old.size == img.size:
+            band = (0, BAND // 3, THUMB_W, THUMB_H)
+            if old.crop(band).tobytes() == img.crop(band).tobytes():
+                return False
+    save(img, dest)
+    return True
+
+
+def geometry(conf_path):
+    """The layout table, from the same C++ header the phone uses."""
+    res = subprocess.run([str(_host_bin()), '--geometry', str(conf_path)], capture_output=True, text=True,
                          check=True, cwd=ROOT)
     return json.loads(res.stdout)
 
@@ -382,6 +408,9 @@ def build(theme_id):
         save(scene(kv, geo, True, False), out / 'home_sel.png')
         save(scene(kv, geo, False, True), out / 'page.png')
         made += ['home.png', 'home_sel.png', 'page.png']
+    # Last: the thumbnail shows the assets just built.
+    if build_thumb(theme_id, out / 'thumb.png'):
+        made.append('thumb.png')
     print(theme_id, ' '.join(made))
 
 
@@ -404,12 +433,24 @@ def build_default():
     res-xxhdpi/images/custom_display.png, Inter ExtraBold."""
     kv = {'art.mid_font': 'Inter:weight=205', 'art.mid_font_size': '84'}
     build_font(kv, ROOT / 'res-xxhdpi/images', 'art.mid_font', 'custom_display.png')
-    print('default custom_display.png')
+    build_thumb('default', DEFAULT_THUMB)
+    print('default custom_display.png theme_thumb_default.png')
+
+
+DEFAULT_THUMB = ROOT / 'res-xxhdpi/images/theme_thumb_default.png'
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--default']:
         build_default()
+        sys.exit(0)
+    if sys.argv[1:2] == ['--thumbs']:
+        # Only the picker thumbnails (after another theme's art changed).
+        ids = sys.argv[2:] or ['default'] + sorted(p.name for p in THEMES.iterdir() if (p / 'theme.conf').exists())
+        for i in ids:
+            changed = build_thumb(i, DEFAULT_THUMB if i == 'default' else THEMES / i / 'thumb.png')
+            print(i, 'thumb.png' if changed else '(thumb unchanged)')
+        write_bp()
         sys.exit(0)
     ids = sys.argv[1:] or sorted(p.name for p in THEMES.iterdir() if (p / 'theme.conf').exists())
     for i in ids:

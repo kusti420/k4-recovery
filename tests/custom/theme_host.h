@@ -62,6 +62,10 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
     return true;
   };
   if (!t.font.empty() && !atlas(t.font, &ui.theme_font_, &ui.theme_font_w_, &ui.theme_font_h_)) return false;
+  ui.text_left_.clear(), ui.text_adv_.clear();
+  if (ui.theme_font_)  // body text spacing (text_spacing = ink), as LoadTheme
+    theme::InkSpans(cairo_image_surface_get_data(ui.theme_font_.get()), cairo_image_surface_get_stride(ui.theme_font_.get()),
+                    ui.theme_font_w_, ui.theme_font_h_, &ui.text_left_, &ui.text_adv_, std::max(3, ui.theme_font_h_ / 12));
   if (!t.big_font.empty() &&
       (!atlas(t.big_font, &ui.big_font_, &ui.big_font_w_, &ui.big_font_h_) || ui.big_font_w_ * 8 > 1000)) {
     fprintf(stderr, "%s: bad big font\n", id.c_str());

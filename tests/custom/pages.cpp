@@ -38,7 +38,8 @@ std::vector<Box> cards;
 
 void draw(ScreenRecoveryUI& ui, const Page& p) {
   ui.spans.clear();
-  cards = {{0, 0, 1080, 2400}, {52, 1990, 1028, 2350}};
+  const theme::Rect pa = ui.theme_.is_default() ? theme::kPageActivity : theme::PageActivityOf(ui.theme_);
+  cards = {{0, 0, 1080, 2400}, {pa.x, pa.y, pa.x + pa.w, std::max(pa.y + pa.h, 2350)}};
   if (p.console) cards.push_back({24, kPageTop - 10, 1056, kActivityTop - 30});
   gr_color(0, 0, 0, 255);
   cairo_paint(ctx);
@@ -214,7 +215,6 @@ int main(int argc, char** argv) {
       {"startup-decrypt", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/decrypt", false, true},
       {"advanced", {"Advanced"}, {"Settings", "Enter fastboot", "Activity logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
       {"settings", {"Settings", "ADB is running until the next boot"}, {"Theme             Brutalist", "Clock             24-hour", "Brightness        80%", "ADB               Off", "Vibrate           On"}, {}, 2},
-      {"theme-picker", {"Theme", "Highlight to preview. Tap again or press power to keep."}, {"Default", "Brutalist", "Material You", "Terminal CLI", "Retro CRT"}, {}, 1},
       {"reboot", {"Reboot"}, {"Reboot system now", "Recovery", "Bootloader", "Power off"}},
       {"back-selected", {"Reboot"}, {"Reboot system now", "Recovery"}, {}, -1},
       {"logs", {}, {}, {"[    0.000] Starting recovery", "[    0.120] locale is [en-US]", "[    1.402] mounted /metadata", "...", "Left: prev | Center: close | Right: next  42%"}},

@@ -94,6 +94,8 @@ struct Theme {
   bool shadow = true, glow = true, fish = true, highlight = true;
   // Activity panel body comes from the backdrop image (baked looks).
   bool activity_image = false;
+  // Body text spaced by glyph ink (text_spacing = ink): for proportional faces.
+  bool text_ink = false;
   bool big_dots = false;  // big type as LED dots instead of blocks
   // Ring activity and install ring: a continuous arc instead of beads; idle
   // shows the hub from home_sel_image.
@@ -282,6 +284,9 @@ inline bool Parse(const std::string& text, Theme* t) {
     } else if (k == "page_case" || k == "row_case") {
       if (v == "upper" || v == "as-is") (k == "page_case" ? t->page_upper : t->row_upper) = v == "upper";
       else bad(k, v);
+    } else if (k == "text_spacing") {
+      if (v == "ink" || v == "cell") t->text_ink = v == "ink";
+      else bad(k, v);
     } else if (k == "row_font") {
       if (v == "display" || v == "body") t->row_display = v == "display";
       else bad(k, v);
@@ -454,6 +459,19 @@ inline Geometry HomeGeometry(const Theme& t) {
 constexpr Rect kPageActivity{ 52, 1990, 976, 360 };
 constexpr Rect kPageConsole{ 700, 2238, 280, 64 };
 
+// A slab theme whose home console is a full-width bar outside the panel
+// (Brutalist) keeps that look on sub pages: the Activity slab runs edge to
+// edge and the console is the same bar as on home, also its touch target.
+inline bool PageBar(const Theme& t) {
+  if (t.activity != Activity::Slab) return false;
+  const Geometry g = HomeGeometry(t);
+  return !g.console_inside && g.console.w >= 1000 && g.console.y >= 2100;
+}
+inline Rect PageActivityOf(const Theme& t) {
+  return PageBar(t) ? Rect{ 0, 1980, 1080, HomeGeometry(t).console.y - 1980 } : kPageActivity;
+}
+inline Rect PageConsoleOf(const Theme& t) { return PageBar(t) ? HomeGeometry(t).console : kPageConsole; }
+
 inline bool Overlap(const Rect& a, const Rect& b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
@@ -524,10 +542,10 @@ inline bool ParseMetrics(const std::string& text, int cw, std::vector<int> left[
 }
 
 inline void InkSpans(const unsigned char* data, int stride, int cw, int ch, std::vector<int>* left,
-                     std::vector<int>* adv) {
+                     std::vector<int>* adv, int gap = 0) {
   left->assign(96, 0);
   adv->assign(96, cw);
-  const int gap = std::max(2, ch / 32);
+  if (gap <= 0) gap = std::max(2, ch / 32);
   for (int g = 0; g < 96; ++g) {
     int lo = cw, hi = -1;
     for (int y = 0; y < ch; ++y)

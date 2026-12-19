@@ -22,12 +22,14 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "ui.h"
 #include "../../page_hold.h"
+#include "recovery_ui/theme_picker.h"
 #include "../../theme.h"
 #include "credential_pad.h"
 
@@ -657,12 +659,29 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   bool ApplyTheme(const std::string& id, bool persist) override;
   std::string CurrentTheme() override;
   void ShowThemePicker() override;
+  void ShowThemeList();
 
  protected:
   void ShowConsole(const std::string& path = "");
   bool AskCredential(int kind, const std::string& title, const std::string& message,
                      const std::string& error, int attempts, std::string* out) override;
   void DrawCredential();
+  // Theme picker gallery and preview (picker.inc, theme_picker.h).
+  using GRSurfaceT = GRSurface;
+  theme_picker::State* picker_ = nullptr;  // open while set; owned by ShowThemePicker
+  std::unique_ptr<Menu> picker_home_;      // home items: the preview draws the theme's home
+  bool picker_preview_ = false;            // DrawActivity gives way to the bar
+  double picker_fling_v_ = 0, picker_fling_px_ = 0;
+  std::map<std::string, std::unique_ptr<GRSurface>> thumbs_;  // decoded once per theme
+  GRSurfaceT* PickerThumb(const std::string& id);
+  std::vector<int> text_left_, text_adv_;
+  int PropW(const std::string& s) const;
+  void PropT(int x, int y, const std::string& s, bool bold) const;
+  std::string PropFit(const std::string& s, int px) const;
+  void DrawThemePicker();
+  void DrawPickerThumb(const theme_picker::State& s, size_t i);
+  void DrawPickerBar();
+  theme::Rect t_home_activity() const;
   bool cred_open_ = false;
   credential::Pad cred_pad_;
   std::string cred_title_, cred_msg_, cred_err_;

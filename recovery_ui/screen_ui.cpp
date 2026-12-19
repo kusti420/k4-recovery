@@ -924,6 +924,7 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
 
 #include "dashboard.inc"
 #include "credential.inc"
+#include "picker.inc"
 
 // Frame-time statistics, logged at VERBOSE (Settings > Verbose log) every 30
 // frames while something moves: ms spent drawing, ms inside gr_flip (the commit
@@ -1151,6 +1152,12 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   name_font_w_ = name ? name->char_width : 0;
   name_font_h_ = name ? name->char_height : 0;
   name_font_ = name.release();
+  text_left_.clear(), text_adv_.clear();
+  if (theme_font_) {  // body text spacing (text_spacing = ink, picker.inc PropT)
+    const GRSurface* tex = theme_font_->texture;
+    theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), theme_font_w_, theme_font_h_, &text_left_, &text_adv_,
+                    std::max(3, theme_font_h_ / 12));
+  }
   if (name_font_) {
     const GRSurface* tex = name_font_->texture;
     theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), name_font_w_, name_font_h_, &name_left_, &name_adv_);
@@ -1251,7 +1258,98 @@ std::string CurrentTheme() { return g_themed_ui ? g_themed_ui->CurrentTheme() : 
 // Settings -> Theme. Moving the highlight previews the theme at once; the
 // previewed row tapped again, or power/enter, keeps it. The top row, back or
 // holding power cancels and restores the saved theme.
+static Point TouchPosition(const Point& p, int width, int height);
+
+ScreenRecoveryUI::GRSurfaceT* ScreenRecoveryUI::PickerThumb(const std::string& id) {
+  auto it = thumbs_.find(id);
+  if (it == thumbs_.end()) {
+    // Decoded once while the picker is open; a missing or odd file is a
+    // placeholder card (picker.inc), never an error page.
+    std::unique_ptr<GRSurface> img;
+    const std::string dir = id == "default" ? "" : ThemeDir(id);
+    if (id == "default") img = LoadBitmap("theme_thumb_default");
+    else if (!dir.empty() && access((dir + "/thumb.png").c_str(), R_OK) == 0) img = LoadBitmap(dir + "/thumb.png");
+    if (img && (img->width != theme_picker::kThumbW || img->height != theme_picker::kThumbH)) img.reset();
+    it = thumbs_.emplace(id, std::move(img)).first;
+  }
+  return it->second.get();
+}
+
+// Settings -> Theme on a styled screen: the gallery (theme_picker.h). A tap
+// or power previews a theme full screen; Apply (power) keeps it, Cancel
+// (hold power) restores the saved theme and goes back to the gallery; back
+// from the gallery leaves with the saved theme.
 void ScreenRecoveryUI::ShowThemePicker() {
+  if (!Styled()) return ShowThemeList();
+  const auto list = ThemeList();
+  const std::string original = CurrentTheme();
+  theme_picker::State s = theme_picker::Make(list, original, theme_picker::ViewBottom(kActivityTop - char_height_ - 16));
+  // Every thumbnail decoded before the first frame: no frame pays for a PNG.
+  for (const auto& e : s.themes) PickerThumb(e.id);
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    page_hold_.Release();
+    picker_home_ = CreateMenu(std::vector<std::string>{},
+                              { "Install", "Wipe", "Backup", "Restore", "Mount", "Files", "Advanced", "Reboot",
+                                "Activity logs" },
+                              0);
+    picker_fling_v_ = picker_fling_px_ = 0;
+    picker_ = &s;
+    update_screen_locked();
+  }
+  FlushKeys();
+  for (bool done = false; !done;) {
+    const InputEvent evt = WaitInputEvent();
+    theme_picker::Action a;
+    if (evt.type() == EventType::EXTRA) {
+      if (evt.key() != static_cast<int>(KeyError::INTERRUPTED)) continue;
+      a.kind = theme_picker::Action::Leave;
+    } else if (evt.type() == EventType::TOUCH) {
+      const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
+      const bool back = p.x() >= kBackX && p.x() <= kBackX + kBackSize && p.y() >= kBackY && p.y() <= kBackY + kBackSize;
+      std::lock_guard<std::mutex> lg(updateMutex);
+      picker_fling_v_ = 0;
+      a = theme_picker::OnTap(s, p.x(), p.y(), back);
+    } else {
+      std::lock_guard<std::mutex> lg(updateMutex);
+      a = theme_picker::OnKey(s, evt.key());
+    }
+    using K = theme_picker::Action;
+    switch (a.kind) {
+      case K::Redraw: {
+        std::lock_guard<std::mutex> lg(updateMutex);
+        update_screen_locked();
+        break;
+      }
+      case K::Preview:
+        if (!ApplyTheme(s.themes[a.index].id, false)) {
+          Print("Theme %s failed to load\n", s.themes[a.index].name.c_str());
+          {
+            std::lock_guard<std::mutex> lg(updateMutex);
+            s.mode = theme_picker::Mode::Grid;
+          }
+          ApplyTheme(original, false);
+        }
+        break;
+      case K::Restore: ApplyTheme(original, false); break;
+      case K::Apply:
+        if (!ApplyTheme(s.themes[a.index].id, true)) ApplyTheme(original, false);
+        done = true;
+        break;
+      case K::Leave: ApplyTheme(original, false); done = true; break;
+      case K::None: break;
+    }
+  }
+  std::lock_guard<std::mutex> lg(updateMutex);
+  picker_ = nullptr;
+  picker_fling_v_ = 0;
+  picker_home_.reset();
+  thumbs_.clear();  // ~1 MiB each: freed when the picker closes
+  update_screen_locked();
+}
+
+// The stock (unstyled) screen: the text list with live preview.
+void ScreenRecoveryUI::ShowThemeList() {
   const auto list = ThemeList();
   const std::string original = CurrentTheme();
   const auto rows = theme_picker::Rows(list, original);
@@ -1354,6 +1452,13 @@ void ScreenRecoveryUI::draw_screen_locked() {
     gr_color(0, 0, 0, 255);
     gr_clear();
     DrawCredential();
+    return;
+  }
+  if (picker_ && Styled()) {
+    gr_color(0, 0, 0, 255);
+    gr_clear();
+    pagesIdentical = false;
+    DrawThemePicker();
     return;
   }
   if (console_open_ && Styled()) {
@@ -1664,7 +1769,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
       std::lock_guard<std::mutex> lg(updateMutex);
       // Partial frames (fish, Activity) see the same page as the full frame.
       page_hold::PageHold<Menu>::Draw hold(page_hold_, &menu_);
-      const bool timing = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_;
+      const bool timing = fling_v_ != 0 || menu_fling_v_ != 0 || picker_fling_v_ != 0 || drag_dirty_;
       const double flip_before = g_fs.flip;
 
       // Styled pages: full redraws only on change (input, progress, polled
@@ -1743,7 +1848,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
       std::lock_guard<std::mutex> lg(updateMutex);
       // A finger still on the glass sends the next move within a frame or two:
       // keep the fast cadence until it has been still for a quarter second.
-      moving = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_ || end - last_motion_t_ < 0.25;
+      moving = fling_v_ != 0 || menu_fling_v_ != 0 || picker_fling_v_ != 0 || drag_dirty_ || end - last_motion_t_ < 0.25;
     }
     if (moving) delay = 1.0 / 60 - (end - start);
     if (delay < 0.001) delay = 0.001;
@@ -2400,7 +2505,7 @@ void ScreenRecoveryUI::ShowConsole(const std::string& path) {
       continue;
     } else if (evt.type() == EventType::TOUCH) {
       const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
-      if (InConsoleButton(p.x(), p.y()) ||
+      if ((theme_.is_default() ? InConsoleButton(p.x(), p.y()) : theme::PageConsoleOf(theme_).in(p.x(), p.y())) ||
           (p.x() >= kBackX && p.x() <= kBackX + kBackSize && p.y() >= kBackY &&
            p.y() <= kBackY + kBackSize))
         break;
@@ -2467,6 +2572,16 @@ bool ScreenRecoveryUI::OnDrag(int dy, bool release, double velocity) {
     }
     return true;
   }
+  // The theme gallery follows the finger and flings like the console.
+  if (picker_ && Styled()) {
+    if (release) {
+      picker_fling_v_ = std::abs(velocity) > 150 ? velocity : 0;
+    } else {
+      picker_fling_v_ = 0;
+      if (theme_picker::OnDrag(*picker_, dy)) drag_dirty_ = true;
+    }
+    return true;
+  }
   // Long menus and file lists follow the finger by pixels too.
   if (menu_ && !menu_->IsDashboard() && menu_->Scrollable()) {
     if (release) {
@@ -2507,6 +2622,15 @@ void ScreenRecoveryUI::StepFling(double t) {
     menu_fling_px_ -= step;
     if (step && !menu_->ScrollPixels(step)) menu_fling_v_ = 0;  // reached an end
     if (std::abs(menu_fling_v_) < 40) menu_fling_v_ = 0;
+    if (step) motion_frame_ = true;
+  }
+  if (picker_fling_v_ != 0 && picker_) {
+    picker_fling_px_ += picker_fling_v_ * dt;
+    picker_fling_v_ *= std::exp(-4.0 * dt);
+    const int step = static_cast<int>(picker_fling_px_);
+    picker_fling_px_ -= step;
+    if (step && !theme_picker::OnDrag(*picker_, step)) picker_fling_v_ = 0;  // reached an end
+    if (std::abs(picker_fling_v_) < 40) picker_fling_v_ = 0;
     if (step) motion_frame_ = true;
   }
 }
@@ -2638,7 +2762,8 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
         std::lock_guard<std::mutex> lg(updateMutex);
         open_console = HasDashboard() && !theme_.is_default()
                            ? theme::HomeGeometry(theme_).console.in(p.x(), p.y())
-                           : InConsoleButton(p.x(), p.y());
+                           : theme_.is_default() ? InConsoleButton(p.x(), p.y())
+                                                 : theme::PageConsoleOf(theme_).in(p.x(), p.y());
       } else if (evt.type() == EventType::KEY) {
         open_console = evt.key() == KEY_POWER && IsKeyPressed(KEY_VOLUMEUP);
       }
