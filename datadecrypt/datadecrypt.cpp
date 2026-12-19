@@ -48,6 +48,7 @@
 #include <libdm/dm.h>
 
 #include "lskf.h"
+#include "qsee_node.h"
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/sha.h>
@@ -140,7 +141,14 @@ static bool StartQsee() {
   // The TA needs the listeners (RPMB, secure storage) of a running qseecomd.
   if (QseeRunning()) return true;
   android::base::SetProperty("vendor.sys.listeners.registered", "false");
-  chmod("/dev/qseecom", 0660);
+  // qseecomd drops to uid system before it registers the file system listener
+  // that serves the gatekeeper failure records (see qsee_node.h).
+  for (const auto& n : qsee_node::kNodes) {
+    struct stat st;
+    if (stat(n.path, &st) != 0) continue;  // not every kernel has every node
+    if (!qsee_node::Prepare(n.path, n.mode, n.owner, n.group))
+      say(std::string("warn: ") + n.path + " not " + n.owner_name + ":" + n.group_name);
+  }
   // The ramdisk copy is not executable (copied file); run it from tmpfs.
   std::string bin;
   if (!android::base::ReadFileToString("/kmlib/qseecomd", &bin) ||
