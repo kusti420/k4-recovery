@@ -27,7 +27,7 @@
 #include <vector>
 
 #include "ui.h"
-#include "theme.h"
+#include "../../theme.h"
 
 struct GRFont;
 
