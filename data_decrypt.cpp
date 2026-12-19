@@ -6,6 +6,7 @@
  */
 
 #include <stdio.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -80,7 +81,10 @@ static int RunDecrypt(const char* arg, const std::string& input, const std::func
 
 static void CopyAdbKeys() {
   // adbd authorises with /adb_keys; the phone's own list lives on /data.
-  if (access("/adb_keys", F_OK) == 0) return;
+  // A ramdisk symlink to /data/misc/adb/adb_keys resolves by itself once /data is mounted;
+  // writing through it fails with ELOOP (WriteStringToFile uses O_NOFOLLOW) and only logs an error.
+  struct stat st;
+  if (lstat("/adb_keys", &st) == 0) return;
   std::string keys;
   if (android::base::ReadFileToString("/data/misc/adb/adb_keys", &keys) &&
       android::base::WriteStringToFile(keys, "/adb_keys", 0644, 0, 0))
