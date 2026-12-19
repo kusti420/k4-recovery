@@ -220,7 +220,6 @@ static KeyParameter P(Tag t) { KeyParameter p; p.tag = t; return p; }
 static KeyParameter PBlockGcm() { auto p = P(Tag::BLOCK_MODE); p.f.blockMode = BlockMode::GCM; return p; }
 static KeyParameter PPadNone() { auto p = P(Tag::PADDING); p.f.paddingMode = PaddingMode::NONE; return p; }
 static KeyParameter PMac128() { auto p = P(Tag::MAC_LENGTH); p.f.integer = 128; return p; }
-static KeyParameter PDecrypt() { auto p = P(Tag::PURPOSE); p.f.purpose = KeyPurpose::DECRYPT; return p; }
 static KeyParameter PAes() { auto p = P(Tag::ALGORITHM); p.f.algorithm = Algorithm::AES; return p; }
 static KeyParameter PBytes(Tag t, const std::string& s) {
   auto p = P(t);
@@ -235,12 +234,8 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
   // Keymaster 4 blob itself.
   static const std::string kHwPrefix("pKMblob\0", 8);
   if (blob.compare(0, kHwPrefix.size(), kHwPrefix) == 0) blob = blob.substr(kHwPrefix.size());
-  if (getenv("DD_NOPURPOSE")) {
-    std::vector<KeyParameter> keep;
-    for (auto& p : params) if (p.tag != Tag::PURPOSE) keep.push_back(p);
-    params = keep;
-  }
-  if (getenv("DD_ALG")) params.push_back(PAes());
+  // The purpose goes only as begin()'s argument: the Samsung HAL adds it to
+  // the parameters itself, and a second copy fails the operation in the TA.
   ErrorCode err = ErrorCode::UNKNOWN_ERROR;
   uint64_t handle = 0;
   auto r = g_km->begin(KeyPurpose::DECRYPT, hidl_vec<uint8_t>(blob.begin(), blob.end()),
@@ -255,8 +250,9 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
     return false;
   }
   out->clear();
-  // All input goes to finish(): the Samsung TA rejects GCM decrypt data in update().
-  size_t pos = getenv("DD_UPDATE") ? 0 : input.size();
+  // Data goes through update(), finish() gets the rest (none): the TA
+  // rejects GCM decrypt input passed to finish().
+  size_t pos = 0;
   while (pos < input.size()) {
     uint32_t used = 0;
     std::string chunk = input.substr(pos);
@@ -341,7 +337,7 @@ static bool RetrieveKey(const std::string& dir, const std::string& secret, std::
   if (ReadFile(dir + "/keymaster_key_blob", &blob)) {
     std::vector<KeyParameter> params{PBlockGcm(), PPadNone(), PMac128(),
                                      PBytes(Tag::APPLICATION_ID, appId),
-                                     PBytes(Tag::NONCE, enc.substr(0, 12)), PDecrypt()};
+                                     PBytes(Tag::NONCE, enc.substr(0, 12))};
     return KmDecrypt(blob, params, enc.substr(12), key, dir);
   }
   std::string k = HashWithPrefix("Android key wrapping key generation SHA512", appId);
@@ -634,8 +630,7 @@ static int UnlockUser0Ce() {
   say("step: protector key found (" + std::to_string(kmblob.size()) + " bytes)");
 
   std::string iv = spblob.substr(2, 12), ct = spblob.substr(14);
-  std::vector<KeyParameter> params{PAes(), PBlockGcm(), PPadNone(), PDecrypt(),
-                                   PBytes(Tag::NONCE, iv), PMac128()};
+  std::vector<KeyParameter> params{PAes(), PBlockGcm(), PPadNone(), PBytes(Tag::NONCE, iv), PMac128()};
   std::string inter;
   if (!KmDecrypt(kmblob, params, ct, &inter, "synthetic password protector")) return 3;
 
