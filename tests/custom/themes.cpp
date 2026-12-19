@@ -1,6 +1,7 @@
 // Every theme in themes/: parse, geometry, reachability, camera clearance,
 // renders (home, working home, install, a sub page, console) and the draw
 // budget of each frame type. Usage: themes [out_dir] [theme_id...]
+#include "cpu_clock.h"
 #include <chrono>
 #include <functional>
 #include <set>
@@ -111,14 +112,16 @@ static Cost Bench(const std::string& id, const char* name, F draw) {
   c.ms = 1e9;
   for (int batch = 0; batch < 5; ++batch) {
     const int n = 6;
-    auto t0 = std::chrono::steady_clock::now();
+    SampleLoad();
+    const double t0 = CpuMs();
     for (int i = 0; i < n; ++i) { ++frame; draw(); }
-    c.ms = std::min(c.ms, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n);
+    c.ms = std::min(c.ms, (CpuMs() - t0) / n);
+    SampleLoad();
   }
   printf("  %-13s %6.2f ms  %5.2f Mpx  %5.2f Mpx blended  %5.2f Mpx blit\n", name, c.ms, c.px / 1e6, c.blended / 1e6, c.blit / 1e6);
   if (c.ms > worst_ms) worst_ms = c.ms, worst_ms_at = id + " " + name;
   if (c.blended > worst_bl) worst_bl = c.blended, worst_bl_at = id + " " + name;
-  if (c.ms >= 8 || c.blended >= 200000) {
+  if ((c.ms >= 8 && TimingQuiet()) || c.blended >= 200000) {
     fprintf(stderr, "%s %s over budget (8 ms, 0.2 Mpx blended)\n", id.c_str(), name);
     abort();
   }
@@ -426,6 +429,7 @@ int main(int argc, char** argv) {
   printf("live overlap: %ld hits\n", live_hits);
   if (getenv("ART_STRICT") && live_hits) abort();
   if (getenv("ART_STRICT") && art::Total("decor") + art::Total("contrast") + art::Total("clip") + art::Total("grid") + art::Total("baseline")) abort();
+  ReportTiming("themes");
   printf("%zu themes. Worst: %.2f ms (%s), %.3f Mpx blended (%s)\n", ids.size(), worst_ms, worst_ms_at.c_str(),
          worst_bl / 1e6, worst_bl_at.c_str());
   cairo_destroy(ctx);
