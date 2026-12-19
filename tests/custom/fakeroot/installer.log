@@ -1,0 +1,17 @@
+[    4.120000] Installing update...
+****************************************
+ 
+  ___      _____     ____   ____    ___ 
+ / _ \    |___ /    |___ \ |___ \  / _ \
+| (_) |     |_ \      __) |  __) || (_) |
+ \__, | _  ___) | _  / __/  / __/  \__, |
+   /_/ (_)|____/ (_)|_____||_____|   /_/
+ 
+K4_UN1CA 9.3.229-a66b3a6b for Galaxy A52s 5G
+K4 fork - based on UN1CA
+****************************************
+One UI version: 9.0
+Source: samsung/m3qxxx/qssi_64:17/CP2A.260605.016/S948BXXS4BZIG:user/release-keys
+Target: samsung/a52sxqxx/a52sxq:14/UP1A.231005.007/A528BXXU5FWK4:user/release-keys
+****************************************
+  - Patching vendor   (step 3 of 9)

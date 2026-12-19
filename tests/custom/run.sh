@@ -32,3 +32,8 @@ g++ -fno-rtti -Irecovery_ui/include -O2 -std=c++17 -Wall -Wextra -Werror tests/c
 # THEMES_OUT=dir keeps the renders (home, install, sub page, console per theme).
 "$work/themes" ${THEMES_OUT:-}
 echo "PASS every theme: geometry, keys and touch, Activity, camera clearance, draw budget"
+g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/text.cpp -o "$work/text" $(pkg-config --cflags --libs cairo)
+text_out=${TEXT_OUT:-$work}
+mkdir -p "$text_out"
+"$work/text" "$text_out"
+echo "PASS installer output keeps its columns"
