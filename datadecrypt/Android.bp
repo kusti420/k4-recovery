@@ -19,14 +19,13 @@ cc_binary {
         "libcrypto",
         "libcutils",
         "libext2_uuid",
+        // not used here: loaded by the vendor libkeymaster4support.so in /kmlib
+        "libhardware",
         "libhidlbase",
         "liblog",
         "libutils",
     ],
     static_libs: [
         "libdm",
-    ],
-    required: [
-        "libhardware",
     ],
 }
