@@ -1298,6 +1298,9 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
 
   // Display from the bottom up, until we hit the top of the screen, the bottom of the menu, or
   // we've displayed the entire text buffer.
+  // Styled menus carry no log lines: every Print would change the page under
+  // the user's finger. The Activity panel shows the newest line, the console all.
+  if (Styled() && menu_ && tiles_ && !fastbootd_logo_enabled_) return;
   SetColor(UIElement::LOG);
   int row = text_row_;
   size_t count = 0;
@@ -1468,6 +1471,8 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
     bool redraw = false;
     {
       std::lock_guard<std::mutex> lg(updateMutex);
+      // Partial frames (fish, Activity) see the same page as the full frame.
+      page_hold::PageHold<Menu>::Draw hold(page_hold_, &menu_);
       const bool timing = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_;
       const double flip_before = g_fs.flip;
 
@@ -1768,6 +1773,7 @@ void ScreenRecoveryUI::LoadAnimation() {
 
 void ScreenRecoveryUI::SetBackground(Icon icon) {
   std::lock_guard<std::mutex> lg(updateMutex);
+  if (icon == INSTALLING_UPDATE || icon == ERASING) page_hold_.Release();  // an operation starts
 
   current_icon_ = icon;
   update_screen_locked();
@@ -1775,6 +1781,9 @@ void ScreenRecoveryUI::SetBackground(Icon icon) {
 
 void ScreenRecoveryUI::SetProgressType(ProgressType type) {
   std::lock_guard<std::mutex> lg(updateMutex);
+  // An operation starts: its own progress page replaces the page left behind
+  // (a confirmation must not stay up with "Yes" lit while it runs).
+  if (type != EMPTY) page_hold_.Release();
   if (progressBarType != type) {
     progressBarType = type;
   }

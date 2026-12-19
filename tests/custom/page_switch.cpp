@@ -30,8 +30,10 @@ struct Ui {
     else frames.push_back(menu_ ? menu_->page : "TEXT");
   }
   void tick(int n = 2) { while (n--) update(); }  // progress thread between calls
-  void SetBackground() { update(); }
-  void SetProgressType() { update(); }
+  bool busy = false;  // an operation runs; its page is the log page with progress
+  void SetBackground(bool op = false) { if (hold_on && op) page_hold_.Release(); busy = op; update(); }
+  void SetProgressType(bool op = false) { if (hold_on && op) page_hold_.Release(); busy = op; update(); }
+  void Operation() { SetBackground(true); SetProgressType(true); Print(); Print(); tick(); }
   void Print() { update(); tick(1); }
   void ShowText(bool v) { if (hold_on && show_text != v) page_hold_.Release(); show_text = v; update(); }
   int ShowMenu(const std::string& page, bool menu_only, int chosen, int initial = 0) {
@@ -55,16 +57,21 @@ struct Ui {
 };
 
 // Every frame after |from| was first shown must be |from| or |to|.
-int Bad(const std::vector<std::string>& f, size_t start, const std::string& from, const std::string& to) {
+int Bad(const std::vector<std::string>& f, size_t start, const std::string& from, const std::string& to,
+        const std::string& via) {
   int bad = 0;
+  bool seen_to = false;  // the old page must not come back once the new one showed
   for (size_t i = start; i < f.size(); ++i)
-    if (f[i] != from && f[i] != to) {
+    if ((f[i] != from && f[i] != to && f[i] != via) || (f[i] == from && seen_to && from != to)) {
       ++bad;
+    } else if (f[i] == to) {
+      seen_to = true;
     }
+  if (f.size() > start && f.back() != to) ++bad;  // the switch must arrive
   return bad;
 }
 
-struct Step { std::string name; std::function<void(Ui&)> run; std::string from, to; };
+struct Step { std::string name; std::function<void(Ui&)> run; std::string from, to, via = "-"; };
 
 int Run(bool hold_on, bool verbose) {
   // The loop top of PromptAndWait runs before every home menu.
@@ -83,7 +90,13 @@ int Run(bool hold_on, bool verbose) {
     { "settings -> theme picker", [&](Ui& u) { u.ShowText(true); u.ShowMenu("theme", true, 0); }, "settings", "theme" },
     { "theme picker -> settings", [&](Ui& u) { u.ShowMenu("settings", true, -5); }, "theme", "settings" },
     { "settings -> home", [&](Ui& u) { loop_top(u); u.ShowMenu("home", false, 0); }, "settings", "home" },
-    { "console open/close", [&](Ui& u) { u.Console(); }, "home", "console" },
+    // A confirmed wipe: the confirmation must go when the operation starts
+    // (never stay up with Yes lit), then its progress page, then home.
+    { "home -> confirm", [&](Ui& u) { u.ShowMenu("confirm", true, 1); }, "home", "confirm" },
+    { "confirm Yes -> wipe runs", [&](Ui& u) { u.Operation(); }, "confirm", "TEXT" },
+    { "wipe done -> home", [&](Ui& u) { u.busy = false; loop_top(u); u.ShowMenu("home", false, 0); }, "TEXT", "home" },
+    { "console open", [&](Ui& u) { u.console = true; u.update(); u.tick(); }, "home", "console" },
+    { "console close", [&](Ui& u) { u.console = false; u.update(); u.tick(); }, "console", "home" },
   };
   Ui u(hold_on);
   u.ShowMenu("home", false, 4);
@@ -91,7 +104,7 @@ int Run(bool hold_on, bool verbose) {
   for (auto& s : steps) {
     const size_t start = u.frames.size();
     s.run(u);
-    const int bad = Bad(u.frames, start, s.from, s.to);
+    const int bad = Bad(u.frames, start, s.from, s.to, s.via);
     if (verbose && bad) fprintf(stderr, "  %s: %d bad frames\n", s.name.c_str(), bad);
     total += bad;
   }
