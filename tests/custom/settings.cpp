@@ -199,9 +199,10 @@ static void UnitTests(const std::string& dir) {
   auto rows = Rows(s, true);
   assert(rows.size() == kRows);
   for (auto& r : rows) assert(r.size() <= 34);
-  assert(rows[kAdb] == "ADB               Off (running)");
+  assert(rows[kAdb] == "ADB               Off");
+  assert(Headers(s, true).size() == 2 && Headers(s, false).size() == 1);
   assert(rows[kAwake] == "Awake installing  Off");
-  assert(rows[kClock] == "Clock             12 hour");
+  assert(rows[kClock] == "Clock             12-hour");
 }
 
 constexpr int kCharH = 48, kPad = kCharH, kSpacing = 8, kItemH = kCharH + 2 * kPad;

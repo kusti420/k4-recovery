@@ -353,7 +353,8 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
     if (progressBarType == DETERMINATE) {
       a.percent = std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100);
       a.show_percent = true;
-      if (a.percent >= 100) a.state = 2;
+      // Finished: the last step text would be stale now.
+      if (a.percent >= 100) a.state = 2, a.label = "Done", a.detail = "Complete";
     } else {
       a.pulse = true;
     }
@@ -566,12 +567,14 @@ void ScreenRecoveryUI::DrawInstallHero() {
   if (!theme_.is_default()) return DrawInstallThemed();
   DrawHeroRing();
   const int cx = 540, below = 1080 + 300;
-  std::string step = last_step_.empty() ? "Recovery operation" : last_step_;
+  const bool done = progressBarType == DETERMINATE &&
+                    (progressScopeStart + progress * progressScopeSize) * 100 >= 100;
+  std::string step = done ? "Complete" : last_step_.empty() ? "Recovery operation" : last_step_;
   step = step.substr(0, 900 / char_width_);
   gr_color(220, 214, 212, 255);
   DrawTextLine(cx - static_cast<int>(step.size()) * char_width_ / 2, below + 110, step, false);
   gr_color(130, 122, 120, 255);
-  const std::string hint = "Do not power off";
+  const std::string hint = done ? "" : "Do not power off";
   DrawTextLine(cx - static_cast<int>(hint.size()) * char_width_ / 2, below + 170, hint, false);
 }
 

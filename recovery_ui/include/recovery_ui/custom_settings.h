@@ -242,13 +242,20 @@ inline const char* SaveLogText(int where) {
 constexpr int kBrightSteps[] = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
 inline std::string BrightText(int b) { return b ? std::to_string(b) + "%" : "Default"; }
 
-// adb_running: live state of adbd, shown next to the stored choice when they differ.
-inline std::vector<std::string> Rows(const Settings& s, bool adb_running) {
-  std::string adb = s.adb ? "On" : "Off";
-  if (adb_running != s.adb) adb += adb_running ? " (running)" : " (stopped)";
+// Page headers. When the debug bridge's live state differs from the stored
+// choice, that is a status line here, not part of the value.
+inline std::vector<std::string> Headers(const Settings& s, bool running) {
+  std::vector<std::string> h{ "Settings" };
+  if (running != s.adb) h.push_back(running ? "ADB is running until the next boot" : "ADB is stopped until the next boot");
+  return h;
+}
+
+// One value style: a word or a number with its unit, no notes in brackets.
+inline std::vector<std::string> Rows(const Settings& s, bool /* running */) {
+  const std::string adb = s.adb ? "On" : "Off";
   return {
       Label("Time zone", s.zone),
-      Label("Clock", s.clock24 ? "24 hour" : "12 hour"),
+      Label("Clock", s.clock24 ? "24-hour" : "12-hour"),
       Label("Brightness", BrightText(s.brightness)),
       Label("Dim screen", DimText(s.dim)),
       Label("Vibrate on touch", s.vibrate ? "On" : "Off"),

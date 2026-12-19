@@ -213,7 +213,7 @@ int main(int argc, char** argv) {
       {"startup-touch", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/touch"},
       {"startup-decrypt", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/decrypt", false, true},
       {"advanced", {"Advanced"}, {"Settings", "Enter fastboot", "Activity logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
-      {"settings", {"Settings"}, {"Theme             Brutalist", "Clock             24 hour", "Brightness        80 %", "ADB               Off (running)", "Vibrate           On"}, {}, 2},
+      {"settings", {"Settings", "ADB is running until the next boot"}, {"Theme             Brutalist", "Clock             24-hour", "Brightness        80%", "ADB               Off", "Vibrate           On"}, {}, 2},
       {"theme-picker", {"Theme", "Highlight to preview. Tap again or press power to keep."}, {"Default", "Brutalist", "Material You", "Terminal CLI", "Retro CRT"}, {}, 1},
       {"reboot", {"Reboot"}, {"Reboot system now", "Recovery", "Bootloader", "Power off"}},
       {"back-selected", {"Reboot"}, {"Reboot system now", "Recovery"}, {}, -1},
@@ -276,7 +276,7 @@ int main(int argc, char** argv) {
       draw(ui, p);
       auto found = art::Check(bare.get(), spans, {}, buffer.get());
       // A finished install says so: no step text left over from the work.
-      if (p.progress >= 100 && !id.empty() && id != "default")  // default keeps its stock panel
+      if (p.progress >= 100)
         for (const auto& sp : spans)
           if (sp.text.find("nstalling") != std::string::npos) found.push_back({ "stale", sp.text, art::InkBox(sp) });
       art::Report(buffer.get(), found, id.empty() ? "default" : id, std::string("pages-") + p.name);

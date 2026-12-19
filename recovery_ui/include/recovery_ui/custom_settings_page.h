@@ -148,7 +148,7 @@ inline void SettingsPage(Device* device) {
   s.theme = ShownTheme();
   size_t selected = 0;
   for (;;) {
-    const std::vector<std::string> headers{ "Settings" };
+    const std::vector<std::string> headers = Headers(s, AdbRunning());
     const size_t chosen = ui->ShowMenu(
         headers, Rows(s, AdbRunning()), selected, false,
         std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
