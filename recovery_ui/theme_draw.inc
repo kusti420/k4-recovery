@@ -739,16 +739,18 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         Col(t.rim);
         gr_fill(480, 784, 600, 796);
         Col(t.ink);
-        TCenter(540, 830, error ? "Failed" : "Installing", true);
+        TCenter(540, 830, error ? "Failed" : determinate && percent >= 100 ? "Installed" : "Installing", true);
         hero_cx_ = 540, hero_cy_ = 1240, hero_r_ = 220;
       } else {
         hero_cx_ = 540, hero_cy_ = 1080, hero_r_ = 300;
       }
       DrawHeroRing();
+      // Finished: the last step text would be stale now.
+      const bool done = determinate && percent >= 100 && !error;
       Col(t.text);
-      TCenter(540, hero_cy_ + hero_r_ + 100, Fit(step, 960, cw), false);
+      TCenter(540, hero_cy_ + hero_r_ + 100, done ? "Complete" : Fit(step, 960, cw), false);
       Col(t.mute);
-      TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
+      if (!done) TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
       break;
     }
     case theme::Install::Steps: {
