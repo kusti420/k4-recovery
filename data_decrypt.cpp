@@ -21,7 +21,7 @@ static constexpr const char* kDecryptStatus = "/tmp/automount.status";
 
 static bool DataMounted() {
   std::string m;
-  android::base::ReadFileToString("/proc/mounts", &m);
+  android::base::ReadFileToString("/proc/self/mounts", &m);
   for (const auto& l : android::base::Split(m, "\n")) {
     auto f = android::base::Split(l, " ");
     if (f.size() > 1 && f[1] == "/data") return true;
