@@ -47,6 +47,7 @@
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/sha.h>
+#include <android/log.h>
 
 using android::sp;
 using android::hardware::hidl_vec;
@@ -627,6 +628,9 @@ static int UnlockUser0Ce() {
 }
 
 int main(int argc, char** argv) {
+  // Recovery has no logd: the vendor keymaster's own log lines go to stderr.
+  __android_log_set_logger(__android_log_stderr_logger);
+  __android_log_set_minimum_priority(ANDROID_LOG_DEBUG);
   say("step: data decryption start");
   LoadSystemProps();
   // --probe: /data already unlocked elsewhere; unwrap every key again and
