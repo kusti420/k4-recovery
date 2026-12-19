@@ -67,7 +67,7 @@ struct Theme {
   // Text drawn by the engine when the theme has no title sprite.
   std::string title_text = "Recovery", subtitle_text;
   // Optional assets, paths relative to dir.
-  std::string home_image, home_sel_image, page_image, title_image, font, tiles;
+  std::string home_image, home_sel_image, page_image, title_image, font, big_font, tiles;
   // Layout parameters (0 = preset default).
   int cols = 0, top = 0, item_h = 0, gap = -1, margin = -1;
   Rect activity_rect, console_rect;
@@ -174,6 +174,7 @@ inline bool Parse(const std::string& text, Theme* t) {
   std::map<std::string, std::string*> assets{ { "home_image", &t->home_image },
                                               { "home_sel_image", &t->home_sel_image },
                                               { "page_image", &t->page_image }, { "font", &t->font },
+                                              { "big_font", &t->big_font },
                                               { "title_image", &t->title_image } };
   // Unset sub page card colours derive from the palette, not the default theme.
   if (!kv.count("sel") && kv.count("surface")) {
@@ -446,4 +447,24 @@ inline bool Validate(const Geometry& g, std::string* why) {
   return true;
 }
 
+// Proportional spacing for a fixed-cell big font: where each glyph's ink
+// starts in its cell and how far to advance after it (regular row only).
+inline void InkSpans(const unsigned char* data, int stride, int cw, int ch, std::vector<int>* left,
+                     std::vector<int>* adv) {
+  left->assign(96, 0);
+  adv->assign(96, cw);
+  const int gap = std::max(2, ch / 32);
+  for (int g = 0; g < 96; ++g) {
+    int lo = cw, hi = -1;
+    for (int y = 0; y < ch; ++y)
+      for (int x = 0; x < cw; ++x)
+        if (data[y * stride + g * cw + x] > 64) lo = std::min(lo, x), hi = std::max(hi, x);
+    if (hi < 0) {
+      (*adv)[g] = cw / 3;  // space
+      continue;
+    }
+    (*left)[g] = lo;
+    (*adv)[g] = hi - lo + 1 + gap;
+  }
+}
 }  // namespace theme

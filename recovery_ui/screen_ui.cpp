@@ -990,7 +990,7 @@ struct FontFree {
 bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   theme::Theme t;
   std::unique_ptr<GRSurface> home, sel, page, title;
-  std::unique_ptr<GRFont, FontFree> font;
+  std::unique_ptr<GRFont, FontFree> font, big;
   if (!id.empty() && id != "default") {
     const std::string dir = ThemeDir(id);
     std::string text;
@@ -1034,6 +1034,14 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
         return false;
       }
     }
+    if (!t.big_font.empty()) {
+      GRFont* loaded = nullptr;
+      if (gr_init_font((dir + "/" + t.big_font).c_str(), &loaded) == 0) big.reset(loaded);
+      if (!big || big->char_width < 8 || big->char_height < 16 || big->char_width * 8 > 1000) {
+        LOG(ERROR) << "Theme " << id << ": bad big font " << t.big_font;
+        return false;
+      }
+    }
   }
   if (theme_font_) {
     res_free_surface(theme_font_->texture);
@@ -1042,6 +1050,17 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   theme_font_w_ = font ? font->char_width : 0;
   theme_font_h_ = font ? font->char_height : 0;
   theme_font_ = font.release();
+  if (big_font_) {
+    res_free_surface(big_font_->texture);
+    free(big_font_);
+  }
+  big_font_w_ = big ? big->char_width : 0;
+  big_font_h_ = big ? big->char_height : 0;
+  big_font_ = big.release();
+  if (big_font_) {
+    const GRSurface* tex = big_font_->texture;
+    theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), big_font_w_, big_font_h_, &big_left_, &big_adv_);
+  }
   theme_ = t;
   home_img_ = std::move(home);
   home_sel_img_ = std::move(sel);

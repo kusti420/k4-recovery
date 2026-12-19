@@ -55,6 +55,33 @@ static void BigText(int x, int y, const std::string& s, int cell, bool dots) {
   }
 }
 
+// Big type: the theme's big_font atlas when it has one, else the block font.
+int ScreenRecoveryUI::BigW(const std::string& s, int cell) const {
+  if (!big_font_w_) return BigWidth(s, cell);
+  int w = 0;
+  for (char c : s) w += c >= ' ' && c < 127 ? big_adv_[c - ' '] : big_font_w_;
+  return w;
+}
+int ScreenRecoveryUI::BigH(int cell) const { return big_font_w_ ? big_font_h_ : cell * 7; }
+void ScreenRecoveryUI::BigT(int x, int y, const std::string& s, int cell, bool dots) const {
+  if (!big_font_w_) {
+    BigText(x, y, s, cell, dots);
+    return;
+  }
+  auto* self = const_cast<ScreenRecoveryUI*>(this);
+  std::swap(self->theme_font_, self->big_font_);
+  std::swap(self->theme_font_w_, self->big_font_w_);
+  std::swap(self->theme_font_h_, self->big_font_h_);
+  for (char c : s) {
+    if (c < ' ' || c >= 127) continue;
+    TText(x - big_left_[c - ' '], y, std::string(1, c), false);
+    x += big_adv_[c - ' '];
+  }
+  std::swap(self->theme_font_, self->big_font_);
+  std::swap(self->theme_font_w_, self->big_font_w_);
+  std::swap(self->theme_font_h_, self->big_font_h_);
+}
+
 static inline void Col(theme::Rgb c) { gr_color(c.r, c.g, c.b, 255); }
 static inline theme::Rgb StateTint(const theme::Theme& t, int state) {
   return state == 1 ? t.accent : state == 2 ? t.ok : state == 3 ? t.danger : t.idle;
@@ -338,8 +365,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         const std::string big = !pct.empty() ? pct : Upper(a.label).substr(0, 8);
         const int cell = std::max(4, std::min(26, (r.w - 80) / std::max(1, BigWidth(big, 1))));
         Col(a.state ? ink : t.mute);
-        BigText(r.x + 40, y + 10, big, cell, false);
-        y += cell * 7 + 50;
+        BigT(r.x + 40, y + 10, big, cell, false);
+        y += BigH(cell) + 50;
       }
       Col(ink);
       TText(r.x + 40, y, Fit(Upper(a.label), r.w - 80, cw), true);
@@ -416,7 +443,7 @@ void ScreenRecoveryUI::DrawActivityThemed() {
       Col(t.ink);
       if (!pct.empty()) {
         const int cell = std::max(4, R / 14);
-        BigText(cx - BigWidth(pct, cell) / 2, cy - cell * 7 / 2, pct, cell, false);
+        BigT(cx - BigW(pct, cell) / 2, cy - BigH(cell) / 2, pct, cell, false);
       } else {
         TCenter(cx, cy - ch / 2, Fit(a.label, 2 * R - 80, cw), true);
       }
@@ -577,9 +604,9 @@ void ScreenRecoveryUI::DrawInstallThemed() {
       const std::string big = error ? "ERROR" : determinate ? std::to_string(percent) + "%" : "WORKING";
       const int cell = std::min(40, 960 / std::max(1, BigWidth(big, 1)));
       Col(error ? t.danger : t.ink);
-      BigText(540 - BigWidth(big, cell) / 2, 560, big, cell, t.big_dots);
+      BigT(540 - BigW(big, cell) / 2, 560, big, cell, t.big_dots);
       Col(t.text);
-      TCenter(540, 560 + cell * 7 + 60, Fit(Upper(step), 960, cw), true);
+      TCenter(540, 560 + BigH(cell) + 60, Fit(Upper(step), 960, cw), true);
       // Segmented bar: 20 opaque blocks.
       for (int k = 0; k < 20; ++k) {
         Col(determinate && k < percent / 5 ? t.accent : t.track);
