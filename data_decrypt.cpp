@@ -69,6 +69,13 @@ bool mount_data(std::string* why) {
     if (why) *why = last_error.empty() ? "decryption failed (exit " + std::to_string(rc) + ")" : last_error;
     return false;
   }
+  // adbd authorises with /adb_keys; the phone's own list lives on /data.
+  if (access("/adb_keys", F_OK) != 0) {
+    std::string keys;
+    if (android::base::ReadFileToString("/data/misc/adb/adb_keys", &keys) &&
+        android::base::WriteStringToFile(keys, "/adb_keys", 0644, 0, 0))
+      LOG(INFO) << "Copied adb keys from /data";
+  }
   if (rc != 0 && why) *why = !locked.empty() ? locked : "user 0 storage still encrypted: " + last_error;
   return true;
 }
