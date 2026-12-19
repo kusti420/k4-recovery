@@ -71,6 +71,7 @@
 #include "recovery_ui/custom_terminal.h"
 #include "recovery_ui/custom_settings_page.h"
 #include "recovery_ui/mount_status.h"
+#include "recovery_ui/logical_mount.h"
 #include "recovery_ui/ui_strings.h"
 #include "recovery_utils/battery_utils.h"
 #include "recovery_utils/logging.h"
@@ -976,8 +977,25 @@ static bool MountOne(const MountRow& row, std::string* why, int* err = nullptr) 
     return false;
   }
   mkdir(row.mount_point.c_str(), 0755);
-  return (row.mount_point == row.source ? ensure_path_mounted(row.source)
-                                        : ensure_path_mounted_at(row.source, row.mount_point)) == 0;
+  if ((row.mount_point == row.source ? ensure_path_mounted(row.source)
+                                     : ensure_path_mounted_at(row.source, row.mount_point)) == 0)
+    return true;
+  // Logical partitions whose fstab type is wrong (ext4 listed, erofs shipped):
+  // mount the mapper node read-only with whichever type the kernel accepts.
+  Volume* v = row.mount_point.rfind("/mnt/", 0) == 0 ? volume_for_mount_point(row.source) : nullptr;
+  if (v == nullptr || !v->fs_mgr_flags.logical) return false;
+  const std::string dev = LogicalDevicePath(v->blk_device);
+  const std::string type = MountLogicalReadOnly(
+      dev, row.mount_point, LogicalMountTypes("", { v->fs_type }),
+      [](const std::string& d, const std::string& mp, const std::string& t) {
+        return mount(d.c_str(), mp.c_str(), t.c_str(), MS_RDONLY | MS_NODEV | MS_NOSUID, nullptr) == 0;
+      });
+  if (type.empty()) {
+    if (err) *err = errno;
+    return false;
+  }
+  LOG(INFO) << "Mounted " << dev << " at " << row.mount_point << " read-only as " << type;
+  return true;
 }
 
 static bool UnmountOne(const MountRow& row, int* err = nullptr) {
