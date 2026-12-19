@@ -509,10 +509,21 @@ ScreenRecoveryUI::Startup ScreenRecoveryUI::StartupState() const {
                      exists("/sys/bus/i2c/devices/25-0049/driver");
   const bool data = slurp("/proc/mounts").find(" /data ") != std::string::npos;
   const bool encrypted = android::base::GetProperty("ro.crypto.state", "") == "encrypted";
+  // Automount (recovery.cpp) reports "run:<step>" while it works, "done:<summary>".
+  std::string mounts = slurp("/tmp/automount.status");
+  while (!mounts.empty() && (mounts.back() == '\n' || mounts.back() == '\r')) mounts.pop_back();
+  const bool mounting = mounts.rfind("run:", 0) == 0;
+  const std::string mounted = mounts.rfind("done:", 0) == 0 ? mounts.substr(5) : "";
   Startup s;
   s.fresh = uptime < 120;
   if (!touch && uptime < 120) {
     s = { 0, "Starting: touch...", "Waiting for the touch driver", true };
+  } else if (mounting && uptime < 120) {
+    s = { 2, "Starting: mounts...", mounts.substr(4), true };
+  } else if (!mounted.empty()) {
+    s.step = 3;
+    s.label = "Ready";
+    s.detail = (touch ? "Touch ready - " : "Keys only - ") + mounted;
   } else if (encrypted && !data && uptime < 120) {
     s = { 1, "Decrypting data...", "Touch ready - unlocking /data", true };
   } else if (!data && uptime < 20) {

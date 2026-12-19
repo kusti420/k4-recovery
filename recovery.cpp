@@ -28,6 +28,8 @@
 #include <unistd.h>
 
 #include <functional>
+#include <mutex>
+#include <thread>
 #include <iterator>
 #include <memory>
 #include <regex>
@@ -508,6 +510,8 @@ static bool AskToReboot(Device* device, Device::BuiltinAction chosen_action) {
 // as REBOOT, SHUTDOWN, or REBOOT_BOOTLOADER. Returning NO_ACTION means to take the default, which
 // is to reboot or shutdown depending on if the --shutdown_after flag was passed to recovery.
 static void ShowMountPage(Device* device);
+static void AutoRelease(bool wipe);
+static void AutoRestore();
 
 static Device::BuiltinAction PromptAndWait(Device* device, InstallResult status) {
   auto ui = device->GetUI();
@@ -557,6 +561,18 @@ change_menu:
         (chosen_item == static_cast<size_t>(RecoveryUI::KeyError::TIMED_OUT))
             ? Device::REBOOT
             : device->InvokeMenuItem(chosen_item);
+
+    // Install and wipe need the partitions that automount holds: let go of them
+    // first and mount them again once the action returns here.
+    const bool wipe = chosen_action == Device::WIPE_DATA || chosen_action == Device::WIPE_CACHE ||
+                      chosen_action == Device::WIPE_SYSTEM;
+    const bool install = chosen_action == Device::APPLY_UPDATE || chosen_action == Device::APPLY_ADB_SIDELOAD ||
+                         chosen_action == Device::ENTER_RESCUE;
+    struct Remount {
+      bool on;
+      ~Remount() { if (on) AutoRestore(); }
+    } remount{ wipe || install };
+    if (wipe || install) AutoRelease(wipe);
 
     switch (chosen_action) {
       case Device::BACKUP_IMAGE:
@@ -734,28 +750,65 @@ static bool IsMountedAt(const std::string& mount_point) {
   return false;
 }
 
+struct MountRow {
+  std::string name, mount_point, source;  // source: fstab path, "@efs" or "@vol:<id>"
+};
+
+static std::vector<MountRow> MountRows() {
+  std::vector<MountRow> rows{
+    { "System", "/mnt/system", android::fs_mgr::GetSystemRoot() },
+    { "Vendor", "/mnt/vendor", "/vendor" },
+    { "Product", "/mnt/product", "/product" },
+    { "ODM", "/mnt/odm", "/odm" },
+    { "Data", "/data", "/data" },
+  };
+  if (HasCache()) rows.push_back({ "Cache", "/cache", "/cache" });
+  rows.push_back({ "Metadata", "/metadata", "/metadata" });
+  std::vector<VolumeInfo> volumes;
+  VolumeManager::Instance()->getVolumeInfo(volumes);
+  for (const auto& vol : volumes) {
+    if (vol.mMountable) rows.push_back({ vol.mLabel.empty() ? "SD card" : vol.mLabel, vol.mPath, "@vol:" + vol.mId });
+  }
+  rows.push_back({ "EFS (read-only)", "/mnt/efs", "@efs" });
+  return rows;
+}
+
+// /data with FBE/metadata decryption comes from the data-decrypt branch; until it
+// is linked in, /data mounts plainly (works only when it is not encrypted).
+bool mount_data(std::string* why) __attribute__((weak));
+
+// Mounts one row; firmware partitions read-only under /mnt, efs read-only.
+static bool MountOne(const MountRow& row, std::string* why) {
+  if (row.mount_point == "/data" && mount_data) return mount_data(why);
+  if (row.source == "@efs") {
+    mkdir(row.mount_point.c_str(), 0700);
+    return mount("/dev/block/bootdevice/by-name/efs", row.mount_point.c_str(), "ext4",
+                 MS_RDONLY | MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC, nullptr) == 0;
+  }
+  if (android::base::StartsWith(row.source, "@vol:")) {
+    return VolumeManager::Instance()->volumeMount(row.source.substr(5));
+  }
+  if (row.mount_point.rfind("/mnt/", 0) == 0 && !logical_partitions_mapped() && !CreateSnapshotPartitions()) {
+    if (why) *why = "snapshot partitions could not be set up";
+    return false;
+  }
+  mkdir(row.mount_point.c_str(), 0755);
+  return (row.mount_point == row.source ? ensure_path_mounted(row.source)
+                                        : ensure_path_mounted_at(row.source, row.mount_point)) == 0;
+}
+
+static bool UnmountOne(const MountRow& row) {
+  if (android::base::StartsWith(row.source, "@vol:")) return VolumeManager::Instance()->volumeUnmount(row.source.substr(5));
+  return umount(row.mount_point.c_str()) == 0;
+}
+
 static void ShowMountPage(Device* device) {
   RecoveryUI* ui = device->GetUI();
-  struct Row {
-    std::string name, mount_point, source;  // source: fstab path, "@efs" or "@vol:<id>"
-  };
+  using Row = MountRow;
   std::string status = "Select a partition to mount or unmount it";
   size_t selected = 0;
   for (;;) {
-    std::vector<Row> rows{
-      { "System", "/mnt/system", android::fs_mgr::GetSystemRoot() },
-      { "Vendor", "/mnt/vendor", "/vendor" },
-      { "Product", "/mnt/product", "/product" },
-      { "ODM", "/mnt/odm", "/odm" },
-      { "Data", "/data", "/data" },
-    };
-    if (HasCache()) rows.push_back({ "Cache", "/cache", "/cache" });
-    std::vector<VolumeInfo> volumes;
-    VolumeManager::Instance()->getVolumeInfo(volumes);
-    for (const auto& vol : volumes) {
-      if (vol.mMountable) rows.push_back({ vol.mLabel.empty() ? "SD card" : vol.mLabel, vol.mPath, "@vol:" + vol.mId });
-    }
-    rows.push_back({ "EFS (read-only)", "/mnt/efs", "@efs" });
+    std::vector<Row> rows = MountRows();
 
     std::vector<std::string> items;
     int mounted = 0;
@@ -779,34 +832,67 @@ static void ShowMountPage(Device* device) {
     selected = chosen;
     const Row& row = rows[chosen];
     const bool on = IsMountedAt(row.mount_point);
-    bool ok = false;
-    if (on) {
-      if (android::base::StartsWith(row.source, "@vol:")) {
-        ok = VolumeManager::Instance()->volumeUnmount(row.source.substr(5));
-      } else {
-        ok = umount(row.mount_point.c_str()) == 0;
-      }
-    } else if (row.source == "@efs") {
-      mkdir(row.mount_point.c_str(), 0700);
-      ok = mount("/dev/block/bootdevice/by-name/efs", row.mount_point.c_str(), "ext4",
-                 MS_RDONLY | MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC, nullptr) == 0;
-    } else if (android::base::StartsWith(row.source, "@vol:")) {
-      ok = VolumeManager::Instance()->volumeMount(row.source.substr(5));
-    } else {
-      if (row.mount_point.rfind("/mnt/", 0) == 0 && !logical_partitions_mapped() &&
-          !CreateSnapshotPartitions()) {
-        status = "Snapshot partitions could not be set up";
-        ui->Print("Virtual A/B: snapshot partitions creation failed.\n");
-        continue;
-      }
-      mkdir(row.mount_point.c_str(), 0755);
-      ok = (row.mount_point == row.source ? ensure_path_mounted(row.source)
-                                          : ensure_path_mounted_at(row.source, row.mount_point)) == 0;
-    }
+    std::string why;
+    errno = 0;
+    const bool ok = on ? UnmountOne(row) : MountOne(row, &why);
+    if (!ok && why.empty()) why = strerror(errno ? errno : EIO);
     status = std::string(ok ? (on ? "Unmounted " : "Mounted ") : (on ? "Could not unmount " : "Could not mount ")) +
-             row.mount_point + (ok ? "" : ": " + std::string(strerror(errno)));
+             row.mount_point + (ok ? "" : ": " + why);
     ui->Print("%s\n", status.c_str());
   }
+}
+
+// Automount at start (Settings > Mount at start). Never efs/persist/modem,
+// never formats; firmware partitions read-only under /mnt. Progress goes to
+// /tmp/automount.status, which the startup step of the Activity panel shows.
+static std::mutex g_mount_mu;
+constexpr const char* kAutoStatus = "/tmp/automount.status";
+
+static void AutoMountAll() {
+  std::lock_guard<std::mutex> lg(g_mount_mu);
+  // A card is found by the volume manager shortly after start.
+  for (int i = 0; i < 6; ++i) {
+    std::vector<VolumeInfo> volumes;
+    VolumeManager::Instance()->getVolumeInfo(volumes);
+    if (!volumes.empty()) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  }
+  int mounted = 0;
+  std::string missing;
+  for (const auto& row : MountRows()) {
+    if (row.source == "@efs") continue;
+    if (!IsMountedAt(row.mount_point)) {
+      android::base::WriteStringToFile("run:Mounting " + row.name + "...\n", kAutoStatus);
+      std::string why;
+      if (!MountOne(row, &why)) {
+        LOG(INFO) << "Automount: " << row.mount_point << " not mounted" << (why.empty() ? "" : ": " + why);
+        missing += (missing.empty() ? "" : ", ") + row.name;
+        continue;
+      }
+      LOG(INFO) << "Automount: mounted " << row.mount_point;
+    }
+    ++mounted;
+  }
+  android::base::WriteStringToFile("done:" + std::to_string(mounted) + " mounted" +
+                                       (missing.empty() ? "" : " - not " + missing) + "\n",
+                                   kAutoStatus);
+}
+
+static void AutoRelease(bool wipe) {
+  std::lock_guard<std::mutex> lg(g_mount_mu);
+  for (const auto& row : MountRows()) {
+    const bool firmware = row.mount_point.rfind("/mnt/", 0) == 0 && row.source != "@efs";
+    const bool wiped = wipe && (row.mount_point == "/data" || row.mount_point == "/cache" ||
+                                row.mount_point == "/metadata");
+    if ((firmware || wiped) && IsMountedAt(row.mount_point)) {
+      if (UnmountOne(row)) LOG(INFO) << "Released " << row.mount_point;
+      else PLOG(WARNING) << "Could not release " << row.mount_point;
+    }
+  }
+}
+
+static void AutoRestore() {
+  if (custom_settings::Current().automount) AutoMountAll();
 }
 
 static void print_property(const char* key, const char* name, void* /* cookie */) {
@@ -988,6 +1074,13 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
   VolumeManager* volmgr = VolumeManager::Instance();
   if (!volmgr->start(volclient)) {
     printf("Failed to start volume manager\n");
+  }
+  // Commands that install or wipe start right away: they get the partitions
+  // unmounted, and the menu mounts them once they are done.
+  if (custom_settings::Current().automount && update_package == nullptr && !should_wipe_data &&
+      !should_prompt_and_wipe_data && !should_wipe_cache && !should_wipe_ab && !sideload && !rescue) {
+    android::base::WriteStringToFile("run:Mounting...\n", kAutoStatus);
+    std::thread(AutoMountAll).detach();
   }
 
   // Set background string to "installing security update" for security update,
@@ -1180,6 +1273,7 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
     next_action = Device::REBOOT_RECOVERY;
   } else if (status != INSTALL_REBOOT) {
     if (status == INSTALL_NONE || ui->IsTextVisible()) {
+      if (custom_settings::Current().automount && !IsMountedAt("/mnt/system")) std::thread(AutoMountAll).detach();
       auto temp = PromptAndWait(device, status);
       if (temp != Device::NO_ACTION) {
         next_action = temp;
