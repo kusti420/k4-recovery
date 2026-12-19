@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include <string>
+#include <vector>
 
 namespace flip_capture {
 
@@ -48,7 +49,7 @@ inline std::string Parse(const std::string& text, int sw, int sh, Plan* p) {
   size_t r = text.find("rect=");
   if (r != std::string::npos) {
     if (sscanf(text.c_str() + r, "rect=%d,%d,%d,%d", &p->x, &p->y, &p->w, &p->h) != 4 || p->x < 0 ||
-        p->y < 0 || p->w <= 0 || p->h <= 0 || p->x + p->w > sw || p->y + p->h > sh)
+        p->y < 0 || p->w <= 0 || p->h <= 0 || p->w > sw - p->x || p->h > sh - p->y)
       return "rect=x,y,w,h must lie inside " + std::to_string(sw) + "x" + std::to_string(sh);
     p->rect = true;
     p->out_w = p->w;
@@ -110,21 +111,11 @@ inline void Convert(const Plan& p, const uint8_t* stage, int pb, int fmt, uint8_
   }
 }
 
-// Both steps at once (host tests): the rect at full size, or every second pixel of every second row.
+// Both steps at once (host tests), through the same Stage and Convert the device runs.
 inline void Copy(const Plan& p, const uint8_t* src, size_t row_bytes, int pb, int fmt, uint8_t* dst) {
-  int o[3];
-  Order(fmt, o);
-  const int step = p.rect ? 1 : 2;
-  for (int y = 0; y < p.out_h; ++y) {
-    const uint8_t* s = src + static_cast<size_t>(p.y + y * step) * row_bytes + static_cast<size_t>(p.x) * pb;
-    uint8_t* d = dst + static_cast<size_t>(y) * p.out_w * 3;
-    const size_t adv = static_cast<size_t>(pb) * step;
-    for (int x = 0; x < p.out_w; ++x, s += adv, d += 3) {
-      d[0] = s[o[0]];
-      d[1] = s[o[1]];
-      d[2] = s[o[2]];
-    }
-  }
+  std::vector<uint8_t> stage(StageBytes(p, pb));
+  Stage(p, src, row_bytes, pb, stage.data());
+  Convert(p, stage.data(), pb, fmt, dst);
 }
 
 }  // namespace flip_capture

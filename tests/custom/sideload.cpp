@@ -35,6 +35,26 @@ int main(int argc, char** argv) {
   ui.home.dashboard = false;  // the "ADB Sideload / Cancel" menu, not the home tiles
   auto png = [&](const char* name) { return dir.empty() ? std::string() : dir + "/" + name + ".png"; };
   sideload_status::Clear(path.c_str());
+  {
+    // Recovery and minadbd write the status from two processes: neither may use
+    // (truncate, rename away) a temp file the other is still writing.
+    const std::string other = path + ".tmp";
+    FILE* f = fopen(other.c_str(), "w");
+    fputs("half a line of the other writer", f);
+    fclose(f);
+    sideload_status::Status s;
+    s.state = "Waiting";
+    sideload_status::Write(s, path.c_str());
+    std::string left;
+    if (FILE* g = fopen(other.c_str(), "r")) {
+      char b[64] = {};
+      left = fgets(b, sizeof(b), g) ? b : "";
+      fclose(g);
+    }
+    expect(left == "half a line of the other writer", "two writers", "another writer's temp file was taken over");
+    unlink(other.c_str());
+    sideload_status::Clear(path.c_str());
+  }
 
   for (bool hero : {false, true}) {  // --sideload shows text; --sideload_auto_reboot does not
     const char* mode = hero ? "auto_reboot" : "sideload";
