@@ -407,24 +407,26 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         TText(r.x + r.w - 40 - 7 * cw, r.y + (110 - ch) / 2, Lower(adb), false);
         y = r.y + 140;
       } else {
-        Col(t.text);
-        TText(r.x + 20, y, "$ jobs", false);
-        y += line_h;
-        Col(a.state ? t.ink : t.mute);
-        TText(r.x + 20, y, Fit(a.state ? "[1]+ " + Lower(a.label) : "(no jobs running)", r.w - 40, cw), a.state != 0);
-        y += line_h;
-        if (a.show_percent || a.pulse) {
-          const int n = 24, lit = a.pulse ? 0 : n * a.percent / 100;
-          Col(tint);
-          TText(r.x + 20, y, "[" + std::string(lit, '#') + std::string(n - lit, '.') + "] " + pct, true);
+        // Lines stay inside the panel and left of a console button in it.
+        const int bottom = r.y + r.h - 10;
+        auto room = [&](int yy) {
+          return r.w - 40 - (inner_console && yy + ch > r.y + r.h - 120 ? 320 : 0);
+        };
+        auto line = [&](theme::Rgb c, const std::string& text, bool bold) {
+          if (y + ch > bottom) return;
+          Col(c);
+          TText(r.x + 20, y, Fit(text, room(y), cw), bold);
           y += line_h;
+        };
+        line(t.text, "$ jobs", false);
+        line(a.state ? t.ink : t.mute, a.state ? "[1]+ " + Lower(a.label) : "(no jobs running)", a.state != 0);
+        if (a.show_percent || a.pulse) {
+          const int n = std::clamp((room(y) / std::max(1, cw)) - 7, 8, 24), lit = a.pulse ? 0 : n * a.percent / 100;
+          line(tint, "[" + std::string(lit, '#') + std::string(n - lit, '.') + "] " + pct, true);
         }
-        Col(t.text);
-        TText(r.x + 20, y, Fit("> " + a.detail, r.w - 40, cw), false);
-        y += line_h;
-        Col(a.usb ? t.ok : t.mute);
-        TText(r.x + 20, y, a.usb ? "adb: on" : "adb: off", false);
-        y += line_h + 10;
+        line(t.text, "> " + a.detail, false);
+        line(a.usb ? t.ok : t.mute, a.usb ? "adb: on" : "adb: off", false);
+        y += 10;
       }
       // Tail of the recovery log, dimmer.
       ReadConsole(std::max(12, (r.w - 40) / std::max(1, cw)), line_h);

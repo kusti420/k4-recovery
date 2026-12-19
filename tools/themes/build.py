@@ -140,7 +140,7 @@ def draw_title(img, kv, x0, y0, width, align=None):
         fs = font(kv.get('art.subtitle_font', kv.get('art.title_font', 'Inter')), int(kv.get('art.subtitle_size', '38')))
         sw = fs.getlength(sub)
         sx = x0 + 60 if align == 'left' else x0 + (width - sw) / 2
-        d.text((sx, y + size * 1.05), sub, font=fs, fill=rgb(kv.get('art.subtitle_color', kv.get('mute', '#888888'))))
+        d.text((sx, y + size * float(kv.get('art.subtitle_gap', '1.05'))), sub, font=fs, fill=rgb(kv.get('art.subtitle_color', kv.get('mute', '#888888'))))
 
 
 def build_title(kv, out):
