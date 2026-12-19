@@ -396,12 +396,25 @@ void ScreenRecoveryUI::DrawHomeItem(int i, const Rect& r, bool selected) {
       return;
     }
     case theme::Layout::Timeline: {
+      // While a job runs with a known percent the rail is its progress: the
+      // rail fills top to bottom and the nodes it has passed fill in.
+      const bool run = activity_.state == 1 && activity_.show_percent;
+      const int pass = run ? activity_.percent * 8 : -1;  // in 1/100 nodes
+      const bool lit = run && pass >= i * 100 + 50;
       Col(t.rim);
-      gr_fill(r.x + 58, std::max(0, r.y - 30), r.x + 62, std::min(2400, r.y + r.h + 30));
-      Dot(r.x + 60, r.y + r.h / 2, 24, selected ? t.accent : t.rim);
-      Dot(r.x + 60, r.y + r.h / 2, 18, selected ? t.accent : t.bg);
+      const int rail_top = i == 0 ? r.y + r.h / 2 : std::max(0, r.y - 30);  // the rail starts at the first node
+      gr_fill(r.x + 58, rail_top, r.x + 62, std::min(2400, r.y + r.h + 30));
+      if (run && pass > i * 100) {
+        const int top = rail_top, span = r.y + r.h + 30 - rail_top;
+        const int fill = std::min(span, span * (pass - i * 100) / 100);
+        Col(t.accent);
+        gr_fill(r.x + 56, top, r.x + 64, std::min(2400, top + fill));
+      }
+      Dot(r.x + 60, r.y + r.h / 2, 24, selected || lit ? t.accent : t.rim);
+      Dot(r.x + 60, r.y + r.h / 2, 18, selected || lit ? t.accent : t.bg);
       Col(selected ? t.ink : t.text);
-      BText(r.x + 120, r.y + (r.h - TCH()) / 2, label, selected);
+      if (mid_font_w_ && mid_font_h_ <= r.h) MidT(r.x + 120, r.y + (r.h - mid_font_h_) / 2, label);
+      else BText(r.x + 120, r.y + (r.h - TCH()) / 2, label, selected);
       return;
     }
     default:
@@ -562,7 +575,12 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         MidT(r.x + 40, std::min(r.y + r.h - mid_font_h_ - 20, live_bar_.y + 48), Upper(adb));
         break;
       }
-      if (r.h >= 480) {
+      if (r.h >= 480 && !a.state && !t.idle_prompt.empty()) {
+        // A shell waiting for a command: the prompt, then the state lines.
+        Col(ink);
+        MidT(r.x + 40, y + 10, t.idle_prompt);
+        y += (mid_font_w_ ? mid_font_h_ : ch) + 40;
+      } else if (r.h >= 480) {
         const std::string big = !pct.empty() ? pct : Upper(a.label).substr(0, 8);
         const int cell = std::max(4, std::min(26, (r.w - 80) / std::max(1, BigWidth(big, 1))));
         Col(a.state ? ink : t.mute);

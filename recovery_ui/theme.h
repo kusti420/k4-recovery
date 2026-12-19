@@ -104,6 +104,7 @@ struct Theme {
   Rgb hero_disc{ 20, 15, 15 }, hero_inner{ 12, 10, 11 }, hero_off{ 60, 44, 40 };
   // Text drawn by the engine when the theme has no title sprite.
   std::string title_text = "Recovery", subtitle_text;
+  std::string idle_prompt;  // slab Activity while idle: this prompt instead of the big state word
   // Optional assets, paths relative to dir.
   std::string home_image, home_sel_image, page_image, title_image, font, big_font, mid_font, name_font, body_font, tiles;
   // Layout parameters (0 = preset default).
@@ -270,6 +271,8 @@ inline bool Parse(const std::string& text, Theme* t) {
       t->name = v.substr(0, 40);
     } else if (k == "title_text") {
       t->title_text = v.substr(0, 40);
+    } else if (k == "idle_prompt") {
+      t->idle_prompt = v.substr(0, 20);
     } else if (k == "subtitle_text") {
       t->subtitle_text = v.substr(0, 60);
     } else if (k == "row_style") {
