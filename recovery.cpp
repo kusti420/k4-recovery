@@ -60,7 +60,7 @@
 #include "recovery_ui/screen_ui.h"
 #include "recovery_ui/ui.h"
 #include "recovery_ui/custom_files.h"
-#include "recovery_ui/custom_install_ux.h"
+#include "recovery_ui/install_ux.h"
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
 #include "recovery_ui/custom_settings_page.h"
@@ -252,20 +252,53 @@ static void BrowseFiles(Device* device) {
   ReleaseVolumes(mounted);
 }
 
+// The folder the last package came from, so the next one is one tap away.
+static std::string last_install_dir;
+
 static InstallResult InstallLocal(Device* device) {
   auto ui = device->GetUI();
-  auto path = BrowseDirectory("/", device, ui, true);
-  if (path.empty() || path == "@") return INSTALL_NONE;
+  std::vector<std::string> mounted;
+  auto places = StoragePlaces(&mounted);
+  std::vector<install_ux::Shortcut> shortcuts;
+  for (const auto& p : places) shortcuts.push_back({ p.label, p.path });
+  // Last folder used, else Download on internal storage, else internal storage.
+  std::string start = install_ux::StartDir(
+      { last_install_dir, install_ux::Join(places.front().path, "Download"), places.front().path });
+  auto path = BrowseDirectory(start, device, ui, true, shortcuts);
+  if (path.empty() || path == "@") {
+    ReleaseVolumes(mounted);
+    return INSTALL_NONE;
+  }
+  last_install_dir = install_ux::Parent(path);
+  struct Release {
+    std::vector<std::string>& ids;
+    ~Release() { ReleaseVolumes(ids); }
+  } release{ mounted };
   if (!android::base::EndsWithIgnoreCase(path, ".img")) {
     if (android::base::EndsWithIgnoreCase(path, ".map")) path = "@" + path;
+    ui->Print("Installing. This cannot be cancelled. Do not power off.\n");
     return InstallWithFuseFromPath(path, device);
   }
-  auto chosen = ui->ShowMenu(
-      { "Flash image", path }, { "Cancel", "Boot", "Recovery" }, 0, true,
-      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+  static const install_ux::ImageTarget kTargets[] = {
+    { "Boot", "/dev/block/bootdevice/by-name/boot",
+      "This replaces the kernel. If the image is wrong the system will not start until you "
+      "flash a working boot image from here." },
+    { "Recovery", "/dev/block/bootdevice/by-name/recovery",
+      "This replaces this recovery. The new one starts the next time you boot into recovery; "
+      "if it is broken you need download mode (Odin) to fix it." },
+  };
+  auto bind_keys =
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2);
+  auto chosen = ui->ShowMenu({ "Flash image: choose the partition", path },
+                             { "Cancel", "Boot", "Recovery" }, 0, true, bind_keys);
   if (chosen != 1 && chosen != 2) return INSTALL_NONE;
-  const char* target = chosen == 1 ? "/dev/block/bootdevice/by-name/boot"
-                                   : "/dev/block/bootdevice/by-name/recovery";
+  const auto& image_target = kTargets[chosen - 1];
+  const char* target = image_target.device;
+  // Second confirm, Cancel highlighted: names the partition and what it costs.
+  if (ui->ShowMenu(install_ux::ImageConfirmHeaders(path, image_target),
+                   { "Cancel", std::string("Write to ") + image_target.label }, 0, true,
+                   bind_keys) != 1)
+    return INSTALL_NONE;
   android::base::unique_fd input(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
   android::base::unique_fd output(open(target, O_RDWR | O_CLOEXEC));
   uint64_t capacity = 0;
@@ -276,6 +309,7 @@ static InstallResult InstallLocal(Device* device) {
     return INSTALL_ERROR;
   }
   ui->SetEnableReboot(false);
+  ui->Print("Writing %s. This cannot be cancelled. Do not power off.\n", image_target.label);
   ui->SetProgressType(RecoveryUI::DETERMINATE);
   ui->ShowProgress(1, 0);
   bool ok = custom::flash(input.get(), output.get(), capacity, [ui](float p) { ui->SetProgress(p); });

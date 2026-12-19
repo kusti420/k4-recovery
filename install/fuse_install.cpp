@@ -38,6 +38,7 @@
 #include "fuse_provider.h"
 #include "fuse_sideload.h"
 #include "install/install.h"
+#include "recovery_ui/install_ux.h"
 #include "recovery_utils/roots.h"
 
 namespace fs = std::filesystem;
@@ -59,74 +60,32 @@ static void SetSdcardUpdateBootloaderMessage() {
   }
 }
 
-// Returns the selected filename, or an empty string.
-std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images) {
+// Returns the selected filename, "" when backed out, or "@" for home. Folders
+// come first, packages newest first; Back goes up one folder and leaves at
+// the top of 'path'.
+std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images,
+                            const std::vector<install_ux::Shortcut>& shortcuts) {
   if (access(path.c_str(), R_OK | X_OK)) {
     PLOG(ERROR) << "error opening " << path;
     return "";
   }
-
-  std::vector<std::string> dirs;
-  std::vector<std::string> entries{ "../" };  // "../" is always the first entry.
-
-  for (const auto& entry : fs::directory_iterator(path)) {
-    std::string name = entry.path().filename().string();
-
-    // Skip "." and ".." entries.
-    if (name == "." || name == "..") continue;
-
-    if (entry.is_directory()) {
-      dirs.push_back(name + "/");
-    } else if (entry.is_regular_file()) {
-      if ((images && android::base::EndsWithIgnoreCase(name, ".img")) ||
-          android::base::EndsWithIgnoreCase(name, ".zip") ||
-          android::base::EndsWithIgnoreCase(name, ".map")) {
-        entries.push_back(name);
-      }
-    }
-  }
-
-  std::sort(dirs.begin(), dirs.end());
-  std::sort(entries.begin(), entries.end());
-
-  // Append dirs to the entries list.
-  entries.insert(entries.end(), dirs.begin(), dirs.end());
-
-  std::vector<std::string> headers{ "Choose a package to install:", path };
-
-  size_t chosen_item = 0;
-  while (true) {
-    chosen_item = ui->ShowMenu(
-        headers, entries, chosen_item, true,
+  auto show = [&](const std::vector<std::string>& headers, const std::vector<std::string>& items,
+                  size_t initial) -> size_t {
+    size_t chosen = ui->ShowMenu(
+        headers, items, initial, true,
         std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    if (chosen == static_cast<size_t>(Device::kGoBack)) return install_ux::kBack;
+    if (chosen == static_cast<size_t>(Device::kGoHome)) return install_ux::kHomeKey;
+    return chosen;
+  };
+  auto choice = install_ux::Browse(path, shortcuts, images, show,
+                                   images ? "Install: choose a zip or image" : "Install: choose a zip");
+  if (choice.kind == install_ux::Choice::kHome) return "@";
+  return choice.path;
+}
 
-    // Return if WaitKey() was interrupted.
-    if (chosen_item == static_cast<size_t>(RecoveryUI::KeyError::INTERRUPTED)) {
-      return "";
-    }
-    if (chosen_item == Device::kGoHome) {
-      return "@";
-    }
-    if (chosen_item == Device::kGoBack || chosen_item == 0) {
-      // Go up but continue browsing (if the caller is browse_directory).
-      return "";
-    }
-
-    const std::string& item = entries[chosen_item];
-
-    std::string new_path = path + "/" + item;
-    if (new_path.back() == '/') {
-      // Recurse down into a subdirectory.
-      new_path.pop_back();
-      std::string result = BrowseDirectory(new_path, device, ui, images);
-      if (!result.empty()) return result;
-    } else {
-      // Selected a zip file: return the path to the caller.
-      return new_path;
-    }
-  }
-
-  // Unreachable.
+std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images) {
+  return BrowseDirectory(path, device, ui, images, {});
 }
 
 static bool StartInstallPackageFuse(std::string_view path) {
