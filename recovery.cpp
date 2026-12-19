@@ -172,7 +172,7 @@ static void FinishRecovery(RecoveryUI* ui) {
 
 static bool yes_no(Device* device, const char* question1, const char* question2) {
   std::vector<std::string> headers{ question1, question2 };
-  std::vector<std::string> items{ " No", " Yes" };
+  std::vector<std::string> items{ "No", "Yes" };
 
   size_t chosen_item = device->GetUI()->ShowMenu(
       headers, items, 0, true,
@@ -214,11 +214,11 @@ bool ask_to_cancel_ota(Device* device) {
   std::vector<std::string> headers{
     "Overwrite in-progress update?",
     "An update may already be in progress. If you proceed, "
-    "the existing OS may not longer boot, and completing "
+    "the existing OS may no longer boot, and completing "
     "an update via ADB will be required."
   };
   std::vector<std::string> items{
-    "Cancel",
+    "No",
     "Continue",
   };
   // clang-format on
@@ -495,22 +495,21 @@ static bool AskToReboot(Device* device, Device::BuiltinAction chosen_action) {
   switch (chosen_action) {
     case Device::REBOOT:
       header_text = "reboot";
-      item_text = " Reboot system now";
+      item_text = "Reboot system now";
       break;
     case Device::SHUTDOWN:
       header_text = "power off";
-      item_text = " Power off";
+      item_text = "Power off";
       break;
     default:
       LOG(FATAL) << "Invalid chosen action " << chosen_action;
       break;
   }
 
-  std::vector<std::string> headers{ "WARNING: Previous installation has failed.",
-                                    "  Your device may fail to boot if you " + header_text +
-                                        " now.",
-                                    "  Confirm reboot?" };
-  std::vector<std::string> items{ " Cancel", item_text };
+  std::vector<std::string> headers{ "The last install failed.",
+                                    "The phone may not start if you " + header_text + " now.",
+                                    "Continue?" };
+  std::vector<std::string> items{ "No", item_text };
 
   size_t chosen_item = device->GetUI()->ShowMenu(
       headers, items, 0, true /* menu_only */,
@@ -782,7 +781,7 @@ static void ShowMountPage(Device* device) {
       items.push_back(std::string(on ? "[ON]  " : "[  ]  ") + name + row.mount_point);
     }
     std::vector<std::string> headers{
-      "Mount / unmount  -  " + std::to_string(mounted) + " of " + std::to_string(rows.size()) + " mounted",
+      "Mount  -  " + std::to_string(mounted) + " of " + std::to_string(rows.size()) + " mounted",
       status,
     };
     size_t chosen = ui->ShowMenu(

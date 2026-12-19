@@ -9,6 +9,7 @@ for test in home manual image backup files menu_rows input_wait durable mount_st
   echo "PASS $test"
 done
 python3 -I tests/custom/confirm.py
+python3 -I tests/custom/strings.py
 echo "PASS one confirm for every destructive action"
 python3 tests/custom/transfer.py
 bash tests/custom/init_rc.sh

@@ -156,14 +156,14 @@ int main(int argc, char** argv) {
       {"wipe-confirm", ui_strings::Headers(ui_strings::kFormatData), ui_strings::Items(ui_strings::kFormatData), {}, 1},
       {"wipe-system-confirm", ui_strings::Headers(ui_strings::kFormatSystem), ui_strings::Items(ui_strings::kFormatSystem), {}, 0},
       {"wipe-longpress", ui_strings::Headers(ui_strings::kFormatData), ui_strings::Items(ui_strings::kFormatData), {}, 1, true},
-      {"mount", {"Mount / unmount  -  2 of 8 mounted", "Mounted /mnt/vendor"},
+      {"mount", {"Mount  -  2 of 8 mounted", "Mounted /mnt/vendor"},
        {"[ON]  System          /mnt/system", "[ON]  Vendor          /mnt/vendor", "[  ]  Product         /mnt/product",
         "[  ]  ODM             /mnt/odm", "[  ]  Data            /data", "[  ]  Cache           /cache",
         "[  ]  SD card         /mnt/media_rw/3A1B-0F21", "[  ]  EFS (read-only) /mnt/efs"}, {}, 1},
       {"console", {}, {}, {}, 0, false, -1, "tests/custom/fakeroot/ready", true},
       {"startup-touch", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/touch"},
       {"startup-decrypt", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/decrypt", false, true},
-      {"advanced", {"Advanced"}, {"Reboot to bootloader", "Mount/unmount system", "View recovery logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
+      {"advanced", {"Advanced"}, {"Settings", "Enter fastboot", "Activity logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
       {"reboot", {"Reboot"}, {"Reboot system now", "Recovery", "Bootloader", "Power off"}},
       {"back-selected", {"Reboot"}, {"Reboot system now", "Recovery"}, {}, -1},
       {"logs", {}, {}, {"[    0.000] Starting recovery", "[    0.120] locale is [en-US]", "[    1.402] mounted /metadata", "...", "Left: prev | Center: close | Right: next  42%"}},
@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
   const std::string zip = "K4_UN1CA_9.3.229-9367febc_20261218_a52sxq-sign.zip";
   pages.push_back({"worst-files", {"Choose a package to install:", "/sdcard/Download/very/deep/folder/for/testing/long/paths"},
                    {"../", "a-folder-with-a-really-long-name-for-testing/", zip, "magisk-v28.1-release-arm64-v8a.zip"}, {}, 2});
-  pages.push_back({"worst-mount", {"Mount / unmount  -  3 of 9 mounted", "E:Failed to mount /mnt/media_rw/3A1B-0F21: Invalid argument (errno 22)"},
+  pages.push_back({"worst-mount", {"Mount  -  3 of 9 mounted", "E:Failed to mount /mnt/media_rw/3A1B-0F21: Invalid argument (errno 22)"},
                    {"[ON]  System          /mnt/system", "[  ]  SD card         /mnt/media_rw/3A1B-0F21",
                     "[ON]  SanDisk Extreme Pro 256GB/mnt/media_rw/ABCD-1234-EF56-7890", "[  ]  EFS (read-only) /mnt/efs"}, {}, 1});
   pages.push_back({"worst-confirm", {"Signature verification failed for " + zip, "Install anyway?"},
