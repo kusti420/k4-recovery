@@ -37,3 +37,8 @@ text_out=${TEXT_OUT:-$work}
 mkdir -p "$text_out"
 "$work/text" "$text_out"
 echo "PASS installer output keeps its columns"
+g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/sideload.cpp -o "$work/sideload" $(pkg-config --cflags --libs cairo)
+sideload_out=${SIDELOAD_OUT:-$work}
+mkdir -p "$sideload_out"
+"$work/sideload" "$sideload_out"
+echo "PASS sideload Activity phases on the command and menu paths"

@@ -644,6 +644,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::unique_ptr<GRSurface> stage_marker_fill_;
 
   ProgressType progressBarType;
+  std::string sideload_path_ = "/tmp/sideload.progress";  // sideload_status::Path()
+  std::string first_error_;  // first error line printed since the install started
   std::string last_step_;  // newest printed line, shown in the Activity panel
 
   float progressScopeStart, progressScopeSize, progress;

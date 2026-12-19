@@ -1,0 +1,119 @@
+// ADB sideload started from /cache/recovery/command (--sideload, --sideload_auto_reboot) or
+// the menu: the Activity panel must show every phase. The status lines are written with the
+// same functions adb_install.cpp (Waiting), fuse_sideload.cpp (Receiving) and install.cpp
+// (Done / Failed) use; the screen reads them through ComputeActivity.
+#include <cstdio>
+#include <string>
+#include "mock_ui.h"
+
+static int failures;
+static void expect(bool ok, const char* phase, const std::string& what) {
+  if (!ok) {
+    fprintf(stderr, "FAIL %s: %s\n", phase, what.c_str());
+    ++failures;
+  }
+}
+
+static void render(ScreenRecoveryUI& ui, cairo_surface_t* buf, const std::string& out, bool hero) {
+  gr_color(0, 0, 0, 255);
+  cairo_paint(ctx);
+  ui.DrawBackdrop();
+  ui.DrawPageHeader(false, false);
+  if (hero) ui.DrawInstallHero();
+  ui.DrawActivity();
+  cairo_surface_flush(buf);
+  if (!out.empty()) assert(!cairo_surface_write_to_png(buf, out.c_str()));
+}
+
+int main(int argc, char** argv) {
+  const std::string dir = argc > 1 ? argv[1] : "";
+  const std::string path = dir.empty() ? "tests/custom/sideload.progress" : dir + "/sideload.progress";
+  Surface buffer(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
+  ctx = cairo_create(buffer.get());
+  ScreenRecoveryUI ui;
+  ui.sideload_path_ = path;
+  ui.home.dashboard = false;  // the "ADB Sideload / Cancel" menu, not the home tiles
+  auto png = [&](const char* name) { return dir.empty() ? std::string() : dir + "/" + name + ".png"; };
+  sideload_status::Clear(path.c_str());
+
+  for (bool hero : {false, true}) {  // --sideload shows text; --sideload_auto_reboot does not
+    const char* mode = hero ? "auto_reboot" : "sideload";
+    ui.show_text = !hero;
+    ui.progressBarType = ScreenRecoveryUI::EMPTY;
+    ui.current_icon_ = ScreenRecoveryUI::EMPTY;
+    ui.first_error_.clear();
+    ui.last_step_ = "to the device with \"adb sideload <filename>\"...";
+
+    // 1. ApplyFromAdb: waiting for the PC.
+    sideload_status::Status s;
+    s.state = "Waiting";
+    sideload_status::Write(s, path.c_str());
+    auto a = ui.ComputeActivity();
+    expect(a.label == "Waiting for adb sideload from PC", mode, "waiting label: " + a.label);
+    expect(a.detail.find("adb sideload") != std::string::npos, mode, "waiting command: " + a.detail);
+    expect(a.state == 1, mode, "waiting is active");
+    render(ui, buffer.get(), png((std::string(mode) + "-1-waiting").c_str()), hero);
+
+    // 2. minadbd's fuse server: 46% of a 4.6 GiB package received.
+    s.state = "Receiving";
+    s.total = 4939212390LL;
+    s.done = (s.total * 46 + 99) / 100;
+    sideload_status::Write(s, path.c_str());
+    a = ui.ComputeActivity();
+    expect(a.label == "Receiving package", mode, "receiving label: " + a.label);
+    expect(a.show_percent && a.percent == 46, mode, "receiving percent " + std::to_string(a.percent));
+    expect(a.detail.find("46% (2.1 / 4.6 GiB)") != std::string::npos, mode, "receiving detail: " + a.detail);
+    render(ui, buffer.get(), png((std::string(mode) + "-2-receiving").c_str()), hero);
+
+    // 3. The installer runs: its newest ui_print line and the install progress.
+    ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
+    ui.progressScopeStart = 0.25;
+    ui.progressScopeSize = 0.5;
+    ui.progress = 0.5;
+    ui.last_step_ = "Patching system image unconditionally...";
+    a = ui.ComputeActivity();
+    expect(a.detail == ui.last_step_, mode, "install step: " + a.detail);
+    expect(a.show_percent && a.percent == 50, mode, "install percent " + std::to_string(a.percent));
+    render(ui, buffer.get(), png((std::string(mode) + "-3-installing").c_str()), hero);
+
+    // 4a. The installer aborts: the result names the abort line.
+    const std::string abort_line = "E1001: Failed to update system image.";
+    expect(sideload_status::IsErrorLine(abort_line), mode, "abort line counts as an error");
+    expect(!sideload_status::IsErrorLine(ui.last_step_), mode, "a step is not an error");
+    ui.first_error_ = abort_line;
+    ui.last_step_ = "Install from ADB complete (status: 1).";
+    s.state = "Failed";
+    s.name = "package.zip";
+    s.message = "status 1";
+    sideload_status::Write(s, path.c_str());
+    a = ui.ComputeActivity();
+    expect(a.label == "Install failed" && a.state == 3, mode, "failed label: " + a.label);
+    expect(a.detail == abort_line, mode, "failed detail: " + a.detail);
+    render(ui, buffer.get(), png((std::string(mode) + "-4-failed").c_str()), hero);
+
+    // 4b. A good install.
+    ui.first_error_.clear();
+    s.state = "Done";
+    s.message.clear();
+    sideload_status::Write(s, path.c_str());
+    a = ui.ComputeActivity();
+    expect(a.label == "Install complete" && a.state == 2 && a.percent == 100, mode, "done: " + a.label);
+    render(ui, buffer.get(), png((std::string(mode) + "-5-done").c_str()), hero);
+  }
+
+  // Install from storage / --update_package: no adb, the installer phases alone.
+  sideload_status::Clear(path.c_str());
+  ui.show_text = true;
+  ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
+  ui.last_step_ = "Verifying update package...";
+  auto a = ui.ComputeActivity();
+  expect(a.detail == ui.last_step_ && a.show_percent, "storage", "install step: " + a.detail);
+  // A stale or garbled status never shows.
+  expect(sideload_status::Parse("0 Done 1 1 x", 100000).state.empty(), "parse", "old result expires");
+  expect(sideload_status::Parse("5 Receiving 9 4 x", 10).state.empty(), "parse", "done > total rejected");
+  expect(sideload_status::Parse("garbage", 10).state.empty(), "parse", "garbage rejected");
+
+  sideload_status::Clear(path.c_str());
+  cairo_destroy(ctx);
+  return failures ? 1 : 0;
+}

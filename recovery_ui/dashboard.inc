@@ -259,10 +259,30 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
   auto task = read_activity("/tmp/harness.progress");
   auto push = read_activity("/tmp/adb.progress");
   bool raw = custom::prefer_push(task, push);
+  const auto side = [this, timestamp] {
+    char line[384]{};
+    int fd = open(sideload_path_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd >= 0) {
+      if (read(fd, line, sizeof(line) - 1) < 0) line[0] = 0;
+      close(fd);
+    }
+    return sideload_status::Parse(line, timestamp);
+  }();
   Activity a;
   a.label = "Idle";
   a.detail = HasDashboard() ? "Tap for recovery logs" : "No active transfer";
-  if (progressBarType != EMPTY) {
+  if (side.state == "Done") {
+    a.label = "Install complete";
+    a.detail = side.name;
+    a.percent = 100;
+    a.show_percent = true;
+    a.state = 2;
+  } else if (side.state == "Failed") {
+    a.label = "Install failed";
+    a.detail = !first_error_.empty() ? first_error_
+               : !side.message.empty() ? side.name + ": " + side.message : side.name;
+    a.state = 3;
+  } else if (progressBarType != EMPTY) {
     a.label = current_icon_ == ERASING ? "Wiping" : "Working";
     a.detail = last_step_.empty() ? "Recovery operation" : last_step_;
     a.state = 1;
@@ -273,6 +293,17 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
     } else {
       a.pulse = true;
     }
+  } else if (side.state == "Receiving") {
+    a.label = "Receiving " + side.name;
+    a.detail = sideload_status::ReceiveLine(side) + " from adb";
+    a.percent = sideload_status::Percent(side);
+    a.show_percent = true;
+    a.state = 1;
+  } else if (side.state == "Waiting") {
+    a.label = "Waiting for adb sideload from PC";
+    a.detail = "On the PC run: adb sideload <file.zip>";
+    a.pulse = true;
+    a.state = 1;
   } else if (raw) {
     a.label = "ADB push  " + push.state;
     a.detail = std::to_string(push.done / 1024) + " KiB received";
