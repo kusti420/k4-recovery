@@ -12,6 +12,7 @@
 #include "art_check.h"
 #include "recovery_ui/install_ux.h"
 #include <map>
+#include <algorithm>
 #include "recovery_ui/custom_settings.h"
 
 // The theme engine's names (screen_ui.cpp ThemeName), here from the loaded theme.conf.
@@ -230,6 +231,66 @@ void ScrollBar(const ScreenRecoveryUI& ui, const Page& p, std::vector<art::Hit>&
   if (!named) found.push_back({ "rawid", "no row shows " + name, { 0, kPageTop, 1080, 100 } });
 }
 
+// Advanced footer: the build lines are never cut; they wrap at " | " instead.
+// Returns the hits for this theme (OLD_FOOTER=1 measures the old one-line footer).
+int FooterCut(const ScreenRecoveryUI& ui, const std::string& id) {
+  const std::vector<std::string> parts{ "Version 24.0 (20261219)", "Product name - a52sxq" };
+  const int px = 1080 - 2 * (40 + 24);
+  // Fixed font: the phone's 18x32 (fonts/18x32.png; the mock's 20 px is wider).
+  auto w = [&](const std::string& s) { return ui.body_font_w_ ? ui.BW(s) : static_cast<int>(s.size()) * 18; };
+  std::vector<std::string> lines = theme::FooterLines(parts, px, w);
+  if (getenv("OLD_FOOTER")) lines = { parts[0] + "  |  " + parts[1] };
+  int hits = 0;
+  for (const auto& l : lines)
+    if (w(l) > px) {
+      fprintf(stderr, "art %s advanced-footer: cut \"%s\" (%d > %d px)\n", id.c_str(), l.c_str(), w(l), px);
+      ++hits;
+    }
+  return hits;
+}
+
+// Page headings: a wrapped heading of three or more words never ends on one word.
+int HeadingOrphans(ScreenRecoveryUI& ui, const std::string& id, const std::vector<std::string>& headers) {
+  int hits = 0;
+  for (const auto& h : headers) {
+    if (std::count(h.begin(), h.end(), ' ') < 2 || h.find("  -  ") != std::string::npos) continue;
+    ui.spans.clear();
+    const std::string keep = ui.page_name_;
+    ui.page_name_.clear();
+    ui.DrawPageHeadings(64, kPageTop, { h });
+    ui.page_name_ = keep;
+    const std::string last = h.substr(h.rfind(' ') + 1);
+    if (ui.spans.size() >= 2 && ui.spans.back().text == last && last.size() <= 12) {
+      fprintf(stderr, "art %s heading: orphan \"%s\" in \"%s\"\n", id.c_str(), ui.spans.back().text.c_str(), h.c_str());
+      ++hits;
+    }
+  }
+  return hits;
+}
+
+// Console rows: a word is split mid-way only when it has no break point
+// (space or = / , : ; _ . -) in the row before the split.
+int ConsoleSplits(const std::string& id, const std::string& log, int cols) {
+  std::ifstream f(log);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  std::vector<ConsoleRow> rows;
+  ParseConsole(ss.str(), cols, rows);
+  int hits = 0;
+  for (size_t i = 1; i < rows.size(); ++i) {
+    if (rows[i].first || rows[i - 1].text.empty() || rows[i].text.empty()) continue;
+    const std::string& a = rows[i - 1].text;
+    if (!isalnum(static_cast<unsigned char>(a.back())) || !isalnum(static_cast<unsigned char>(rows[i].text[0]))) continue;
+    if (a.find_first_of(" =/,:;_.-", a.size() / 3) == std::string::npos) continue;  // unbreakable
+    // Split at a space in the log: not inside a word.
+    const std::string joined = a.substr(a.size() - std::min<size_t>(a.size(), 6)) + rows[i].text.substr(0, 6);
+    if (ss.str().find(joined) == std::string::npos) continue;
+    fprintf(stderr, "art %s console: split \"%s|%s\" (%d cols)\n", id.c_str(), a.c_str(), rows[i].text.c_str(), cols);
+    ++hits;
+  }
+  return hits;
+}
+
 // Console parsing: timestamps gone, prefixes become kinds, repeats collapse,
 // wrapped rows keep the kind and carry a hanging indent.
 void console_rules() {
@@ -289,6 +350,8 @@ int main(int argc, char** argv) {
       {"logs", {}, {}, {"[    0.000] Starting recovery", "[    0.120] locale is [en-US]", "[    1.402] mounted /metadata", "...", "Left: prev | Center: close | Right: next  42%"}},
       {"error", {}, {}, {"E:Error in /sideload/package.zip (status 1)", "Installation aborted."}},
   };
+  pages.push_back({"mount-select", {"Mount  -  7 of 8 mounted", "Select a partition to mount or unmount it"},
+                   {"[ON]  System          /mnt/system", "[  ]  EFS (read-only) /mnt/efs"}, {}, 0});
   const std::string zip = "K4_UN1CA_9.3.229-9367febc_20261218_a52sxq-sign.zip";
   pages.push_back({"worst-files", {"Choose a package to install:", "/sdcard/Download/very/deep/folder/for/testing/long/paths"},
                    {"../", "a-folder-with-a-really-long-name-for-testing/", zip, "magisk-v28.1-release-arm64-v8a.zip"}, {}, 2});
@@ -389,6 +452,29 @@ int main(int argc, char** argv) {
     std::string out = std::string(argv[1]) + "/" + (id.empty() ? "" : id + "/pages-") + p.name + ".png";
     assert(!cairo_surface_write_to_png(buffer.get(), out.c_str()));
   }
+  }
+  // Footer, headings and console wrap per theme (sweep: every theme, every log).
+  {
+    int footer = 0, orphans = 0, splits = 0;
+    std::vector<std::string> logs{ "tests/custom/fakeroot/console.log", "tests/custom/fakeroot/flash.log", "tests/custom/fakeroot/installer.log" };
+    if (const char* extra = getenv("CONSOLE_LOGS"))
+      for (std::string s = extra; !s.empty();) {
+        const size_t c = s.find(':');
+        logs.push_back(s.substr(0, c));
+        s = c == std::string::npos ? "" : s.substr(c + 1);
+      }
+    for (const auto& id : themes) {
+      assert(LoadThemeHost(ui, id.empty() ? "themes/default" : "themes/" + id, id.empty() ? "default" : id));
+      const std::string name = id.empty() ? "default" : id;
+      footer += FooterCut(ui, name);
+      for (auto& p : pages) orphans += HeadingOrphans(ui, name, p.headers);
+      // The console page and the console-tail panels wrap at these widths.
+      const int cw = std::max(ui.char_width_, ui.mono_w_), tw = std::max(1, ui.TCW());
+      for (const auto& log : logs)
+        for (int cols : { (1080 - 2 * 56) / cw, (976 - 40) / tw, (1032 - 80) / tw }) splits += ConsoleSplits(name, log, cols);
+    }
+    printf("wrap check: footer cut %d, heading orphans %d, console splits %d\n", footer, orphans, splits);
+    if (footer + orphans + splits && !getenv("WRAP_REPORT_ONLY")) abort();
   }
   art::Summary();
   art::StrictExit();

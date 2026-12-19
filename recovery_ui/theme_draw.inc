@@ -1048,18 +1048,10 @@ int ScreenRecoveryUI::DrawPageHeadings(int x, int y, const std::vector<std::stri
     }
     const bool ask = h.find('?') != std::string::npos;
     Col(ask ? t.ink : t.accent2);
-    // Word wrap; a word longer than a line (a file name) is broken.
-    size_t at = 0;
-    while (at < h.size()) {
-      size_t n = std::min(h.size() - at, static_cast<size_t>(cols));
-      if (at + n < h.size()) {
-        const size_t sp = h.rfind(' ', at + n);
-        if (sp != std::string::npos && sp > at) n = sp - at;
-      }
-      BText(x, y + dy, h.substr(at, n), ask);
+    // Word wrap (theme::WrapHeading): no orphan word on the last line.
+    for (const auto& line : theme::WrapHeading(h, static_cast<size_t>(cols))) {
+      BText(x, y + dy, line, ask);
       dy += TCH() + 8;
-      at += n;
-      while (at < h.size() && h[at] == ' ') ++at;
     }
   }
   return dy ? dy + 8 : 0;

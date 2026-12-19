@@ -1568,10 +1568,15 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   const bool key_hint = menu_ && key_nav::ShowKeyHint(Styled(), menu_->IsMain());
   // Styled pages: the build lines (version, product) are a quiet footer on
   // Advanced only, never red text under the header.
-  std::string footer;
+  // Parts that do not fit one line go on the next (theme::FooterLines): never cut.
+  std::vector<std::string> footer;
+  const int foot_x = margin_width_ + kMenuIndent;
   if (Styled() && menu_ && page_name_ == "Advanced")
-    for (const auto& l : title_lines_) footer += (footer.empty() ? "" : "  |  ") + l;
-  const int foot_h = footer.empty() ? 0 : char_height_ + 16;
+    footer = theme::FooterLines(title_lines_, ScreenWidth() - 2 * foot_x, [&](const std::string& s) {
+      return body_font_w_ ? BW(s) : static_cast<int>(s.size()) * char_width_;
+    });
+  const int foot_pitch = (body_font_w_ ? TCH() : char_height_) + 8;
+  const int foot_h = footer.empty() ? 0 : static_cast<int>(footer.size()) * foot_pitch + 8;
   const int menu_bottom = (key_hint ? bottom - char_height_ - 24 : bottom) - foot_h;
   if (menu_) {
     int x = margin_width_ + kMenuIndent;
@@ -1597,8 +1602,11 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     if (!footer.empty()) {
       SetColor(UIElement::INFO);
       Col(theme::Readable(theme_.is_default() ? theme::Rgb{ 150, 140, 138 } : theme_.mute, theme_.bg));
-      if (body_font_w_) BText(x, menu_bottom + 8, BFit(footer, ScreenWidth() - 2 * x, TCW()), false);
-      else DrawTextLine(x, menu_bottom + 8, footer, false);
+      for (size_t i = 0; i < footer.size(); ++i) {
+        const int fy = menu_bottom + 8 + static_cast<int>(i) * foot_pitch;
+        if (body_font_w_) BText(x, fy, footer[i], false);
+        else DrawTextLine(x, fy, footer[i], false);
+      }
     }
     if (key_hint) {
     } else if (!help_message.empty()) {

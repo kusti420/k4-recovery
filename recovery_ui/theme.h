@@ -492,6 +492,46 @@ inline Rect PageActivityOf(const Theme& t) {
 }
 inline Rect PageConsoleOf(const Theme& t) { return PageBar(t) ? HomeGeometry(t).console : kPageConsole; }
 
+// Word wrap of a page heading to |cols| columns; a word longer than a line (a
+// file name) is broken. No orphan: a last line of one word takes the word
+// before it when both lines still fit.
+inline std::vector<std::string> WrapHeading(const std::string& h, size_t cols) {
+  std::vector<std::string> out;
+  cols = std::max<size_t>(cols, 8);
+  size_t at = 0;
+  while (at < h.size()) {
+    size_t n = std::min(h.size() - at, cols);
+    if (at + n < h.size()) {
+      const size_t sp = h.rfind(' ', at + n);
+      if (sp != std::string::npos && sp > at) n = sp - at;
+    }
+    out.push_back(h.substr(at, n));
+    at += n;
+    while (at < h.size() && h[at] == ' ') ++at;
+  }
+  if (out.size() >= 2 && out.back().find(' ') == std::string::npos) {
+    std::string& prev = out[out.size() - 2];
+    const size_t sp = prev.rfind(' ');
+    if (sp != std::string::npos && prev.find(' ') != sp && prev.size() - sp - 1 + 1 + out.back().size() <= cols) {
+      out.back() = prev.substr(sp + 1) + " " + out.back();
+      prev.resize(sp);
+    }
+  }
+  return out;
+}
+
+// Footer lines from |parts| joined by "  |  " while they fit |px| (measured by
+// |w|); a part that does not fit starts a new line, so nothing is cut.
+template <typename W>
+inline std::vector<std::string> FooterLines(const std::vector<std::string>& parts, int px, W w) {
+  std::vector<std::string> out;
+  for (const auto& p : parts) {
+    if (!out.empty() && w(out.back() + "  |  " + p) <= px) out.back() += "  |  " + p;
+    else out.push_back(p);
+  }
+  return out;
+}
+
 inline bool Overlap(const Rect& a, const Rect& b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }

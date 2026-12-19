@@ -791,8 +791,15 @@ static void BreakLine(const std::string& line, int width, int cont_width, std::v
     const int w = first ? width : cont_width;
     size_t take = std::min<size_t>(w, body.size());
     if (take < body.size()) {
+      // At a space; else after a separator (prop=value, paths, snake_case),
+      // so a word is only split when it has no break point at all.
       size_t sp = body.rfind(' ', take);
-      if (sp != std::string::npos && sp > take / 3) take = sp + 1;
+      if (sp == std::string::npos || sp <= take / 3) {
+        sp = body.find_last_of("=/,:;_.-", take - 1);
+        if (sp != std::string::npos && sp >= 3) take = sp + 1;
+      } else {
+        take = sp + 1;
+      }
     }
     std::string row = body.substr(0, take);
     while (!row.empty() && row.back() == ' ') row.pop_back();
