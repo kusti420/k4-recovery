@@ -196,6 +196,9 @@ struct ScreenRecoveryUI {
   void DrawRowTextThemed(int x, int y, int w, int h, const std::string& item, bool selected) const;
   int DrawPageHeadings(int x, int y, const std::vector<std::string>& headers) const;
   static std::string PageNameOf(const std::vector<std::string>& headers);
+  void DrawLogPanel(int x, int y, int w, int h) const;
+  int LogPitch() const;
+  void DrawLogRow(int x, int y, const std::string& row) const;
   std::string page_name_;
   std::vector<std::string> page_items_;
   void DrawSelection(const theme::Rect& r) const;

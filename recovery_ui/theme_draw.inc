@@ -852,3 +852,33 @@ std::string ScreenRecoveryUI::PageNameOf(const std::vector<std::string>& headers
     if (h[i] == '/' && i + 1 < h.size() && h[i + 1] != ' ') return {};
   return h;
 }
+
+// ---- Text-only pages (logs, install log, errors).
+// The panel the log sits in: a card, or for list/flat rows a plain page
+// under a hairline.
+void ScreenRecoveryUI::DrawLogPanel(int x, int y, int w, int h) const {
+  const theme::Theme& t = theme_;
+  if (t.is_default() || t.row_style == theme::RowStyle::Card) return DrawCard(x, y, w, h, 0);
+  Col(t.rim);
+  gr_fill(52, y, 1028, y + std::max(1, t.rim_width));
+}
+int ScreenRecoveryUI::LogPitch() const {
+  return theme_.is_default() ? char_height_ : std::max(char_height_, TCH() + 8);
+}
+// One log row: errors in danger, warnings in warn, the rest in text, every
+// ink readable on the page; theme type, shortened to the panel.
+void ScreenRecoveryUI::DrawLogRow(int x, int y, const std::string& row) const {
+  const theme::Theme& t = theme_;
+  theme::Rgb ink = t.is_default() ? theme::Rgb{ 196, 196, 196 } : t.text;
+  std::string low = row;
+  std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+  if (row.rfind("E:", 0) == 0 || low.find("error") != std::string::npos || low.find("aborted") != std::string::npos ||
+      low.find("failed") != std::string::npos)
+    ink = t.danger;
+  else if (row.rfind("W:", 0) == 0)
+    ink = t.warn;
+  const theme::Rgb ground = t.is_default() || t.row_style == theme::RowStyle::Card ? t.surface : t.bg;
+  Col(theme::Readable(ink, ground));
+  if (t.is_default()) return const_cast<ScreenRecoveryUI*>(this)->DrawTextLine(x, y, row, false), void();
+  TText(x, y + (LogPitch() - TCH()) / 2, Fit(row, 1080 - 56 - x, TCW()), false);
+}

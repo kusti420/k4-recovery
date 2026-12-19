@@ -65,11 +65,11 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   ui.DrawPageHeader(menu, menu && p.selection == -1);
   // x = margin_width_ (at least 40) + kMenuIndent, as on the phone.
   int y = kPageTop, x = 40 + 24;
-  if (!menu && p.progress < 0) ui.DrawCard(24, y - 16, 1032, kActivityTop - y - 8, 0);
+  if (!menu && p.progress < 0) ui.DrawLogPanel(24, y - 16, 1032, kActivityTop - y - 8);
   // Headers wrap like DrawWrappedTextLines: (width - 2x) / char width columns.
   // Menu headers use the menu font (MenuDrawFunctions::DrawWrappedTextLines).
   const size_t hcols = (1080 - x * 2) / ui.menu_char_width_;
-  if (!ui.theme_.is_default() && !p.headers.empty()) {
+  if ((!ui.theme_.is_default() || !ui.page_name_.empty()) && !p.headers.empty()) {
     y += ui.DrawPageHeadings(x, y, p.headers);
   } else {
     for (auto& h : p.headers)
@@ -101,15 +101,13 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   int ty = (menu ? kActivityTop : kActivityTop - 48) - kCharH;
   // The text buffer wraps at print time to text_cols_ (screen width / char width).
   std::vector<std::string> rows;
-  const size_t tcols = (1080 - 2 * 56) / ui.char_width_;  // text_cols_
+  // WrapCols(): text_cols_, or fewer for a wider theme font.
+  const size_t tcols = (1080 - 2 * 56) / std::max(ui.char_width_, ui.theme_font_w_);
   for (auto& l : p.log)
     for (size_t at = 0; at < l.size(); at += tcols) rows.push_back(l.substr(at, tcols));
-  for (auto it = rows.rbegin(); it != rows.rend() && ty >= y; ++it, ty -= kCharH)
-  {
-    if (ui.theme_.is_default()) gr_color(196, 196, 196, 255);
-    else gr_color(ui.theme_.text.r, ui.theme_.text.g, ui.theme_.text.b, 255);
-    ui.DrawTextLine(56, ty, *it, false);
-  }
+  const int pitch = ui.LogPitch();
+  ty = (menu ? kActivityTop : kActivityTop - 48) - pitch;
+  for (auto it = rows.rbegin(); it != rows.rend() && ty >= y; ++it, ty -= pitch) ui.DrawLogRow(56, ty, *it);
   if (p.progress >= 0) {
     ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
     ui.progress = p.progress / 100.f;
@@ -201,7 +199,9 @@ int main(int argc, char** argv) {
   for (int i = 2; i < argc; ++i) themes.push_back(argv[i]);
   int overflow = 0;
   for (const auto& id : themes) {
-  if (!id.empty()) {
+  if (id.empty()) {
+    assert(LoadThemeHost(ui, "themes/default", "default"));
+  } else {
     assert(LoadThemeHost(ui, "themes/" + id, id));
     mkdir((std::string(argv[1]) + "/" + id).c_str(), 0755);
   }

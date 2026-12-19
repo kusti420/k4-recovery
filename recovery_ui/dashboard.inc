@@ -175,7 +175,13 @@ void ScreenRecoveryUI::DrawPageHeader(bool back, bool back_selected) {
   if (!theme_.is_default()) return DrawPageHeaderThemed(back, back_selected);
   DrawStatusBar();
   const int shift = back ? kBackX + kBackSize : 0;
-  DrawSurface(title_.get(), 0, 0, 1080 - shift, 250, shift, 146);
+  if (!page_name_.empty() && mid_font_w_ && MidW(page_name_) <= 1040 - (shift + 40)) {
+    // Sub page: its name as the headline in the display type (custom_display).
+    gr_color(255, 255, 255, 255);
+    MidT(shift + 40, 273 - mid_font_h_ / 2, page_name_);
+  } else {
+    DrawSurface(title_.get(), 0, 0, 1080 - shift, 250, shift, 146);
+  }
   if (back && back_icon_) {
     // The stock selected arrow is purple; selection shows as an orange halo.
     DrawSurface(back_icon_.get(), 0, 0, std::min<int>(kBackSize, gr_get_width(back_icon_.get())),
@@ -851,6 +857,18 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
   if (!theme_.is_default()) return DrawRowTextThemed(x, y, w, h, item, selected);
   if (selected) gr_color(255, 255, 255, 255);
   else gr_color(0xd8, 0xd8, 0xd8, 255);
+  // "Label     value" rows (Settings): value right-aligned in a dimmer ink.
+  if (const size_t gap = item.find("  "); gap != std::string::npos && gap > 0) {
+    const size_t v = item.find_first_not_of(' ', gap);
+    if (v != std::string::npos) {
+      const std::string value = item.substr(v);
+      const int vw = static_cast<int>(value.size()) * cw;
+      MenuText(x + pad, y + (h - ch) / 2, FitEnd(item.substr(0, gap), (w - 3 * pad - vw) / cw), false);
+      gr_color(selected ? 255 : 0xb4, selected ? 200 : 0xae, selected ? 190 : 0xac, 255);
+      MenuText(x + w - pad - vw, y + (h - ch) / 2, value, false);
+      return;
+    }
+  }
   MenuText(x + pad, y + (h - ch) / 2, FitMiddle(item, (w - 2 * pad) / cw), false);
 }
 

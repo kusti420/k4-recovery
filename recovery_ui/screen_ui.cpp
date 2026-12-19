@@ -1052,6 +1052,12 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
       }
     }
   }
+  if (id.empty() || id == "default") {
+    // The default theme's display type for sub page headlines (optional).
+    GRFont* loaded = nullptr;
+    if (gr_init_font("custom_display", &loaded) == 0) mid.reset(loaded);
+    if (mid && (mid->char_width < 8 || mid->char_height < 16)) mid.reset();
+  }
   if (theme_font_) {
     res_free_surface(theme_font_->texture);
     free(theme_font_);
@@ -1082,6 +1088,11 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), mid_font_w_, mid_font_h_, &mid_left_, &mid_adv_);
   }
   theme_ = t;
+  // Log rows wrap at the theme type's width (never wider than the buffer).
+  {
+    const int cw = std::max(char_width_, theme_font_w_);
+    wrap_cols_ = std::min(text_cols_, static_cast<size_t>((ScreenWidth() - 2 * 56) / std::max(1, cw)));
+  }
   home_img_ = std::move(home);
   home_sel_img_ = std::move(sel);
   page_img_ = std::move(page);
@@ -1299,7 +1310,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     DrawBackdrop();
     DrawPageHeader(menu_ && !menu_->IsMain(), menu_ && menu_->selection() == -1);
     y = kPageTop;
-    if (!menu_) DrawCard(24, y - 16, ScreenWidth() - 48, bottom - y - 8, 0);
+    if (!menu_) DrawLogPanel(24, y - 16, ScreenWidth() - 48, bottom - y - 8);
   } else if (menu_) {
     auto& logo = fastbootd_logo_enabled_ ? fastbootd_logo_ : lineage_logo_;
     auto logo_width = gr_get_width(logo.get());
@@ -1324,7 +1335,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
       SetColor(UIElement::INFO);
       y += DrawTextLines(x, y, title_lines_);
     }
-    if (Styled() && !theme_.is_default() && !menu_->TextHeaders().empty())
+    if (Styled() && (!theme_.is_default() || !page_name_.empty()) && !menu_->TextHeaders().empty())
       y += DrawPageHeadings(x, y, menu_->TextHeaders());
     else
       y += menu_->DrawHeader(x, y);
@@ -1347,9 +1358,11 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   // Styled pages: the log sits inside the card, clear of its edges.
   const int log_x = Styled() ? std::max(margin_width_, 56) : margin_width_;
   const int log_bottom = Styled() && !menu_ ? bottom - 48 : bottom - margin_height_;
-  for (int ty = log_bottom - char_height_; ty >= y && count < text_rows_;
-       ty -= char_height_, ++count) {
-    DrawTextLine(log_x, ty, text_[row], false);
+  const int pitch = Styled() ? LogPitch() : char_height_;
+  for (int ty = log_bottom - pitch; ty >= y && count < text_rows_;
+       ty -= pitch, ++count) {
+    if (Styled()) DrawLogRow(log_x, ty, text_[row]);
+    else DrawTextLine(log_x, ty, text_[row], false);
     --row;
     if (row < 0) row = text_rows_ - 1;
   }
@@ -1887,7 +1900,7 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
   }
   if (text_rows_ > 0 && text_cols_ > 0) {
     for (const char* ptr = str.c_str(); *ptr != '\0'; ++ptr) {
-      if (*ptr == '\n' || text_col_ >= text_cols_) {
+      if (*ptr == '\n' || text_col_ >= WrapCols()) {
         text_[text_row_][text_col_] = '\0';
         text_col_ = 0;
         text_row_ = (text_row_ + 1) % text_rows_;
@@ -1916,7 +1929,7 @@ void ScreenRecoveryUI::PrintOnScreenOnly(const char* fmt, ...) {
 void ScreenRecoveryUI::PutChar(char ch) {
   std::lock_guard<std::mutex> lg(updateMutex);
   if (ch != '\n') text_[text_row_][text_col_++] = ch;
-  if (ch == '\n' || text_col_ >= text_cols_) {
+  if (ch == '\n' || text_col_ >= WrapCols()) {
     text_col_ = 0;
     ++text_row_;
   }
