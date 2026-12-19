@@ -46,7 +46,7 @@ prebuilt_etc {
     name: "recovery-theme-industrial-hud",
     recovery: true,
     sub_dir: "recovery-themes/industrial-hud",
-    srcs: ["industrial-hud/big.png", "industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/mid.png", "industrial-hud/page.png", "industrial-hud/theme.conf", "industrial-hud/thumb.png"],
+    srcs: ["industrial-hud/big.png", "industrial-hud/body.metrics", "industrial-hud/body.png", "industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/mid.png", "industrial-hud/name.png", "industrial-hud/page.png", "industrial-hud/theme.conf", "industrial-hud/thumb.png"],
 }
 
 prebuilt_etc {

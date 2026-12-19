@@ -980,7 +980,18 @@ void ScreenRecoveryUI::DrawRowThemed(int x, int y, int w, int h, int kind) const
       // Full-bleed row between the screen margins, hairline below.
       const int l = 0, r = 1080;
       const theme::Rgb body = RowGround(kind);
-      Patch(l, y, r, y + h, body);
+      // Rows live on sub pages only: an unselected row on a baked page
+      // (activity_image) takes its ground from page_image, never from
+      // whichever backdrop the last Activity draw used (act_home_ can still
+      // say home during a live frame).
+      if (!kind && page_img_ && t.activity_image) {
+        DrawSurface(page_img_.get(), l, y, r - l, std::min(y + h, 2400) - y, l, y);
+      } else if (t.activity_image) {
+        Col(body);  // Patch would copy a backdrop over the selection
+        gr_fill(l, y, r, std::min(y + h, 2400));
+      } else {
+        Patch(l, y, r, y + h, body);
+      }
       Col(t.rim);
       gr_fill(l, y + h - std::max(1, t.rim_width), r, y + h);
       break;
