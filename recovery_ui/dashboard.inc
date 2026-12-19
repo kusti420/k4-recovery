@@ -670,8 +670,7 @@ std::string ScreenRecoveryUI::ConsoleBackgroundKey() {
   time_t t = time(nullptr);
   return theme_.id + "|" + std::to_string(t / 60) + "|" + std::to_string(batt_capacity_) + (charging_ ? "+" : "") + "|" + a.label +
          "|" + a.detail + "|" + std::to_string(a.percent) + "|" + std::to_string(a.state) + "|" +
-         (a.show_percent ? "p" : "") + (a.pulse ? "u" : "") + (a.usb ? "a" : "") + "|" +
-         std::to_string(gr_fb_width()) + "x" + std::to_string(gr_fb_height());
+         (a.show_percent ? "p" : "") + (a.pulse ? "u" : "") + (a.usb ? "a" : "");
 }
 
 // Read the log tail when it changed (or the wrap width did) and parse it into
@@ -718,6 +717,8 @@ void ScreenRecoveryUI::DrawConsole() {
   console_line_h_ = line_h;
   ReadConsole(cols, line_h);
   const int top = kPageTop, bottom = kActivityTop - 30;
+  const bool themed = !theme_.is_default();
+  const theme::Theme& th = theme_;
   Dot(64, top + 25, 8, console_px_ > 0 ? kIdle : kGood, 100 + Breath(t) * 155 / 255);
   const std::string hint = std::string(console_px_ > 0 ? "Paused" : "Following") + "  Vol/Power";
   Color(kAccentSoft);

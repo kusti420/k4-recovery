@@ -145,6 +145,8 @@ struct ScreenRecoveryUI {
   mutable Startup startup_cache_;
   mutable double startup_next_ = 0;
   void DrawConsole();
+  void DrawConsoleCard() const;
+  std::string ConsoleBackgroundKey();
   struct Activity {
     std::string label, detail;
     int percent = 0, state = 0;  // state: 0 idle, 1 working, 2 done, 3 error
