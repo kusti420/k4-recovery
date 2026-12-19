@@ -62,6 +62,7 @@
 #include "recovery_ui/screen_ui.h"
 #include "recovery_ui/ui.h"
 #include "recovery_ui/custom_files.h"
+#include "recovery_ui/install_ux.h"
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
 #include "recovery_ui/custom_settings_page.h"
@@ -190,7 +191,12 @@ bool ask_to_ab_reboot(Device* device) {
 
 bool ask_to_continue_install(Device* device, const char* reason) {
   device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
-  return yes_no(device, reason, "Install anyway?");
+  // Verbs on the buttons, Cancel first and highlighted.
+  std::vector<std::string> headers{ reason, "Install it only if you trust where it came from." };
+  return device->GetUI()->ShowMenu(
+             headers, { "Cancel", "Install anyway" }, 0, true,
+             std::bind(&Device::HandleMenuKey, device, std::placeholders::_1,
+                       std::placeholders::_2)) == 1;
 }
 
 static bool ask_to_wipe_data(Device* device) {
@@ -223,37 +229,150 @@ bool ask_to_cancel_ota(Device* device) {
   return (chosen_item == 1);
 }
 
+// Internal storage (mounting /data for it), then every mountable volume such
+// as the SD card or a USB stick, then the ramdisk root. Volumes this mounts are
+// added to 'mounted' so the caller can release them.
+static std::vector<custom_files::Place> StoragePlaces(std::vector<std::string>* mounted) {
+  std::vector<custom_files::Place> places;
+  ensure_path_mounted("/data");
+  std::string internal = install_ux::StartDir({ "/sdcard", "/data/media/0" });
+  if (internal != "/") places.push_back({ "Internal storage", internal });
+  std::vector<VolumeInfo> volumes;
+  VolumeManager::Instance()->getVolumeInfo(volumes);
+  for (auto& vol : volumes) {
+    if (!vol.mMountable) continue;
+    // Mounted here: released later. Already mounted (mount refuses): kept as is.
+    if (VolumeManager::Instance()->volumeMount(vol.mId)) {
+      mounted->push_back(vol.mId);
+    } else if (install_ux::StartDir({ vol.mPath }) != vol.mPath) {
+      continue;
+    }
+    places.push_back({ vol.mLabel.empty() ? "SD card" : vol.mLabel, vol.mPath });
+  }
+  places.push_back({ "Root (/)", "/" });
+  return places;
+}
+
+static void ReleaseVolumes(const std::vector<std::string>& mounted) {
+  for (const auto& id : mounted) VolumeManager::Instance()->volumeUnmount(id);
+}
+
+static void BrowseFiles(Device* device) {
+  std::vector<std::string> mounted;
+  auto places = StoragePlaces(&mounted);
+  CustomFiles(device, places.front().path, places);
+  ReleaseVolumes(mounted);
+}
+
+// The folder the last package came from, so the next one is one tap away.
+static std::string last_install_dir;
+
 static InstallResult InstallLocal(Device* device) {
   auto ui = device->GetUI();
-  auto path = BrowseDirectory("/", device, ui, true);
-  if (path.empty() || path == "@") return INSTALL_NONE;
+  std::vector<std::string> mounted;
+  auto places = StoragePlaces(&mounted);
+  std::vector<install_ux::Shortcut> shortcuts;
+  for (const auto& p : places) shortcuts.push_back({ p.label, p.path });
+  // Last folder used, else Download on internal storage, else internal storage.
+  std::string start = install_ux::StartDir(
+      { last_install_dir, install_ux::Join(places.front().path, "Download"), places.front().path });
+  auto path = BrowseDirectory(start, device, ui, true, shortcuts);
+  if (path.empty() || path == "@") {
+    ReleaseVolumes(mounted);
+    return INSTALL_NONE;
+  }
+  last_install_dir = install_ux::Parent(path);
+  struct Release {
+    std::vector<std::string>& ids;
+    ~Release() { ReleaseVolumes(ids); }
+  } release{ mounted };
   if (!android::base::EndsWithIgnoreCase(path, ".img")) {
     if (android::base::EndsWithIgnoreCase(path, ".map")) path = "@" + path;
+    ui->Print("Installing. This cannot be cancelled. Do not power off.\n");
     return InstallWithFuseFromPath(path, device);
   }
-  auto chosen = ui->ShowMenu(
-      { "Flash image", path }, { "Cancel", "Boot", "Recovery" }, 0, true,
-      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+  static const install_ux::ImageTarget kTargets[] = {
+    { "Boot", "/dev/block/bootdevice/by-name/boot",
+      "This replaces the kernel. If the image is wrong the system will not start until you "
+      "flash a working boot image from here." },
+    { "Recovery", "/dev/block/bootdevice/by-name/recovery",
+      "This replaces this recovery. The new one starts the next time you boot into recovery; "
+      "if it is broken you need download mode (Odin) to fix it." },
+  };
+  auto bind_keys =
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2);
+  auto chosen = ui->ShowMenu({ "Flash image: choose the partition", path },
+                             { "Cancel", "Boot", "Recovery" }, 0, true, bind_keys);
   if (chosen != 1 && chosen != 2) return INSTALL_NONE;
-  const char* target = chosen == 1 ? "/dev/block/bootdevice/by-name/boot"
-                                   : "/dev/block/bootdevice/by-name/recovery";
+  const auto& image_target = kTargets[chosen - 1];
+  const char* target = image_target.device;
+  // Second confirm, Cancel highlighted: names the partition and what it costs.
+  if (ui->ShowMenu(install_ux::ImageConfirmHeaders(path, image_target),
+                   { "Cancel", std::string("Write to ") + image_target.label }, 0, true,
+                   bind_keys) != 1)
+    return INSTALL_NONE;
   android::base::unique_fd input(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
   android::base::unique_fd output(open(target, O_RDWR | O_CLOEXEC));
   uint64_t capacity = 0;
   struct stat st{};
   if (input.get() < 0 || output.get() < 0 || fstat(output.get(), &st) || !S_ISBLK(st.st_mode) ||
       ioctl(output.get(), BLKGETSIZE64, &capacity)) {
-    ui->Print("Could not open image or target.\n");
+    LOG(ERROR) << "Could not open " << path << " or the " << image_target.label << " partition.";
     return INSTALL_ERROR;
   }
   ui->SetEnableReboot(false);
+  ui->Print("Writing %s. This cannot be cancelled. Do not power off.\n", image_target.label);
   ui->SetProgressType(RecoveryUI::DETERMINATE);
   ui->ShowProgress(1, 0);
   bool ok = custom::flash(input.get(), output.get(), capacity, [ui](float p) { ui->SetProgress(p); });
   ui->SetProgressType(RecoveryUI::EMPTY);
   ui->SetEnableReboot(true);
-  ui->Print("%s\n", ok ? "Image verified" : "Image write failed. Check target before reboot.");
+  if (ok) {
+    ui->Print("Image verified\n");
+  } else {
+    LOG(ERROR) << "Writing " << path << " to " << image_target.label
+               << " failed. Check the partition before you reboot.";
+    ui->Print("Image write failed. Check target before reboot.\n");
+  }
   return ok ? INSTALL_SUCCESS : INSTALL_ERROR;
+}
+
+// Result page after an install: what happened in plain words, the installer's
+// abort reason, then Reboot system / View log / Save log / Back. Returns true
+// for Reboot system.
+static bool ShowInstallResult(Device* device, bool ok, size_t log_start) {
+  auto ui = device->GetUI();
+  const std::string log = Paths::Get().temporary_log_file();
+  // Only what this install wrote: older errors are not its reason.
+  std::string text = install_ux::ReadAll(log);
+  text = log_start < text.size() ? text.substr(log_start) : "";
+  auto headers = install_ux::ResultHeaders(
+      ok ? install_ux::Outcome::kSuccess : install_ux::Outcome::kFailed,
+      ok ? "" : install_ux::AbortReason(text));
+  std::string note;
+  size_t selected = 0;
+  for (;;) {
+    auto shown = headers;
+    if (!note.empty()) shown.push_back(note);
+    size_t chosen = ui->ShowMenu(
+        shown, install_ux::ResultItems(), selected, true,
+        std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    if (chosen == install_ux::kReboot) return true;
+    if (chosen == install_ux::kViewLog) {
+      ui->ShowFile(log);
+    } else if (chosen == install_ux::kSaveLog) {
+      ensure_path_mounted("/data");
+      std::string dir = install_ux::StartDir({ "/sdcard", "/data/media/0" });
+      std::string error;
+      std::string saved =
+          dir == "/" ? "" : install_ux::SaveLog(log, dir, time(nullptr), &error);
+      if (dir == "/") error = "Internal storage is not available";
+      note = saved.empty() ? "Log not saved: " + error : "Log saved to " + saved;
+    } else {
+      return false;  // Back, home, or interrupted
+    }
+    selected = chosen;
+  }
 }
 
 static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* reboot_action){
@@ -588,7 +707,7 @@ change_menu:
         CustomBackup(device, chosen_action == Device::RESTORE_IMAGE);
         break;
       case Device::BROWSE_FILES:
-        CustomFiles(device);
+        BrowseFiles(device);
         break;
       case Device::SETTINGS:
         custom_settings::SettingsPage(device);
@@ -667,6 +786,9 @@ change_menu:
         WriteUpdateInProgress();
 
         Device::BuiltinAction reboot_action{};
+        struct stat log_st{};
+        const size_t log_start =
+            stat(Paths::Get().temporary_log_file().c_str(), &log_st) == 0 ? log_st.st_size : 0;
         if (chosen_action == Device::ENTER_RESCUE) {
           // Switch to graphics screen.
           ui->ShowText(false);
@@ -701,7 +823,7 @@ change_menu:
           return Device::REBOOT_RECOVERY;
         }
 
-        ui->Print("\nInstall completed with status %d.\n", status);
+        LOG(INFO) << "Install completed with status " << status;
         if (status == INSTALL_SUCCESS) {
           update_in_progress = false;
           if (!ui->IsTextVisible()) {
@@ -711,6 +833,10 @@ change_menu:
           ui->SetBackground(RecoveryUI::ERROR);
           ui->Print("Installation aborted.\n");
           copy_logs(save_current_log);
+        }
+        if (chosen_action != Device::ENTER_RESCUE && ui->IsTextVisible() &&
+            ShowInstallResult(device, status == INSTALL_SUCCESS, log_start)) {
+          return Device::REBOOT;
         }
         break;
       }

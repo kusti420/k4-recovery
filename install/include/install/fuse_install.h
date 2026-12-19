@@ -17,9 +17,11 @@
 #pragma once
 
 #include <string_view>
+#include <vector>
 
 #include "install/install.h"
 #include "recovery_ui/device.h"
+#include "recovery_ui/install_ux.h"
 #include "recovery_ui/ui.h"
 
 #include <volume_manager/VolumeManager.h>
@@ -27,6 +29,8 @@
 using android::volmgr::VolumeInfo;
 
 std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images = false);
+std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images,
+                            const std::vector<install_ux::Shortcut>& shortcuts);
 
 // Starts FUSE with the package from |path| as the data source. And installs the package from
 // |FUSE_SIDELOAD_HOST_PATHNAME|. The |path| can point to the location of a package zip file or a

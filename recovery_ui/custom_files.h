@@ -107,8 +107,19 @@ inline std::string Transfer(int from, int to, const std::string& name, bool move
   return move ? Remove(from, name) : std::string{};
 }
 
+struct Place {
+  std::string label;
+  std::string path;
+};
+
+inline std::string Slash(const std::string& path) {
+  return path.empty() || path.back() != '/' ? path + "/" : path;
+}
+
+// Back (key or the ".." row) goes up one folder and leaves only at the top.
+// 'places' are volume shortcuts (internal storage, SD card, root) shown at the top.
 inline void Browse(Device* device, int source = -1, const std::string& file = "", bool move = false,
-                   const char* root = "/") {
+                   const char* root = "/", const std::vector<Place>& places = {}) {
   auto choose = [&](const std::vector<std::string>& header, const std::vector<std::string>& items) {
     return device->GetUI()->ShowMenu(header, items, 0, true, [device](int key, bool visible) {
       return device->HandleMenuKey(key, visible);
@@ -116,7 +127,7 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
   };
   std::vector<std::unique_ptr<Directory>> stack;
   stack.push_back(std::make_unique<Directory>(open(root, kOpenDir)));
-  std::vector<std::string> paths{ "/" };
+  std::vector<std::string> paths{ Slash(root) };
   std::string status;
   for (;;) {
     int fd = stack.back()->fd;
@@ -127,16 +138,31 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
                     entries.end());
     std::vector<std::string> items{ stack.size() == 1 ? "Close" : ".." };
     if (source >= 0) items.push_back(move ? "Move here" : "Copy here");
+    size_t first_place = items.size();
+    for (const auto& p : places) items.push_back("> " + p.label);
     size_t offset = items.size();
     for (const auto& e : entries) items.push_back(e.name + (e.directory ? "/" : ""));
     auto index =
         choose({ source >= 0 ? "Destination for " + file : "Files", paths.back(), status }, items);
     status.clear();
+    if (index == static_cast<size_t>(Device::kGoBack)) index = 0;
     if (index >= items.size()) return;
     if (index == 0) {
       if (stack.size() == 1) return;
       stack.pop_back();
       paths.pop_back();
+      continue;
+    }
+    if (index >= first_place && index < offset) {
+      const auto& p = places[index - first_place];
+      int fd2 = open(p.path.c_str(), kOpenDir);
+      if (fd2 < 0) {
+        status = p.label + ": " + strerror(errno);
+        continue;
+      }
+      stack.clear();
+      stack.push_back(std::make_unique<Directory>(fd2));
+      paths.assign(1, Slash(p.path));
       continue;
     }
     if (index < offset) {
@@ -161,7 +187,7 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
       continue;
     }
     auto action = choose({ paths.back(), e.name }, { "Cancel", "Copy", "Move", "Delete" });
-    if (action == 1 || action == 2) Browse(device, fd, e.name, action == 2, root);
+    if (action == 1 || action == 2) Browse(device, fd, e.name, action == 2, root, places);
     if (action == 3 &&
         choose({ "Delete file?", paths.back(), e.name }, { "Cancel", "Delete" }) == 1) {
       status = Remove(fd, e.name);
@@ -170,6 +196,8 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
   }
 }
 }  // namespace custom_files
-inline void CustomFiles(Device* device) {
-  custom_files::Browse(device);
+// Opens at 'start' (internal storage when it is there) with volume shortcuts.
+inline void CustomFiles(Device* device, const std::string& start = "/",
+                        const std::vector<custom_files::Place>& places = {}) {
+  custom_files::Browse(device, -1, "", false, start.c_str(), places);
 }

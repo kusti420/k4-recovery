@@ -8,6 +8,7 @@
 #include "theme_host.h"
 #include "corner_check.h"
 #include "art_check.h"
+#include "recovery_ui/install_ux.h"
 
 // font_menu.png is 2592x96: 48 px glyphs. MenuItemPadding() = char height, spacing 8.
 constexpr int kCharH = 48, kPad = kCharH, kSpacing = 8, kItemH = kCharH + 2 * kPad;
@@ -185,6 +186,23 @@ int main(int argc, char** argv) {
   flash.name = "console-scrolled";
   flash.scroll_px = 9 * 46 + 17;
   pages.push_back(flash);
+  // The real install, result and sideload pages, from the code that builds them.
+  {
+    using namespace install_ux;
+    const std::string longzip = "lineage-23.0-20261219-UNOFFICIAL-a52sxq-signed-with-a-long-tail.zip";
+    Pick dir{ "Download", true }, z{ longzip }, img{ "boot.img" };
+    pages.push_back({"ux-picker", {"Install: choose a zip or image", "/sdcard/Download"},
+                     {"Close", "> Internal storage", "> SD card", "> Root (/)", Label(dir), Label(z), Label(img)}, {}, 5});
+    pages.push_back({"ux-confirm", {"Install this zip?", longzip, "1.4 GB, 2026-12-19 10:00", "/sdcard/Download"},
+                     {"Cancel", "Install"}, {}, 0});
+    ImageTarget t{ "Recovery", "/dev/x",
+                   "This replaces this recovery. The new one starts the next time you boot into recovery; "
+                   "if it is broken you need download mode (Odin) to fix it." };
+    pages.push_back({"ux-image", ImageConfirmHeaders("/sdcard/Download/boot.img", t), {"Cancel", "Write to Recovery"}, {}, 0});
+    pages.push_back({"ux-failed", ResultHeaders(Outcome::kFailed, "Package is for product a52q but expected a52sxq"), ResultItems(), {}, 0});
+    pages.push_back({"ux-installed", ResultHeaders(Outcome::kSuccess, ""), ResultItems(), {}, 0});
+    pages.push_back({"ux-sideload", SideloadHeaders(Link::kLost), {"Cancel"}, {}, 0});
+  }
   console_rules();
   // pages OUT [theme_id...]: every page in each theme too (renders in OUT/<id>/).
   std::vector<std::string> themes{ "" };
