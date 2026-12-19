@@ -18,6 +18,7 @@ cc_binary {
         "libbase",
         "libcrypto",
         "libcutils",
+        "libext2_uuid",
         "libhidlbase",
         "liblog",
         "libutils",
