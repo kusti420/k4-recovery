@@ -28,7 +28,12 @@ def rain_font(b, size):
     import subprocess
     path = subprocess.run(['fc-match', '-f', '%{file}', 'Noto Sans Mono CJK JP:weight=200'],
                           capture_output=True, text=True, check=True).stdout
-    return ImageFont.truetype(path, size)
+    f = ImageFont.truetype(path, size)
+    # fc-match never fails: refuse a face without katakana instead of baking tofu.
+    tofu = f.getmask('\uffff').getbbox()
+    if 'CJK' not in path or f.getmask('\uff71').getbbox() in (None, tofu):
+        raise SystemExit(f'terminal-cli: no half-width katakana in {path!r}; install Noto Sans CJK')
+    return f
 
 
 def glyph_cache(b, size):
