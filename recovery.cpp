@@ -62,6 +62,7 @@
 #include "recovery_ui/custom_files.h"
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
+#include "recovery_ui/custom_backup_set.h"
 #include "recovery_ui/custom_settings_page.h"
 #include "recovery_ui/mount_status.h"
 #include "recovery_utils/battery_utils.h"
@@ -568,7 +569,7 @@ change_menu:
     switch (chosen_action) {
       case Device::BACKUP_IMAGE:
       case Device::RESTORE_IMAGE:
-        CustomBackup(device, chosen_action == Device::RESTORE_IMAGE);
+        CustomBackupSet(device, chosen_action == Device::RESTORE_IMAGE);
         break;
       case Device::BROWSE_FILES:
         CustomFiles(device);
