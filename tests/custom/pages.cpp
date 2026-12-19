@@ -15,6 +15,8 @@ struct Page {
   int selection = 0;
   bool long_press = false;
   int progress = -1;  // graphics mode: -1 none
+  std::string root = "tests/custom/fakeroot/ready";
+  bool console = false, encrypted = false;
 };
 
 void text(ScreenRecoveryUI& ui, int x, int y, const std::string& s, int r, int g, int b) {
@@ -25,7 +27,22 @@ void text(ScreenRecoveryUI& ui, int x, int y, const std::string& s, int r, int g
 void draw(ScreenRecoveryUI& ui, const Page& p) {
   gr_color(0, 0, 0, 255);
   cairo_paint(ctx);
+  ui.sys_root_ = p.root;
+  ui.startup_next_ = 0;
+  android::base::props["ro.crypto.state"] = p.encrypted ? "encrypted" : "unencrypted";
   ui.DrawBackdrop();
+  if (p.console) {
+    ui.console_open_ = true;
+    ui.console_log_ = "tests/custom/fakeroot/console.log";
+    ui.console_read_at_ = 0;
+    ui.console_scroll_ = 0;
+    ui.DrawPageHeader(true, false);
+    ui.DrawConsole();
+    ui.progressBarType = ScreenRecoveryUI::EMPTY;
+    ui.DrawActivity();
+    ui.console_open_ = false;
+    return;
+  }
   const bool menu = !p.items.empty();
   ui.DrawPageHeader(menu, menu && p.selection == -1);
   int y = kPageTop, x = 24;
@@ -79,7 +96,13 @@ int main(int argc, char** argv) {
       {"wipe", {"Factory reset"}, {"Format data/factory reset", "Format cache partition", "Format system"}},
       {"wipe-confirm", {"Format user data?", "This can't be undone!"}, {"Cancel", "Format data"}, {}, 1},
       {"wipe-longpress", {"Format user data?"}, {"Cancel", "Format data"}, {}, 1, true},
-      {"mount", {"Mount / unmount"}, {"Mount /system", "Mount /vendor", "Unmount /data", "Enable ADB"}},
+      {"mount", {"Mount / unmount  -  2 of 8 mounted", "Mounted /mnt/vendor"},
+       {"[ON]  System          /mnt/system", "[ON]  Vendor          /mnt/vendor", "[  ]  Product         /mnt/product",
+        "[  ]  ODM             /mnt/odm", "[  ]  Data            /data", "[  ]  Cache           /cache",
+        "[  ]  SD card         /mnt/media_rw/3A1B-0F21", "[  ]  EFS (read-only) /mnt/efs"}, {}, 1},
+      {"console", {}, {}, {}, 0, false, -1, "tests/custom/fakeroot/ready", true},
+      {"startup-touch", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/touch"},
+      {"startup-decrypt", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/decrypt", false, true},
       {"advanced", {"Advanced"}, {"Reboot to bootloader", "Mount/unmount system", "View recovery logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
       {"reboot", {"Reboot"}, {"Reboot system now", "Recovery", "Bootloader", "Power off"}},
       {"back-selected", {"Reboot"}, {"Reboot system now", "Recovery"}, {}, -1},

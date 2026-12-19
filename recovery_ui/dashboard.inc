@@ -4,6 +4,11 @@ static constexpr int kActivityTop = 1970;
 // Sub pages: content starts below the header; back arrow box.
 static constexpr int kPageTop = 420;
 static constexpr int kBackX = 24, kBackY = 215, kBackSize = 120;
+// Console button in the Activity panel (bottom right), also its touch target.
+static constexpr int kConsoleX = 700, kConsoleY = 2238, kConsoleW = 280, kConsoleH = 64;
+inline bool InConsoleButton(int x, int y) {
+  return x >= kConsoleX && x <= kConsoleX + kConsoleW && y >= kConsoleY && y <= kConsoleY + kConsoleH;
+}
 bool ScreenRecoveryUI::HasDashboard() const {
   return show_text && !fastbootd_logo_enabled_ && menu_ && menu_->IsDashboard() &&
          ScreenWidth() == 1080 && ScreenHeight() == 2400 && tiles_ && title_ && fish_;
@@ -248,6 +253,22 @@ void ScreenRecoveryUI::DrawActivity() {
     label = "Error";
     state = 3;
     if (!last_step_.empty()) detail = last_step_;
+  } else {
+    // Startup: touch driver, data, then Ready. Probed twice a second.
+    const auto st = StartupState();
+    if (st.step < 3) {
+      label = st.label;
+      detail = st.detail;
+      percent = (st.step + 1) * 25;
+      state = 1;
+    } else if (st.fresh) {
+      label = "Ready";
+      detail = st.detail;
+      percent = 100;
+      state = 2;
+    } else if (!st.detail.empty()) {
+      detail = st.detail;
+    }
   }
   const Rgb tint = state == 1 ? kAccent : state == 2 ? kGood : state == 3 ? kBad : kIdle;
   const bool selected = HasDashboard() && menu_->selection() == 8;
@@ -323,7 +344,17 @@ void ScreenRecoveryUI::DrawActivity() {
   }
 
   gr_color(150, 140, 138, 255);
-  DrawTextLine(100, 2252, detail.substr(0, 880 / char_width_), false);
+  DrawTextLine(100, 2252, detail.substr(0, 580 / char_width_), false);
+  // Console button.
+  RoundRect(kConsoleX, kConsoleY, kConsoleW, kConsoleH, kConsoleH / 2,
+            console_open_ ? Rgb{ 90, 40, 26 } : Rgb{ 50, 40, 40 },
+            console_open_ ? Rgb{ 66, 30, 20 } : Rgb{ 36, 30, 31 });
+  Rim(kConsoleX, kConsoleY, kConsoleW, kConsoleH, kConsoleH / 2, console_open_ ? 2 : 1,
+      console_open_ ? kAccent : Rgb{ 110, 90, 86 }, 220);
+  Color(kAccentSoft);
+  DrawTextLine(kConsoleX + 30, kConsoleY + 16, ">_", true);
+  gr_color(235, 230, 228, 255);
+  DrawTextLine(kConsoleX + 30 + 3 * char_width_, kConsoleY + 16, "Console", false);
   if (selected) RoundRect(100, 2318, 93, 8, 4, kAccent, kAccent);
 }
 
@@ -378,4 +409,119 @@ void ScreenRecoveryUI::DrawInstallHero() {
   gr_color(130, 122, 120, 255);
   const std::string hint = "Do not power off";
   DrawTextLine(cx - static_cast<int>(hint.size()) * char_width_ / 2, cy + R + 170, hint, false);
+}
+
+// Startup probe. root_ prefixes every path so the host test can fake a device.
+ScreenRecoveryUI::Startup ScreenRecoveryUI::StartupState() const {
+  const double t = now();
+  if (t < startup_next_) return startup_cache_;
+  startup_next_ = t + 0.5;
+  auto exists = [this](const char* p) { return access((sys_root_ + p).c_str(), F_OK) == 0; };
+  auto slurp = [this](const char* p) {
+    std::string out;
+    int fd = open((sys_root_ + p).c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return out;
+    char buf[4096];
+    ssize_t n;
+    while (out.size() < 65536 && (n = read(fd, buf, sizeof(buf))) > 0) out.append(buf, n);
+    close(fd);
+    return out;
+  };
+  const double uptime = atof(slurp("/proc/uptime").c_str());
+  // a52sxq touch: stm_ts on i2c 25-0049 binds late (see the probe retry in init.rc).
+  const bool touch = !exists("/sys/bus/i2c/devices/25-0049") ||
+                     exists("/sys/bus/i2c/devices/25-0049/driver");
+  const bool data = slurp("/proc/mounts").find(" /data ") != std::string::npos;
+  const bool encrypted = android::base::GetProperty("ro.crypto.state", "") == "encrypted";
+  Startup s;
+  s.fresh = uptime < 120;
+  if (!touch && uptime < 120) {
+    s = { 0, "Starting: touch...", "Waiting for the touch driver", true };
+  } else if (encrypted && !data && uptime < 120) {
+    s = { 1, "Decrypting data...", "Touch ready - unlocking /data", true };
+  } else if (!data && uptime < 20) {
+    s = { 2, "Starting: mounts...", "Touch ready - mounting partitions", true };
+  } else {
+    s.step = 3;
+    s.label = "Ready";
+    s.detail = !touch ? "No touch driver - use the keys"
+               : data ? "Touch ready - data mounted"
+               : encrypted ? "Touch ready - data locked" : "Touch ready";
+  }
+  startup_cache_ = s;
+  return s;
+}
+
+// Live console: tail of the recovery log, refreshed twice a second, wrapped to
+// the card width. console_scroll_ counts lines up from the newest.
+void ScreenRecoveryUI::DrawConsole() {
+  using namespace style;
+  const double t = now();
+  const int cols = std::max(10, 960 / std::max(1, char_width_));
+  if (t >= console_read_at_) {
+    console_read_at_ = t + 0.5;
+    std::string tail;
+    int fd = open(console_log_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd >= 0) {
+      off_t end = lseek(fd, 0, SEEK_END);
+      off_t from = std::max<off_t>(0, end - 48 * 1024);
+      lseek(fd, from, SEEK_SET);
+      char buf[8192];
+      ssize_t n;
+      while ((n = read(fd, buf, sizeof(buf))) > 0) tail.append(buf, n);
+      close(fd);
+      if (from > 0) tail.erase(0, tail.find('\n') + 1);
+    }
+    console_lines_.clear();
+    size_t pos = 0;
+    while (pos < tail.size()) {
+      size_t nl = tail.find('\n', pos);
+      std::string line = tail.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+      pos = nl == std::string::npos ? tail.size() : nl + 1;
+      for (char& c : line) if (c == '\t' || static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) c = ' ';
+      do {
+        console_lines_.push_back(line.substr(0, cols));
+        line.erase(0, std::min<size_t>(cols, line.size()));
+      } while (!line.empty());
+    }
+    if (console_lines_.empty()) console_lines_.push_back("(the recovery log is empty)");
+  }
+  const int top = kPageTop, bottom = kActivityTop - 30;
+  DrawCard(24, top - 10, 1032, bottom - top + 10, 0);
+  RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
+  Dot(64, top + 25, 8, kGood, 100 + Breath(t) * 155 / 255);
+  Color(kAccentSoft);
+  DrawTextLine(86, top + 8, "CONSOLE", true);
+  gr_color(150, 140, 138, 255);
+  const std::string hint = "Vol: scroll  Power: close";
+  DrawTextLine(1030 - static_cast<int>(hint.size()) * char_width_, top + 8, hint, false);
+  const int line_h = std::max(1, char_height_ + 4);
+  const int rows = std::max(1, (bottom - top - 100) / line_h);
+  const int total = static_cast<int>(console_lines_.size());
+  console_rows_ = rows;
+  console_scroll_ = std::clamp(console_scroll_, 0, std::max(0, total - rows));
+  const int first = std::max(0, total - rows - console_scroll_);
+  for (int i = 0; i < rows && first + i < total; ++i) {
+    const std::string& line = console_lines_[first + i];
+    if (line.find("E:") != std::string::npos || line.find("rror") != std::string::npos)
+      gr_color(255, 120, 110, 255);
+    else if (line.find("W:") != std::string::npos || line.find("arn") != std::string::npos)
+      gr_color(255, 200, 110, 255);
+    else
+      gr_color(206, 200, 198, 255);
+    DrawTextLine(48, top + 80 + i * line_h, line, false);
+  }
+  // Scroll thumb.
+  if (total > rows) {
+    const int track = bottom - top - 110;
+    const int h = std::max(40, track * rows / total);
+    const int y = top + 80 + (track - h) * (total - rows - console_scroll_) / std::max(1, total - rows);
+    RoundRect(1036, top + 80, 8, track, 4, { 50, 44, 44 }, { 50, 44, 44 });
+    RoundRect(1036, y, 8, h, 4, kAccent, kAccent);
+  }
+  if (console_scroll_ > 0) {
+    Color(kAccentSoft);
+    const std::string more = "v " + std::to_string(console_scroll_) + " newer lines";
+    DrawTextLine(540 - static_cast<int>(more.size()) * char_width_ / 2, bottom - 54, more, true);
+  }
 }

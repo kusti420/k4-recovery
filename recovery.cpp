@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -497,6 +498,8 @@ static bool AskToReboot(Device* device, Device::BuiltinAction chosen_action) {
 // Shows the recovery UI and waits for user input. Returns one of the device builtin actions, such
 // as REBOOT, SHUTDOWN, or REBOOT_BOOTLOADER. Returning NO_ACTION means to take the default, which
 // is to reboot or shutdown depending on if the --shutdown_after flag was passed to recovery.
+static void ShowMountPage(Device* device);
+
 static Device::BuiltinAction PromptAndWait(Device* device, InstallResult status) {
   auto ui = device->GetUI();
   bool update_in_progress = (device->GetReason().value_or("") == "update_in_progress");
@@ -686,30 +689,101 @@ change_menu:
         break;
       }
 
-      case Device::MOUNT_SYSTEM: {
-        static bool mounted = false;
-        if (!mounted) {
-          // For Virtual A/B, set up the snapshot devices (if exist).
-          if (!logical_partitions_mapped() && !CreateSnapshotPartitions()) {
-            ui->Print("Virtual A/B: snapshot partitions creation failed.\n");
-            break;
-          }
-          if (ensure_path_mounted_at(android::fs_mgr::GetSystemRoot(), "/mnt/system") != -1) {
-            ui->Print("Mounted /mnt/system.\n");
-            mounted = true;
-          }
-        } else {
-          if (umount("/mnt/system") != -1) {
-            ui->Print("Unmounted /mnt/system.\n");
-            mounted = false;
-          }
-        }
+      case Device::MOUNT_SYSTEM:
+        ShowMountPage(device);
         break;
-      }
 
       case Device::KEY_INTERRUPTED:
         return Device::KEY_INTERRUPTED;
     }
+  }
+}
+
+// Mount page: one row per partition with its state; selecting a row toggles it.
+// Stays open until back. Firmware partitions go under /mnt so the recovery's own
+// /vendor and /odm stay untouched; efs is only ever mounted read-only.
+static bool IsMountedAt(const std::string& mount_point) {
+  std::string mounts;
+  if (!android::base::ReadFileToString("/proc/mounts", &mounts)) return false;
+  for (const auto& line : android::base::Split(mounts, "\n")) {
+    auto fields = android::base::Split(line, " ");
+    if (fields.size() > 1 && fields[1] == mount_point) return true;
+  }
+  return false;
+}
+
+static void ShowMountPage(Device* device) {
+  RecoveryUI* ui = device->GetUI();
+  struct Row {
+    std::string name, mount_point, source;  // source: fstab path, "@efs" or "@vol:<id>"
+  };
+  std::string status = "Select a partition to mount or unmount it";
+  size_t selected = 0;
+  for (;;) {
+    std::vector<Row> rows{
+      { "System", "/mnt/system", android::fs_mgr::GetSystemRoot() },
+      { "Vendor", "/mnt/vendor", "/vendor" },
+      { "Product", "/mnt/product", "/product" },
+      { "ODM", "/mnt/odm", "/odm" },
+      { "Data", "/data", "/data" },
+    };
+    if (HasCache()) rows.push_back({ "Cache", "/cache", "/cache" });
+    std::vector<VolumeInfo> volumes;
+    VolumeManager::Instance()->getVolumeInfo(volumes);
+    for (const auto& vol : volumes) {
+      if (vol.mMountable) rows.push_back({ vol.mLabel.empty() ? "SD card" : vol.mLabel, vol.mPath, "@vol:" + vol.mId });
+    }
+    rows.push_back({ "EFS (read-only)", "/mnt/efs", "@efs" });
+
+    std::vector<std::string> items;
+    int mounted = 0;
+    for (const auto& row : rows) {
+      bool on = IsMountedAt(row.mount_point);
+      mounted += on;
+      std::string name = row.name;
+      name.resize(std::max<size_t>(name.size(), 16), ' ');
+      items.push_back(std::string(on ? "[ON]  " : "[  ]  ") + name + row.mount_point);
+    }
+    std::vector<std::string> headers{
+      "Mount / unmount  -  " + std::to_string(mounted) + " of " + std::to_string(rows.size()) + " mounted",
+      status,
+    };
+    size_t chosen = ui->ShowMenu(
+        headers, items, std::min(selected, items.size() - 1), true,
+        std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    if (chosen == static_cast<size_t>(RecoveryUI::KeyError::INTERRUPTED) ||
+        chosen == static_cast<size_t>(RecoveryUI::KeyError::TIMED_OUT) || chosen >= rows.size())
+      return;
+    selected = chosen;
+    const Row& row = rows[chosen];
+    const bool on = IsMountedAt(row.mount_point);
+    bool ok = false;
+    if (on) {
+      if (android::base::StartsWith(row.source, "@vol:")) {
+        ok = VolumeManager::Instance()->volumeUnmount(row.source.substr(5));
+      } else {
+        ok = umount(row.mount_point.c_str()) == 0;
+      }
+    } else if (row.source == "@efs") {
+      mkdir(row.mount_point.c_str(), 0700);
+      ok = mount("/dev/block/bootdevice/by-name/efs", row.mount_point.c_str(), "ext4",
+                 MS_RDONLY | MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC, nullptr) == 0;
+    } else if (android::base::StartsWith(row.source, "@vol:")) {
+      ok = VolumeManager::Instance()->volumeMount(row.source.substr(5));
+    } else {
+      if (row.mount_point.rfind("/mnt/", 0) == 0 && !logical_partitions_mapped() &&
+          !CreateSnapshotPartitions()) {
+        status = "Snapshot partitions could not be set up";
+        ui->Print("Virtual A/B: snapshot partitions creation failed.\n");
+        continue;
+      }
+      mkdir(row.mount_point.c_str(), 0755);
+      ok = (row.mount_point == row.source ? ensure_path_mounted(row.source)
+                                          : ensure_path_mounted_at(row.source, row.mount_point)) == 0;
+    }
+    status = std::string(ok ? (on ? "Unmounted " : "Mounted ") : (on ? "Could not unmount " : "Could not mount ")) +
+             row.mount_point + (ok ? "" : ": " + std::string(strerror(errno)));
+    ui->Print("%s\n", status.c_str());
   }
 }
 

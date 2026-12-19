@@ -1,0 +1,2 @@
+tmpfs /tmp tmpfs rw 0 0
+/dev/block/sda33 /data f2fs rw 0 0

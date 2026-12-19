@@ -876,6 +876,13 @@ void ScreenRecoveryUI::draw_screen_locked() {
   gr_color(0, 0, 0, 255);
   gr_clear();
 
+  if (console_open_ && Styled()) {
+    DrawBackdrop();
+    DrawPageHeader(true, false);
+    DrawConsole();
+    DrawActivity();
+    return;
+  }
   if (HasDashboard()) {
     DrawDashboard();
     return;
@@ -1639,6 +1646,55 @@ std::unique_ptr<Menu> ScreenRecoveryUI::CreateMenu(const std::vector<std::string
                                     initial_selection, menu_char_height, *menu_draw_funcs_);
 }
 
+// Live console over the current page. Touch: upper half scrolls back, lower half
+// forward, the back arrow or the Console button closes. Keys: volume scrolls,
+// power or enter closes.
+void ScreenRecoveryUI::ShowConsole() {
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    console_open_ = true;
+    console_scroll_ = 0;
+    console_read_at_ = 0;
+    update_screen_locked();
+  }
+  for (;;) {
+    InputEvent evt = WaitInputEvent();
+    int page;
+    {
+      std::lock_guard<std::mutex> lg(updateMutex);
+      page = std::max(1, console_rows_ - 2);
+    }
+    int delta = 0;
+    if (evt.type() == EventType::EXTRA) {
+      if (evt.key() == static_cast<int>(KeyError::INTERRUPTED)) break;
+      continue;
+    } else if (evt.type() == EventType::TOUCH) {
+      const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
+      if (InConsoleButton(p.x(), p.y()) ||
+          (p.x() >= kBackX && p.x() <= kBackX + kBackSize && p.y() >= kBackY &&
+           p.y() <= kBackY + kBackSize))
+        break;
+      if (p.y() >= kPageTop && p.y() < kActivityTop) delta = p.y() < (kPageTop + kActivityTop) / 2 ? page : -page;
+    } else {
+      const int key = evt.key();
+      if (key == KEY_POWER || key == KEY_ENTER || key == KEY_BACK || key == KEY_ESC) break;
+      if (key == KEY_UP || key == KEY_VOLUMEUP) delta = 4;
+      if (key == KEY_DOWN || key == KEY_VOLUMEDOWN) delta = -4;
+      if (key == KEY_PAGEUP) delta = page;
+      if (key == KEY_PAGEDOWN) delta = -page;
+    }
+    if (delta) {
+      std::lock_guard<std::mutex> lg(updateMutex);
+      console_scroll_ += delta;  // DrawConsole clamps
+      update_screen_locked();
+    }
+  }
+  FlushKeys();
+  std::lock_guard<std::mutex> lg(updateMutex);
+  console_open_ = false;
+  update_screen_locked();
+}
+
 int ScreenRecoveryUI::SelectMenu(int sel) {
   std::lock_guard<std::mutex> lg(updateMutex);
   if (menu_) {
@@ -1753,6 +1809,21 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
           update_screen_locked();
           return static_cast<size_t>(KeyError::TIMED_OUT);
         }
+      }
+    }
+
+    // Console: the Activity panel button, or power while volume up is held.
+    if (Styled() && tiles_ && !fastbootd_logo_enabled_) {
+      bool open_console = false;
+      if (evt.type() == EventType::TOUCH) {
+        const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
+        open_console = InConsoleButton(p.x(), p.y());
+      } else if (evt.type() == EventType::KEY) {
+        open_console = evt.key() == KEY_POWER && IsKeyPressed(KEY_VOLUMEUP);
+      }
+      if (open_console) {
+        ShowConsole();
+        continue;
       }
     }
 

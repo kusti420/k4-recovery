@@ -1,0 +1,63 @@
+Starting recovery (pid 412) on Sat Dec 19 08:21:03 2026
+recovery filesystem table
+=========================
+  0 /metadata ext4 /dev/block/by-name/metadata 0
+  1 /data f2fs /dev/block/by-name/userdata 0
+  2 /system ext4 system 0
+[    0.731] locale is [en-US]
+[    1.402] mounted /metadata
+[    2.006] stm_ts 25-0049: deferred probe pending
+[    3.115] stm_ts 25-0049: probe ok, input4
+W:Failed to read /cache/recovery/last_locale
+[    4.880] Supported API: 3
+[    5.002] Finding update package...
+[    5.140] Opening update package...
+[    5.400] Verifying update package...
+[    7.512] Update package verification took 2.1 s (result 0).
+[    7.600] Installing update...
+E:Error in /sideload/package.zip (status 1)
+[    9.000] Install completed with status 0.
+[    9.120] Mounted /mnt/system.
+[    9.880] a very long line that keeps going to show how the console wraps text that is wider than the card so nothing gets cut off at the edge
+Starting recovery (pid 412) on Sat Dec 19 08:21:03 2026
+recovery filesystem table
+=========================
+  0 /metadata ext4 /dev/block/by-name/metadata 0
+  1 /data f2fs /dev/block/by-name/userdata 0
+  2 /system ext4 system 0
+[    0.731] locale is [en-US]
+[    1.402] mounted /metadata
+[    2.006] stm_ts 25-0049: deferred probe pending
+[    3.115] stm_ts 25-0049: probe ok, input4
+W:Failed to read /cache/recovery/last_locale
+[    4.880] Supported API: 3
+[    5.002] Finding update package...
+[    5.140] Opening update package...
+[    5.400] Verifying update package...
+[    7.512] Update package verification took 2.1 s (result 0).
+[    7.600] Installing update...
+E:Error in /sideload/package.zip (status 1)
+[    9.000] Install completed with status 0.
+[    9.120] Mounted /mnt/system.
+[    9.880] a very long line that keeps going to show how the console wraps text that is wider than the card so nothing gets cut off at the edge
+Starting recovery (pid 412) on Sat Dec 19 08:21:03 2026
+recovery filesystem table
+=========================
+  0 /metadata ext4 /dev/block/by-name/metadata 0
+  1 /data f2fs /dev/block/by-name/userdata 0
+  2 /system ext4 system 0
+[    0.731] locale is [en-US]
+[    1.402] mounted /metadata
+[    2.006] stm_ts 25-0049: deferred probe pending
+[    3.115] stm_ts 25-0049: probe ok, input4
+W:Failed to read /cache/recovery/last_locale
+[    4.880] Supported API: 3
+[    5.002] Finding update package...
+[    5.140] Opening update package...
+[    5.400] Verifying update package...
+[    7.512] Update package verification took 2.1 s (result 0).
+[    7.600] Installing update...
+E:Error in /sideload/package.zip (status 1)
+[    9.000] Install completed with status 0.
+[    9.120] Mounted /mnt/system.
+[    9.880] a very long line that keeps going to show how the console wraps text that is wider than the card so nothing gets cut off at the edge

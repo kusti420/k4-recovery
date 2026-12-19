@@ -6,10 +6,14 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <memory>
+#include <map>
+#include <string>
+#include <vector>
 #include <algorithm>
 #include "../../recovery_ui/custom_home.h"
 namespace android::base {
-std::string GetProperty(const char*, const char*) { return "adb"; }
+std::map<std::string, std::string> props{{"sys.usb.state", "adb"}};
+std::string GetProperty(const char* k, const char* d) { auto it = props.find(k); return it == props.end() ? d : it->second; }
 }
 using Surface = std::shared_ptr<cairo_surface_t>;
 Surface load(const char* name) {
@@ -45,7 +49,7 @@ struct ScreenRecoveryUI {
   int ScreenHeight() const{return 2400;}
   int MenuItemHeight(){return 100;}
   int MenuItemSpacing(){return 20;}
-  int batt_capacity_=86, char_width_=20;
+  int batt_capacity_=86, char_width_=20, char_height_=40;
   enum {EMPTY,DETERMINATE,ERROR,ERASING};
   int progressBarType=EMPTY,current_icon_=EMPTY;
   std::string last_step_;
@@ -77,5 +81,16 @@ struct ScreenRecoveryUI {
   void DrawActivity();
   void DrawBackdrop() const;
   void DrawInstallHero();
+  struct Startup { int step = 3; std::string label, detail; bool fresh = false; };
+  Startup StartupState() const;
+  mutable Startup startup_cache_;
+  mutable double startup_next_ = 0;
+  void DrawConsole();
+  bool console_open_ = false;
+  int console_scroll_ = 0, console_rows_ = 1;
+  double console_read_at_ = 0;
+  std::vector<std::string> console_lines_;
+  std::string console_log_ = "/tmp/recovery.log";
+  std::string sys_root_ = "tests/custom/fakeroot/ready";
 };
 #include "../../recovery_ui/dashboard.inc"
