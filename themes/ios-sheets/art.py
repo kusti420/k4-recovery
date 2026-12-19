@@ -51,4 +51,24 @@ def scene(b, kv, geo, selected, page):
     d.rounded_rectangle([cx * S, cy * S, (cx + cw) * S, (cy + ch) * S], 36 * S, fill=rgb(GROUP))
     d.text(((cx + 40) * S, (cy + ch / 2) * S), 'Console', font=lf, fill=rgb(BLUE), anchor='lm')
     d.text(((cx + cw - 40) * S, (cy + ch / 2) * S), '›', font=cf, fill=rgb('#5a5a5f'), anchor='rm')
+    if selected:
+        bake_digits(b, img, S, b.rgb(kv['hero_inner']), b.rgb(kv['ink']), 'Inter:weight=210')
     return img.resize((b.W, b.H), Image.LANCZOS)
+
+
+DIGITS = (0, 2280, 11 * 68, 116)  # x, y, w, h in home_sel.png; matches ring_digits
+
+
+def bake_digits(b, img, scale, ground, ink, spec):
+    """The install ring's big percent: 11 equal cells "0123456789%" in a
+    corner of home_sel.png the engine never shows (theme key ring_digits).
+    Equal cells keep the number from shifting as it counts."""
+    d = ImageDraw.Draw(img)
+    dx, dy, dw, dh = DIGITS
+    cw = dw // 11
+    d.rectangle([dx * scale, dy * scale, (dx + dw) * scale, (dy + dh) * scale], fill=ground)
+    df, pf = b.font(spec, 104 * scale), b.font(spec, 76 * scale)
+    for k, ch in enumerate('0123456789%'):
+        f = pf if ch == '%' else df
+        bb = f.getbbox(ch)
+        d.text(((dx + k * cw + cw / 2) * scale - (bb[0] + bb[2]) / 2, (dy + dh / 2) * scale - (bb[1] + bb[3]) / 2), ch, font=f, fill=ink)
