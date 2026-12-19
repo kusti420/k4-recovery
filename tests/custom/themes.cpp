@@ -16,6 +16,7 @@
 #include "recovery_ui/ui_strings.h"
 #include "corner_check.h"
 #include "art_check.h"
+#include "recovery_ui/read_small.h"
 
 using theme::Overlap;
 
@@ -375,9 +376,32 @@ static int DumpHome(const std::string& id, const char* png) {
   return cairo_surface_write_to_png(buffer.get(), png) ? 1 : 0;
 }
 
+// Colour values: exactly #rrggbb; ReadSmall: an over-long file fails, not cut.
+static void CheckParsers() {
+  theme::Rgb c{ 1, 2, 3 };
+  assert(theme::ParseColor("#0a1B2c", &c) && c.r == 10 && c.g == 27 && c.b == 44);
+  for (const char* bad : { "#-12345", "# 12345", "#0x1234", "#+12345", "#12345g", "012345", "#1234567" }) {
+    c = { 1, 2, 3 };
+    if (theme::ParseColor(bad, &c)) { fprintf(stderr, "ParseColor took '%s'\n", bad); abort(); }
+  }
+  char tmpl[] = "/tmp/readsmallXXXXXX";
+  const int fd = mkstemp(tmpl);
+  assert(fd >= 0);
+  const std::string big(40000, 'x');
+  assert(write(fd, big.data(), big.size()) == static_cast<ssize_t>(big.size()));
+  close(fd);
+  std::string text = "stale";
+  if (ReadSmall(tmpl, &text)) { fprintf(stderr, "ReadSmall returned a cut file\n"); abort(); }
+  assert(text.empty());
+  assert(ReadSmall(tmpl, &text, 65536) && text == big);
+  unlink(tmpl);
+  assert(!ReadSmall("/proc/self/mem", &text));  // read() fails: false, not ""
+}
+
 int main(int argc, char** argv) {
   if (argc == 3 && std::string(argv[1]) == "--geometry") return DumpGeometry(argv[2]);
   if (argc == 4 && std::string(argv[1]) == "--thumb") return DumpHome(argv[2], argv[3]);
+  CheckParsers();
   const std::string out = argc > 1 ? argv[1] : "";
   setvbuf(stdout, nullptr, _IOLBF, 0);
   if (!out.empty()) mkdir(out.c_str(), 0755);

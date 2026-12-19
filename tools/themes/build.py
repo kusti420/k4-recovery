@@ -86,8 +86,15 @@ def font_file(family, bold=False):
     if entry:
         return str(FONTS / entry)
     spec = family + (':bold' if bold else '')
+    # Host fonts make the build depend on the PC (themes still use DejaVu Sans
+    # for icons); RECOVERY_THEMES_STRICT_FONTS=1 makes this an error.
+    if os.environ.get('RECOVERY_THEMES_STRICT_FONTS') == '1':
+        sys.exit(f'error: font {name!r} is not shipped (tools/themes/fonts)')
     print(f'warning: font {name!r} is not shipped; using the host font', file=sys.stderr)
-    return subprocess.run(['fc-match', '-f', '%{file}', spec], capture_output=True, text=True, check=True).stdout
+    path = subprocess.run(['fc-match', '-f', '%{file}', spec], capture_output=True, text=True, check=True).stdout
+    if not path or not Path(path).is_file():
+        sys.exit(f'error: font {name!r}: fc-match found no file')
+    return path
 
 
 def font(family, size, bold=False):
@@ -170,6 +177,12 @@ def build_font(kv, out, key='art.font', name='font.png'):
     # minui fonts are fixed-width: proportional faces get a cell near their
     # average letter, wide letters are squeezed a little.
     cw = int(kv.get(key + '_cell', '0')) or math.ceil(reg.getlength('M') if mono else reg.getlength('n') * 1.08)
+    # The engine's limits (ScreenRecoveryUI::LoadTheme): a theme past them builds
+    # but falls back to the default on the phone, so stop here instead.
+    if cw < 8 or size < 16:
+        sys.exit(f'error: {key}: cell {cw}x{size} under the engine minimum 8x16')
+    if key == 'art.big_font' and cw * 8 > 1000:
+        sys.exit(f'error: {key}: cell width {cw} over 125 (8 cells must fit 1000 px)')
     atlas = Image.new('L', (cw * 96, size * 2), 0)
     d = ImageDraw.Draw(atlas)
     metrics = []  # per row: (left, advance) of the 96 glyphs, in atlas pixels
@@ -382,8 +395,16 @@ def scene(kv, geo, selected, page):
     return img
 
 
+def theme_dir(theme_id):
+    """A theme id names one directory directly under themes/."""
+    if not theme_id or theme_id != Path(theme_id).name or theme_id.startswith('.') \
+            or not (THEMES / theme_id / 'theme.conf').is_file():
+        sys.exit(f'error: {theme_id!r} is not a theme under {THEMES}')
+    return THEMES / theme_id
+
+
 def build(theme_id):
-    out = THEMES / theme_id
+    out = theme_dir(theme_id)
     kv = conf(out / 'theme.conf')
     made = []
     if 'art.font' in kv:
@@ -400,6 +421,8 @@ def build(theme_id):
     if 'art.body_font' in kv:
         # Proportional body text (theme key body_font); size defaults to art.font's.
         kv.setdefault('art.body_font_size', kv.get('art.font_size', '40'))
+        if 'art.font' in kv and kv['art.body_font_size'] != kv.get('art.font_size', '40'):
+            sys.exit(f'error: {theme_id}: art.body_font_size must equal art.font_size (same line height)')
         build_font(kv, out, 'art.body_font', 'body.png')
         made += ['body.png', 'body.metrics']
     if 'art.name_font' in kv:
@@ -474,6 +497,8 @@ if __name__ == '__main__':
         # Only the picker thumbnails (after another theme's art changed).
         ids = sys.argv[2:] or ['default'] + sorted(p.name for p in THEMES.iterdir() if (p / 'theme.conf').exists())
         for i in ids:
+            if i != 'default':
+                theme_dir(i)
             changed = build_thumb(i, DEFAULT_THUMB if i == 'default' else THEMES / i / 'thumb.png')
             print(i, 'thumb.png' if changed else '(thumb unchanged)')
         write_bp()

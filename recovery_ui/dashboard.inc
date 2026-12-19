@@ -650,7 +650,7 @@ void ScreenRecoveryUI::DrawInstallHero() {
   const bool done = progressBarType == DETERMINATE &&
                     (progressScopeStart + progress * progressScopeSize) * 100 >= 100;
   std::string step = done ? "Complete" : last_step_.empty() ? "Recovery operation" : last_step_;
-  step = step.substr(0, 900 / char_width_);
+  step = step.substr(0, 900 / std::max(1, char_width_));
   gr_color(220, 214, 212, 255);
   DrawTextLine(cx - static_cast<int>(step.size()) * char_width_ / 2, below + 110, step, false);
   gr_color(130, 122, 120, 255);
