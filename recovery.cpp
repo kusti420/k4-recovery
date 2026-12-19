@@ -242,12 +242,17 @@ bool ask_to_cancel_ota(Device* device) {
 // Screen lock prompt for a locked user 0 (data_decrypt.cpp); true when unlocked.
 bool data_unlock_prompt(RecoveryUI* ui, bool wait_start) __attribute__((weak));
 static bool DataLockGate(Device* device);
+static bool DataIsEncrypted();
+bool mount_data(std::string* why) __attribute__((weak));
+
 // Internal storage (mounting /data for it), then every mountable volume such
 // as the SD card or a USB stick, then the ramdisk root. Volumes this mounts are
 // added to 'mounted' so the caller can release them.
 static std::vector<custom_files::Place> StoragePlaces(std::vector<std::string>* mounted) {
   std::vector<custom_files::Place> places;
-  ensure_path_mounted("/data");
+  // Encrypted /data is mounted by mount_data() only (automount or the Mount
+  // page): a plain fs_mgr mount here fails, or races the start-up decrypt.
+  if (!mount_data || !DataIsEncrypted()) ensure_path_mounted("/data");
   std::string internal = install_ux::StartDir({ "/sdcard", "/data/media/0" });
   if (internal != "/") places.push_back({ "Internal storage", internal });
   std::vector<VolumeInfo> volumes;
