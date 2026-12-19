@@ -418,7 +418,9 @@ inline Geometry HomeGeometry(const Theme& t) {
       break;
     }
     case Layout::Timeline:
-      rows(60, 360, 960, 130, 30);
+      // The rail and its nodes run in the column left of the rows (x 76..124),
+      // outside every action, because the rail also shows a running job's progress.
+      rows(150, 360, 870, 130, 30);
       g.activity = { 60, 1840, 960, 280 };
       g.console = { 60, 2160, 960, 120 };
       break;

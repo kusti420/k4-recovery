@@ -218,6 +218,7 @@ static void LiveCheck(ScreenRecoveryUI& ui, const std::string& id, const char* p
     for (int i = 0; i < 8; ++i)
       if (const long n = count(ui.geo_.item[i]); n > 0) {
         ++live_hits;
+        if (art::Strict(id)) ++art::strict_hits;  // strict themes fail on this too
         fprintf(stderr, "live %s %s: moving element over action %d (%ld px)\n", id.c_str(), page, i + 1, n);
       }
 }

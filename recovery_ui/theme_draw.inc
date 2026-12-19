@@ -401,20 +401,21 @@ void ScreenRecoveryUI::DrawHomeItem(int i, const Rect& r, bool selected) {
       const bool run = activity_.state == 1 && activity_.show_percent;
       const int pass = run ? activity_.percent * 8 : -1;  // in 1/100 nodes
       const bool lit = run && pass >= i * 100 + 50;
+      const int rx = r.x - 50;  // rail column, outside the action
       Col(t.rim);
       const int rail_top = i == 0 ? r.y + r.h / 2 : std::max(0, r.y - 30);  // the rail starts at the first node
-      gr_fill(r.x + 58, rail_top, r.x + 62, std::min(2400, r.y + r.h + 30));
+      gr_fill(rx - 2, rail_top, rx + 2, std::min(2400, r.y + r.h + 30));
       if (run && pass > i * 100) {
         const int top = rail_top, span = r.y + r.h + 30 - rail_top;
         const int fill = std::min(span, span * (pass - i * 100) / 100);
         Col(t.accent);
-        gr_fill(r.x + 56, top, r.x + 64, std::min(2400, top + fill));
+        gr_fill(rx - 4, top, rx + 4, std::min(2400, top + fill));
       }
-      Dot(r.x + 60, r.y + r.h / 2, 24, selected || lit ? t.accent : t.rim);
-      Dot(r.x + 60, r.y + r.h / 2, 18, selected || lit ? t.accent : t.bg);
+      Dot(rx, r.y + r.h / 2, 24, selected || lit ? t.accent : t.rim);
+      Dot(rx, r.y + r.h / 2, 18, selected || lit ? t.accent : t.bg);
       Col(selected ? t.ink : t.text);
-      if (mid_font_w_ && mid_font_h_ <= r.h) MidT(r.x + 120, r.y + (r.h - mid_font_h_) / 2, label);
-      else BText(r.x + 120, r.y + (r.h - TCH()) / 2, label, selected);
+      if (mid_font_w_ && mid_font_h_ <= r.h) MidT(r.x + 30, r.y + (r.h - mid_font_h_) / 2, label);
+      else BText(r.x + 30, r.y + (r.h - TCH()) / 2, label, selected);
       return;
     }
     default:
