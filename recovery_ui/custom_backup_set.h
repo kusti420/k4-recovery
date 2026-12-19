@@ -443,12 +443,7 @@ inline void RunBackup(Session& s, const std::string& id) {
   for (size_t i = 0; i < names.size(); i++)
     if (on[i]) need += sizes[i], largest = std::max(largest, sizes[i]);
   Place place;
-  // ADB stages the images in /tmp, a tmpfs capped at 256m (etc/init.rc): offer
-  // it only when they fit there, not just under kAdbLimit.
-  struct statvfs tmp{};
-  const uint64_t tmp_free = statvfs("/tmp", &tmp) == 0 ? uint64_t(tmp.f_bavail) * tmp.f_frsize : 0;
-  const bool adb = largest <= kAdbLimit && need <= kAdbLimit && FitsFree(need, tmp_free);
-  if (!s.ChoosePlace("Save backup to", adb, &place)) return;
+  if (!s.ChoosePlace("Save backup to", largest <= kAdbLimit && need <= kAdbLimit, &place)) return;
   std::string root = place.root + (place.adb ? "/backups" : "/Backups");
   int top = OpenDir(root, true);
   if (top < 0) return s.Message("Cannot create " + root);
