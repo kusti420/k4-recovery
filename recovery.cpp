@@ -305,6 +305,7 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
       {
         custom_settings::AwakeWhileInstalling awake(ui);
         status = ApplyFromAdb(device, false /* rescue_mode */, reboot_action);
+        custom_settings::KeepAdbSettingAfterSideload();
       }
       if (status == INSTALL_SUCCESS && custom_settings::RebootAfterSideload()) {
         *reboot_action = Device::REBOOT;
@@ -652,11 +653,13 @@ change_menu:
           // Switch to graphics screen.
           ui->ShowText(false);
           status = ApplyFromAdb(device, true /* rescue_mode */, &reboot_action);
+          custom_settings::KeepAdbSettingAfterSideload();
         } else if (chosen_action == Device::APPLY_ADB_SIDELOAD) {
           ManualInstall::Selection selection(device->manual_install);
           {
             custom_settings::AwakeWhileInstalling awake(ui);
             status = ApplyFromAdb(device, false /* rescue_mode */, &reboot_action);
+            custom_settings::KeepAdbSettingAfterSideload();
           }
           if (status == INSTALL_SUCCESS && custom_settings::RebootAfterSideload()) {
             reboot_action = Device::REBOOT;
@@ -1150,6 +1153,7 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
       ManualInstall::Selection selection(device->manual_install,
                                          ManualInstall::Mode::kUnattended);
       status = ApplyFromAdb(device, false /* rescue_mode */, &next_action);
+      custom_settings::KeepAdbSettingAfterSideload();
     }
     ui->Print("\nInstall from ADB complete (status: %d).\n", status);
     if (sideload_auto_reboot) {
@@ -1159,6 +1163,7 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
   } else if (rescue) {
     save_current_log = true;
     status = ApplyFromAdb(device, true /* rescue_mode */, &next_action);
+    custom_settings::KeepAdbSettingAfterSideload();
     ui->Print("\nInstall from ADB complete (status: %d).\n", status);
   } else if (!just_exit) {
     // Always show menu if no command is specified.

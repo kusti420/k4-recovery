@@ -28,6 +28,15 @@ inline void SetAdb(bool on) {
   android::base::WaitForProperty("init.svc.adbd", on ? "running" : "stopped", std::chrono::seconds(3));
 }
 
+// ApplyFromAdb puts sys.usb.config back at the end, and init starts adbd with
+// it. Turned off in Settings stays off: wait for that start, then stop it.
+// Every ApplyFromAdb call is followed by this (tests/custom/adb_setting.sh).
+inline void KeepAdbSettingAfterSideload() {
+  if (Current().adb) return;
+  android::base::WaitForProperty("init.svc.adbd", "running", std::chrono::seconds(3));
+  SetAdb(false);
+}
+
 inline void Apply(RecoveryUI* ui, const Settings& s, bool adb = true) {
   Current() = s;
   setenv("TZ", ZoneTz(s.zone), 1);
