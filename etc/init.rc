@@ -1,6 +1,10 @@
 import /init.recovery.${ro.hardware}.rc
 
 on early-init
+    # Any PC can use adb here without pairing. adbd only honours this on an
+    # unlocked (orange) or debuggable device, which every custom-recovery phone is.
+    setprop ro.adb.secure.recovery 0
+
     # Set the security context of /postinstall if present.
     restorecon /postinstall
 
