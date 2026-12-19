@@ -847,6 +847,19 @@ static void ShowMountPage(Device* device) {
 // never formats; firmware partitions read-only under /mnt. Progress goes to
 // /tmp/automount.status, which the startup step of the Activity panel shows.
 static std::mutex g_mount_mu;
+
+// fstab asks for file or metadata encryption on /data.
+static bool DataIsEncrypted() {
+  std::string fstab;
+  android::base::ReadFileToString("/etc/recovery.fstab", &fstab);
+  for (const auto& line : android::base::Split(fstab, "\n")) {
+    auto f = android::base::Tokenize(line, " \t");
+    if (f.size() >= 5 && f[1] == "/data")
+      return f[4].find("fileencryption=") != std::string::npos || f[4].find("metadata_encryption") != std::string::npos ||
+             !android::base::GetProperty("ro.crypto.volume.metadata.method", "").empty();
+  }
+  return false;
+}
 constexpr const char* kAutoStatus = "/tmp/automount.status";
 
 static void AutoMountAll() {
@@ -862,6 +875,12 @@ static void AutoMountAll() {
   std::string missing;
   for (const auto& row : MountRows()) {
     if (row.source == "@efs") continue;
+    // Encrypted /data needs the decrypting mount_data(); a plain mount attempt
+    // only fills the page with fs_mgr errors.
+    if (row.mount_point == "/data" && !mount_data && DataIsEncrypted()) {
+      missing += (missing.empty() ? "" : ", ") + row.name;
+      continue;
+    }
     if (!IsMountedAt(row.mount_point)) {
       android::base::WriteStringToFile("run:Mounting " + row.name + "...\n", kAutoStatus);
       std::string why;
