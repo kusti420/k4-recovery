@@ -93,6 +93,8 @@ int main(int argc, char** argv) {
     for (const auto& pg : pages)
       for (const auto& st : states) {
         ui.progressBarType = st.bar, ui.progress = st.p, ui.last_step_ = st.step;
+        ui.op_ = {};
+        if (st.bar != ScreenRecoveryUI::EMPTY) ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0), ui.op_.Progress(static_cast<int>(st.p * 100)), ui.op_.Step(st.step);
         ui.current_icon_ = ScreenRecoveryUI::EMPTY;
         ui.arbiter_ = {};
         unlink(push_file.c_str());

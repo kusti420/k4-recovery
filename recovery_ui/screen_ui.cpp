@@ -1783,6 +1783,10 @@ void ScreenRecoveryUI::update_screen_locked() {
 // Updates only the progress bar, if possible, otherwise redraws the screen.
 // Should only be called with updateMutex locked.
 void ScreenRecoveryUI::update_progress_locked() {
+  // The installer's raw percent over its scopes (it falls when a new scope
+  // opens): the operation shows it only rising (operation.h).
+  if (progressBarType == DETERMINATE)
+    op_.Progress(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100));
   // Styled pages carry the Activity panel, which must follow the progress too,
   // but only a change in the shown percent is worth a full redraw.
   if (Styled() && (show_text || max_stage == -1)) {
@@ -2203,8 +2207,21 @@ void ScreenRecoveryUI::SetBackground(Icon icon) {
 
   current_icon_ = icon;
   if (icon == INSTALLING_UPDATE) first_error_.clear();  // a new install starts
+
+  update_screen_locked();
+}
+
+void ScreenRecoveryUI::BeginOperation(OperationKind kind, const std::string& name) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  const bool install = kind == OperationKind::kInstall;
+  const auto k = install ? operation::Kind::kInstall
+                 : kind == OperationKind::kWipe ? operation::Kind::kWipe : operation::Kind::kTask;
+  if (!op_.Begin(k, name, now())) {
+    LOG(WARNING) << "Operation " << name << " begins while another runs: ignored";
+    return;
+  }
   // An install opens the live console (install_console.h), unless a console is up already.
-  if (icon == INSTALLING_UPDATE && Styled() && tiles_ && !fastbootd_logo_enabled_ && !console_open_) {
+  if (install && Styled() && tiles_ && !fastbootd_logo_enabled_ && !console_open_) {
     console_bg_uses_ = 0;
     console_scroll_ = 0;
     console_px_ = 0;
@@ -2216,6 +2233,12 @@ void ScreenRecoveryUI::SetBackground(Icon icon) {
     console_title_ = "CONSOLE";
     console_open_ = install_console_ = true;
   }
+  update_screen_locked();
+}
+
+void ScreenRecoveryUI::EndOperation(bool ok, const std::string& detail) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (!op_.End(ok, detail, now())) return;  // nothing ran (it ended before it began)
   update_screen_locked();
 }
 
@@ -2295,6 +2318,7 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
     std::string line = android::base::Trim(str.substr(start, end - start));
     if (!line.empty() && !IsArtLine(line)) {
       last_step_ = line;
+      op_.Step(line);
       break;
     }
     if (start == 0) break;

@@ -167,12 +167,19 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   if (p.progress >= 0) {
     ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
     ui.progress = p.progress / 100.f;
+    // The panel shows the operation (operation.h): it runs, and a done page has its result.
+    ui.op_ = {};
+    ui.op_.Begin(operation::Kind::kInstall, "K4_UN1CA_9.3.229-9367febc_20261218_a52sxq-sign.zip", now());
+    ui.op_.Step("Installing system (2.1 / 6.0 GiB) from K4_UN1CA_9.3.229-9367febc_20261218_a52sxq-sign.zip");
+    ui.op_.Progress(p.progress);
+    if (p.progress >= 100) ui.op_.End(true, "Install complete", now());
     ui.last_step_ = "Installing system (2.1 / 6.0 GiB) from K4_UN1CA_9.3.229-9367febc_20261218_a52sxq-sign.zip";
     ui.DrawInstallHero();
   } else {
     ui.progressBarType = ScreenRecoveryUI::EMPTY;
   }
   ui.DrawActivity();
+  ui.op_ = {};
 }
 
 // A named sub page shows its name as the headline (engine type, right of the

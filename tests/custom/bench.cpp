@@ -34,23 +34,23 @@ int main() {
     for (int i = 0; i < 5; ++i) ui.DrawCard(72, 620 + i * 152, 936, 144, i == 1);
     ui.DrawActivity();
   });
-  ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
-  ui.last_step_ = "Installing system";
+  ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
+  ui.last_step_ = "Installing system"; ui.op_.Step("Installing system");
   bench("install", [&] { clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
   // Animation frames between full redraws (what runs at 24 fps now).
   ui.home.dashboard = true;
-  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
   clear(); ui.DrawDashboard();
   bench("anim idle", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(false); });
   ui.home.dashboard = false;
-  ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
+  ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
   ui.DrawActivity();
   bench("anim install", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(true); });
-  ui.progressBarType = ScreenRecoveryUI::INDETERMINATE;
+  ui.progressBarType = ScreenRecoveryUI::INDETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
   ui.DrawActivity();
   bench("anim spinner", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(true); });
   // Console following a finger: one full console page per moved frame.
-  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
   ui.console_open_ = true;
   ui.console_log_ = "tests/custom/fakeroot/console.log";
   ui.console_read_at_ = 0;

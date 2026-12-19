@@ -63,7 +63,7 @@ static void UnlockThenInstall(ScreenRecoveryUI& ui) {
   }
   expect(said, "unlock", "console says Data unlocked");
   // The install runs and fails: the panel names the error, not an older line.
-  ui.last_step_ = "Package is on locked internal storage: enter the screen lock.";
+  ui.last_step_ = "Package is on locked internal storage: enter the screen lock."; ui.op_.Step("Package is on locked internal storage: enter the screen lock.");
   ui.first_error_.clear();
   ui.current_icon_ = ScreenRecoveryUI::ERROR;
   NoStale("install error", Settled(ui));

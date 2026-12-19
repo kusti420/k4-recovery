@@ -59,10 +59,10 @@ int main(int argc, char** argv) {
   for (bool hero : {false, true}) {  // --sideload shows text; --sideload_auto_reboot does not
     const char* mode = hero ? "auto_reboot" : "sideload";
     ui.show_text = !hero;
-    ui.progressBarType = ScreenRecoveryUI::EMPTY;
+    ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
     ui.current_icon_ = ScreenRecoveryUI::EMPTY;
     ui.first_error_.clear();
-    ui.last_step_ = "to the device with \"adb sideload <filename>\"...";
+    ui.last_step_ = "to the device with \"adb sideload <filename>\"..."; ui.op_.Step("to the device with \"adb sideload <filename>\"...");
 
     // 1. ApplyFromAdb: waiting for the PC.
     sideload_status::Status s;
@@ -88,11 +88,11 @@ int main(int argc, char** argv) {
     render(ui, buffer.get(), png((std::string(mode) + "-2-receiving").c_str()), hero);
 
     // 3. The installer runs: its newest ui_print line and the install progress.
-    ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
+    ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
     ui.progressScopeStart = 0.25;
     ui.progressScopeSize = 0.5;
-    ui.progress = 0.5;
-    ui.last_step_ = "Patching system image unconditionally...";
+    ui.progress = 0.5; ui.op_.Progress(static_cast<int>((0.5) * 100));
+    ui.last_step_ = "Patching system image unconditionally..."; ui.op_.Step("Patching system image unconditionally...");
     frame += 48;  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.detail == ui.last_step_, mode, "install step: " + a.detail);
@@ -104,19 +104,23 @@ int main(int argc, char** argv) {
     expect(sideload_status::IsErrorLine(abort_line), mode, "abort line counts as an error");
     expect(!sideload_status::IsErrorLine(ui.last_step_), mode, "a step is not an error");
     ui.first_error_ = abort_line;
-    ui.last_step_ = "Install from ADB complete (status: 1).";
+    ui.last_step_ = "Install from ADB complete (status: 1)."; ui.op_.Step("Install from ADB complete (status: 1).");
     s.state = "Failed";
     s.name = "package.zip";
     s.message = "status 1";
     sideload_status::Write(s, path.c_str(), wall_now());
+    ui.op_.End(false, "status 1", now());  // install.cpp: the result
     frame += 48;  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Install failed" && a.state == 3, mode, "failed label: " + a.label);
     expect(a.detail == abort_line, mode, "failed detail: " + a.detail);
     render(ui, buffer.get(), png((std::string(mode) + "-4-failed").c_str()), hero);
 
-    // 4b. A good install.
+    // 4b. A good install (another run: an operation only moves forward).
     ui.first_error_.clear();
+    ui.op_ = {};
+    ui.op_.Begin(operation::Kind::kInstall, "package.zip", now());
+    ui.op_.End(true, "Install complete", now());
     s.state = "Done";
     s.message.clear();
     sideload_status::Write(s, path.c_str(), wall_now());
@@ -129,8 +133,8 @@ int main(int argc, char** argv) {
   // Install from storage / --update_package: no adb, the installer phases alone.
   sideload_status::Clear(path.c_str());
   ui.show_text = true;
-  ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
-  ui.last_step_ = "Verifying update package...";
+  ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
+  ui.last_step_ = "Verifying update package..."; ui.op_.Step("Verifying update package...");
   frame += 48;  // 2 s on: past the panel hold of the previous phase
   auto a = ui.ComputeActivity();
   expect(a.detail == ui.last_step_ && a.show_percent, "storage", "install step: " + a.detail);

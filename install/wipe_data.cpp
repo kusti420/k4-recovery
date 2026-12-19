@@ -122,10 +122,12 @@ bool WipeCache(RecoveryUI* ui, const std::function<bool()>& confirm_func,
   }
 
   ui->Print("\n-- Wiping cache...\n");
+  ui->BeginOperation(RecoveryUI::OperationKind::kWipe, "cache");
   ui->SetBackground(RecoveryUI::ERASING);
   ui->SetProgressType(RecoveryUI::INDETERMINATE);
 
   bool success = EraseVolume("/cache", ui, new_fstype);
+  ui->EndOperation(success, success ? "Cache wiped" : "Cache wipe failed");
   ui->Print("Cache wipe %s.\n", success ? "complete" : "failed");
   return success;
 }
@@ -133,11 +135,13 @@ bool WipeCache(RecoveryUI* ui, const std::function<bool()>& confirm_func,
 bool WipeData(Device* device, bool keep_memtag_mode, std::string_view data_fstype) {
   RecoveryUI* ui = device->GetUI();
   ui->Print("\n-- Wiping data %.*s...\n", static_cast<int>(data_fstype.size()), data_fstype.data());
+  ui->BeginOperation(RecoveryUI::OperationKind::kWipe, "data");
   ui->SetBackground(RecoveryUI::ERASING);
   ui->SetProgressType(RecoveryUI::INDETERMINATE);
 
   if (!FinishPendingSnapshotMerges(device)) {
     ui->Print("Unable to check update status or complete merge, cannot wipe partitions.\n");
+    ui->EndOperation(false, "Data wipe failed");
     return false;
   }
 
@@ -165,6 +169,7 @@ bool WipeData(Device* device, bool keep_memtag_mode, std::string_view data_fstyp
   if (success) {
     success &= device->PostWipeData();
   }
+  ui->EndOperation(success, success ? "Data wiped" : "Data wipe failed");
   ui->Print("Data wipe %s.\n", success ? "complete" : "failed");
   return success;
 }

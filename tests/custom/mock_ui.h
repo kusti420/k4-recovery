@@ -20,6 +20,7 @@
 #include "../../recovery_ui/include/recovery_ui/credential_pad.h"
 #include "../../recovery_ui/include/recovery_ui/theme_picker.h"
 #include "../../recovery_ui/include/recovery_ui/log_layout.h"
+#include "../../recovery_ui/include/recovery_ui/operation.h"
 namespace android::base {
 std::map<std::string, std::string> props{{"sys.usb.state", "adb"}};
 std::string GetProperty(const char* k, const char* d) { auto it = props.find(k); return it == props.end() ? d : it->second; }
@@ -87,6 +88,7 @@ struct ScreenRecoveryUI {
   enum {EMPTY,DETERMINATE,INDETERMINATE,ERROR,ERASING};
   int progressBarType=EMPTY,current_icon_=EMPTY;
   std::string last_step_, first_error_;
+  operation::Machine op_;
   std::string sideload_path_ = "tests/custom/fakeroot/tmp/sideload.progress";  // private: the host /tmp is shared
   float progressScopeStart=0,progress=.5,progressScopeSize=1;
   Surface tiles_=load("res-xxhdpi/images/custom_tiles.png");

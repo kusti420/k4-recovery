@@ -45,7 +45,7 @@ static double worst_ms = 0, worst_bl = 0;
 static void Frame(ScreenRecoveryUI& ui, const std::string& out, const std::string& id, const std::string& name) {
   ui.sys_root_ = "tests/custom/fakeroot/ready";
   ui.startup_next_ = 0;
-  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
   auto draw = [&] {
     ui.spans.clear();
     ui.icons.clear();

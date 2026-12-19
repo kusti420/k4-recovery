@@ -18,6 +18,7 @@
 #define RECOVERY_SCREEN_UI_H
 
 #include "recovery_ui/install_console.h"
+#include "recovery_ui/operation.h"
 #include "../../custom_home.h"
 #include <stdio.h>
 
@@ -691,6 +692,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
  protected:
   void ShowConsole(const std::string& path = "");
   bool OnInstallInput(const InputEvent& evt) override;
+  void BeginOperation(OperationKind kind, const std::string& name) override;
+  void EndOperation(bool ok, const std::string& detail) override;
   // Nobody reads the input queue (the main thread installs): the input thread
   // opens and closes the console over the LOG page (install_console.h).
   bool InstallPageLocked() const;
@@ -761,6 +764,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
 
   ProgressType progressBarType;
   std::string sideload_path_ = "/tmp/sideload.progress";  // sideload_status::Path()
+  operation::Machine op_;  // the running install or wipe: the Activity panel renders it (operation.h)
   std::string first_error_;  // first error line printed since the install started
   std::string last_step_;  // newest printed line, shown in the Activity panel
 

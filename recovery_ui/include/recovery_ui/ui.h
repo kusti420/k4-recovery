@@ -350,6 +350,15 @@ class RecoveryUI {
   // button) are handled here. True: used, not queued.
   virtual bool OnInstallInput(const InputEvent& /* evt */) { return false; }
   bool ReaderWaiting() const { return reader_waiting_; }
+
+ public:
+  // Lifecycle of an operation, from the code that runs it and knows its result
+  // (install.cpp, wipe_data.cpp, wipe_device.cpp): the Activity panel shows it.
+  enum class OperationKind { kInstall, kWipe, kTask };
+  virtual void BeginOperation(OperationKind /* kind */, const std::string& /* name */) {}
+  virtual void EndOperation(bool /* ok */, const std::string& /* detail */) {}
+
+ protected:
   static constexpr int kTouchSlop = 24;
   // A touch path in raw touch coordinates (phase 0 down, 1 move, 2 up), offered to a
   // page that follows the finger itself (the unlock pattern). Return true on down to

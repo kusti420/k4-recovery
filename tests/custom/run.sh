@@ -71,6 +71,8 @@ mkdir -p "$sideload_out"
 echo "PASS sideload Activity phases on the command and menu paths"
 g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/stale_text.cpp -o "$work/stale_text" $(pkg-config --cflags --libs cairo)
 "$work/stale_text"
+g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/slab.cpp -o "$work/slab" $(pkg-config --cflags --libs cairo)
+"$work/slab"
 echo "PASS no stale state text after unlock, mounts and sideload"
 g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/credential.cpp -o "$work/credential" $(pkg-config --cflags --libs cairo)
 cred_out=${CREDENTIAL_OUT:-$work}

@@ -175,11 +175,13 @@ inline void CustomBackup(Device* device, bool restore) {
                0600));
     if (archive.get() < 0) return "Cannot open backup file";
     ui->SetEnableReboot(false);
+    ui->BeginOperation(RecoveryUI::OperationKind::kTask, part);
     ui->SetProgressType(RecoveryUI::DETERMINATE);
     ui->ShowProgress(1, 0);
     bool ok = image_backup::transfer(
         disk.get(), archive.get(), size, "a52sxq:" + serial + ":" + part,
         restore, [&](float value) { ui->SetProgress(value); });
+    ui->EndOperation(ok, ok ? (restore ? "Restored" : "Backed up") : (restore ? "Restore failed" : "Backup failed"));
     ui->SetProgressType(RecoveryUI::EMPTY);
     ui->SetEnableReboot(true);
     archive.reset();

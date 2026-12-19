@@ -233,7 +233,7 @@ static void Render(ScreenRecoveryUI& ui, const std::vector<std::string>& items, 
     y += kItemH + kSpacing;
   }
   assert(y <= kActivityTop);
-  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
   ui.DrawActivity();
   auto targets = corners::PageTargets();
   targets.insert(targets.end(), rows.begin(), rows.end());
