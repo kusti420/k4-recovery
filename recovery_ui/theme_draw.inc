@@ -62,6 +62,61 @@ int ScreenRecoveryUI::BigW(const std::string& s, int cell) const {
   for (char c : s) w += c >= ' ' && c < 127 ? big_adv_[c - ' '] : big_font_w_;
   return w;
 }
+// Mid-size display type: the mid_font atlas, proportional; falls back to bold TText.
+int ScreenRecoveryUI::MidW(const std::string& s) const {
+  if (!mid_font_w_) return static_cast<int>(s.size()) * TCW();
+  int w = 0;
+  for (char c : s) w += c >= ' ' && c < 127 ? mid_adv_[c - ' '] : mid_font_w_;
+  return w;
+}
+void ScreenRecoveryUI::MidT(int x, int y, const std::string& s) const {
+  if (!mid_font_w_) {
+    TText(x, y, s, true);
+    return;
+  }
+  auto* self = const_cast<ScreenRecoveryUI*>(this);
+  std::swap(self->theme_font_, self->mid_font_);
+  std::swap(self->theme_font_w_, self->mid_font_w_);
+  std::swap(self->theme_font_h_, self->mid_font_h_);
+  const int x0 = x;
+  TextRun(true, x, y, x, 0, s);
+  for (char c : s) {
+    if (c < ' ' || c >= 127) continue;
+    TText(x - mid_left_[c - ' '], y, std::string(1, c), false);
+    x += mid_adv_[c - ' '];
+  }
+  TextRun(false, x0, y, x, theme_font_h_, s);
+  std::swap(self->theme_font_, self->mid_font_);
+  std::swap(self->theme_font_w_, self->mid_font_w_);
+  std::swap(self->theme_font_h_, self->mid_font_h_);
+}
+int ScreenRecoveryUI::NameW(const std::string& s) const {
+  if (!name_font_w_) return static_cast<int>(s.size()) * TCW();
+  int w = 0;
+  for (char c : s) w += c >= ' ' && c < 127 ? name_adv_[c - ' '] : name_font_w_;
+  return w;
+}
+void ScreenRecoveryUI::NameT(int x, int y, const std::string& s) const {
+  if (!name_font_w_) {
+    TText(x, y, s, true);
+    return;
+  }
+  auto* self = const_cast<ScreenRecoveryUI*>(this);
+  std::swap(self->theme_font_, self->name_font_);
+  std::swap(self->theme_font_w_, self->name_font_w_);
+  std::swap(self->theme_font_h_, self->name_font_h_);
+  const int x0 = x;
+  TextRun(true, x, y, x, 0, s);
+  for (char c : s) {
+    if (c < ' ' || c >= 127) continue;
+    TText(x - name_left_[c - ' '], y, std::string(1, c), false);
+    x += name_adv_[c - ' '];
+  }
+  TextRun(false, x0, y, x, theme_font_h_, s);
+  std::swap(self->theme_font_, self->name_font_);
+  std::swap(self->theme_font_w_, self->name_font_w_);
+  std::swap(self->theme_font_h_, self->name_font_h_);
+}
 int ScreenRecoveryUI::BigH(int cell) const { return big_font_w_ ? big_font_h_ : cell * 7; }
 void ScreenRecoveryUI::BigT(int x, int y, const std::string& s, int cell, bool dots) const {
   if (!big_font_w_) {
@@ -72,11 +127,14 @@ void ScreenRecoveryUI::BigT(int x, int y, const std::string& s, int cell, bool d
   std::swap(self->theme_font_, self->big_font_);
   std::swap(self->theme_font_w_, self->big_font_w_);
   std::swap(self->theme_font_h_, self->big_font_h_);
+  const int x0 = x;
+  TextRun(true, x, y, x, 0, s);
   for (char c : s) {
     if (c < ' ' || c >= 127) continue;
     TText(x - big_left_[c - ' '], y, std::string(1, c), false);
     x += big_adv_[c - ' '];
   }
+  TextRun(false, x0, y, x, theme_font_h_, s);
   std::swap(self->theme_font_, self->big_font_);
   std::swap(self->theme_font_w_, self->big_font_w_);
   std::swap(self->theme_font_h_, self->big_font_h_);
@@ -85,6 +143,14 @@ void ScreenRecoveryUI::BigT(int x, int y, const std::string& s, int cell, bool d
 static inline void Col(theme::Rgb c) { gr_color(c.r, c.g, c.b, 255); }
 static inline theme::Rgb StateTint(const theme::Theme& t, int state) {
   return state == 1 ? t.accent : state == 2 ? t.ok : state == 3 ? t.danger : t.idle;
+}
+// Like Fit, but a cut falls between words, never inside one.
+static std::string FitWords(const std::string& s, int px, int cw) {
+  const size_t n = static_cast<size_t>(std::max(0, px / std::max(1, cw)));
+  if (s.size() <= n) return s;
+  if (n <= 3) return s.substr(0, n);
+  const size_t sp = s.rfind(' ', n - 3);
+  return (sp == std::string::npos || sp == 0 ? s.substr(0, n - 3) : s.substr(0, sp)) + "...";
 }
 static std::string Fit(const std::string& s, int px, int cw) {
   const size_t n = static_cast<size_t>(std::max(0, px / std::max(1, cw)));
@@ -181,11 +247,44 @@ void ScreenRecoveryUI::DrawBackArrow(bool selected) const {
 void ScreenRecoveryUI::DrawPageHeaderThemed(bool back, bool back_selected) {
   const theme::Theme& t = theme_;
   DrawStatusBar();
-  if (!page_img_ && title_img_) {
+  // Headline mode: the page name, else the theme title, both in display type
+  // (the backdrop then carries no baked title: build.py leaves it out).
+  const bool headline = t.page_name && (t.page_name_set || !page_img_);
+  const std::string head = !page_name_.empty() ? page_name_ : t.title_text;
+  if (!headline && !page_img_ && title_img_) {
     // Pre-rendered title, shifted right of the back arrow.
     const int x = back ? kBackX + kBackSize + 16 : 0;
     const int w = std::min<int>(gr_get_width(title_img_.get()), 1080 - x);
     DrawSurface(title_img_.get(), 0, 0, w, std::min<int>(gr_get_height(title_img_.get()), 244), x, 150);
+  }
+  if (headline && !head.empty()) {
+    // Sub page: the page name is the headline, in the theme's display type.
+    const int x = back ? kBackX + kBackSize + 40 : 60, room = 1040 - x;
+    const std::string name = t.page_upper ? Upper(head) : head;
+    Col(t.ink);
+    const bool ask = name.back() == '?';
+    if (!ask && big_font_w_ && BigW(name, 0) <= room && BigH(0) <= 230) {
+      BigT(x, 273 - BigH(0) / 2, name, 0, false);
+    } else if (!ask && name_font_w_ && NameW(name) <= room) {
+      NameT(x, 273 - name_font_h_ / 2, name);  // a step down: still display type
+    } else if (mid_font_w_ && MidW(name) <= room) {
+      MidT(x, 273 - mid_font_h_ / 2, name);
+    } else {
+      // Two lines by words in the largest type that fits them; never cut.
+      const size_t sp = name.find(' ', name.size() / 2) != std::string::npos ? name.find(' ', name.size() / 2) : name.rfind(' ');
+      const std::string a1 = sp == std::string::npos ? name : name.substr(0, sp);
+      const std::string a2 = sp == std::string::npos ? "" : name.substr(sp + 1);
+      if (mid_font_w_ && MidW(a1) <= room && MidW(a2) <= room && 2 * mid_font_h_ <= 240) {
+        MidT(x, 273 - mid_font_h_ + 4, a1);
+        MidT(x, 273 - 4, a2);
+      } else {
+        const int cols = std::max(1, room / std::max(1, TCW()));
+        const int n = static_cast<int>(name.size() + cols - 1) / cols;
+        for (int i = 0; i < n; ++i) TText(x, 273 - n * (TCH() + 4) / 2 + i * (TCH() + 4), name.substr(i * cols, cols), true);
+      }
+    }
+    Col(t.rim);
+    gr_fill(52, 396, 1028, 396 + std::max(1, t.rim_width));
   } else if (!page_img_) {
     const int x = back ? kBackX + kBackSize + 40 : 60;
     Col(t.ink);
@@ -362,6 +461,58 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     case theme::Activity::Slab: {
       if (!baked || a.state) Patch(r.x, r.y, r.x + r.w, r.y + r.h, body);
       int y = r.y + 30;
+      if (r.h < 480 && mid_font_w_ && big_font_w_) {
+        // Short poster slab (sub pages): state and percent in display type,
+        // the step on one line, the bar, the USB line beside the console button.
+        const int w = r.w - 80;
+        Col(ink);
+        const bool done = a.state != 3 && a.show_percent && a.percent >= 100;
+        MidT(r.x + 40, y - 6, done ? "DONE" : Upper(a.label));
+        if (!pct.empty()) MidT(r.x + r.w - 40 - MidW(pct), y - 6, pct);
+        y += mid_font_h_ - 2;
+        Col(mute);
+        TText(r.x + 40, y, FitWords(a.detail, w, cw), false);
+        live_bar_ = { r.x + 40, y + ch + 22, w, 16 };
+        Col(ink);
+        MidT(r.x + 40, r.y + r.h - mid_font_h_ - 18, Upper(adb));
+        break;
+      }
+      if (r.h >= 480 && mid_font_w_ && big_font_w_) {
+        // Poster slab (big_font + mid_font): the word or percent, the step in
+        // display type (two lines at most), the bar, then the USB line in display type.
+        const std::string big = !pct.empty() ? pct : Upper(a.label) + ".";
+        Col(a.state ? ink : t.mute);
+        BigT(r.x + 40, y, big, 1, false);
+        y += BigH(1) + 8;
+        const int w = r.w - 80;
+        std::string line = a.state ? Upper(a.detail.empty() ? a.label : a.detail) : "";
+        Col(ink);
+        for (int n = 0; n < 2 && !line.empty(); ++n) {
+          size_t cut = line.size();
+          while (cut > 0 && MidW(line.substr(0, cut)) > w) {
+            const size_t sp = line.rfind(' ', cut - 1);
+            cut = sp == std::string::npos || sp == 0 ? cut - 1 : sp;
+          }
+          if (n == 1 && cut < line.size()) {
+            while (cut > 0 && MidW(line.substr(0, cut) + "...") > w) --cut;
+            MidT(r.x + 40, y, line.substr(0, cut) + "...");
+            line.clear();
+          } else {
+            MidT(r.x + 40, y, line.substr(0, cut));
+            line = cut < line.size() ? line.substr(line[cut] == ' ' ? cut + 1 : cut) : "";
+          }
+          y += mid_font_h_ - 4;
+        }
+        if (!a.state) {
+          Col(mute);
+          TText(r.x + 40, y, Fit(a.detail, w, cw), false);
+          y += ch + 16;
+        }
+        live_bar_ = { r.x + 40, y + 12, w, 20 };
+        Col(ink);
+        MidT(r.x + 40, std::min(r.y + r.h - mid_font_h_ - 20, live_bar_.y + 48), Upper(adb));
+        break;
+      }
       if (r.h >= 480) {
         const std::string big = !pct.empty() ? pct : Upper(a.label).substr(0, 8);
         const int cell = std::max(4, std::min(26, (r.w - 80) / std::max(1, BigWidth(big, 1))));
@@ -474,7 +625,11 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     Rim(c.x, c.y, c.w, c.h, rr, 2, console_open_ ? t.accent : Mix(body, t.ink, 1, 3));
     const theme::Rgb pill = console_open_ ? t.sel : Mix(body, t.ink, 1, 8);
     Col(theme::Readable(on_body && !console_open_ ? t.bg : t.ink, pill, 3.0));
-    TCenter(c.x + c.w / 2, c.y + (c.h - ch) / 2, ">_ Console", true);
+    // The label fits inside the pill with 16 px each side, or gets shorter.
+    std::string label = ">_ Console";
+    if (static_cast<int>(label.size()) * cw > c.w - 32) label = "Console";
+    if (static_cast<int>(label.size()) * cw > c.w - 32) label = ">_";
+    TCenter(c.x + c.w / 2, c.y + (c.h - ch) / 2, label, true);
   }
 }
 
@@ -613,15 +768,160 @@ void ScreenRecoveryUI::DrawInstallThemed() {
       Col(error ? t.danger : t.ink);
       BigT(540 - BigW(big, cell) / 2, 560, big, cell, t.big_dots);
       Col(t.text);
-      TCenter(540, 560 + BigH(cell) + 60, Fit(Upper(step), 960, cw), true);
+      // The step under the number, two lines at most, cut only between words;
+      // the bar and the warning follow it (no empty band).
+      const std::string s = determinate && percent >= 100 && !error ? "DONE" : Upper(step);
+      const size_t cols = static_cast<size_t>(960 / std::max(1, cw));
+      int ty = 560 + BigH(cell) + 60;
+      std::string first = s, second;
+      if (s.size() > cols) {
+        size_t sp = s.rfind(' ', cols);
+        if (sp == std::string::npos || sp == 0) sp = cols;
+        first = s.substr(0, sp);
+        second = FitWords(s.substr(sp + (s[sp] == ' ' ? 1 : 0)), 960, cw);
+        if (second.find(' ') == std::string::npos) second.clear();  // a lone fragment says nothing
+      }
+      TCenter(540, ty, first, true);
+      if (!second.empty()) TCenter(540, ty += ch + 16, second, true);
+      const int bar_y = ty + ch + 80;
       // Segmented bar: 20 opaque blocks.
       for (int k = 0; k < 20; ++k) {
         Col(determinate && k < percent / 5 ? t.accent : t.track);
-        gr_fill(90 + k * 46, 1240, 90 + k * 46 + 36, 1330);
+        gr_fill(90 + k * 46, bar_y, 90 + k * 46 + 36, bar_y + 90);
       }
       Col(t.danger);
-      TCenter(540, 1400, "DO NOT POWER OFF", true);
+      const std::string warn = determinate && percent >= 100 ? "" : "DO NOT POWER OFF";
+      if (mid_font_w_) MidT(540 - MidW(warn) / 2, bar_y + 130, warn);
+      else TCenter(540, bar_y + 160, warn, true);
       break;
     }
   }
+}
+
+// ---- Sub page rows and headings (docs/THEMES.md "Sub pages").
+// Row box (x, y, w, h) is the stock menu bar, so touch rows stay unchanged.
+void ScreenRecoveryUI::DrawRowThemed(int x, int y, int w, int h, int kind) const {
+  using namespace style;
+  const theme::Theme& t = theme_;
+  if (y + h > 2400) h = 2400 - y;
+  if (w <= 0 || h <= 0) return;
+  switch (t.row_style) {
+    case theme::RowStyle::Card:
+      return DrawCardThemed(x, y, w, h, kind);
+    case theme::RowStyle::List: {
+      // Full-bleed row between the screen margins, hairline below.
+      const int l = 0, r = 1080;
+      const theme::Rgb body = RowGround(kind);
+      Patch(l, y, r, y + h, body);
+      Col(t.rim);
+      gr_fill(l, y + h - std::max(1, t.rim_width), r, y + h);
+      break;
+    }
+    case theme::RowStyle::Flat: {
+      if (kind) {
+        Col(kind >= 3 ? t.danger : t.accent);
+        gr_fill(x, y + 12, x + 8, y + h - 12);
+      }
+      break;
+    }
+  }
+}
+
+theme::Rgb ScreenRecoveryUI::RowGround(int kind) const {
+  const theme::Theme& t = theme_;
+  if (t.row_style == theme::RowStyle::Flat) return t.bg;
+  switch (kind) {
+    case 1: return t.sel;
+    case 2: return t.press;
+    case 3: return t.dsel;
+    case 4: return t.dpress;
+    default: return t.row_style == theme::RowStyle::List ? t.bg : t.surface;
+  }
+}
+
+// Title of a plain row in the theme's type, the marker at its right end.
+void ScreenRecoveryUI::DrawRowTextThemed(int x, int y, int w, int h, const std::string& item, bool selected) const {
+  const theme::Theme& t = theme_;
+  const int pad = t.row_style == theme::RowStyle::List ? 64 - x : 40;
+  const theme::Rgb ground = RowGround(selected ? 1 : 0);
+  int idx = -1;
+  for (size_t i = 0; i < page_items_.size(); ++i)
+    if (page_items_[i] == item) idx = static_cast<int>(i);
+  // "Label     value" rows (Settings): the value takes the marker's place.
+  std::string title = item, value;
+  if (const size_t gap = item.find("  "); gap != std::string::npos && gap > 0) {
+    const size_t v = item.find_first_not_of(' ', gap);
+    if (v != std::string::npos) title = item.substr(0, gap), value = item.substr(v);
+  }
+  std::string marker;
+  if (!value.empty()) marker = value;
+  else if (t.row_marker == theme::RowMarker::Chevron) marker = ">";
+  else if (t.row_marker == theme::RowMarker::Index && idx >= 0)
+    marker = (idx + 1 < 10 ? "0" : "") + std::to_string(idx + 1);
+  const int right = (t.row_style == theme::RowStyle::List ? 1080 - 40 : x + w - 40);
+  const int mw = static_cast<int>(marker.size()) * TCW();
+  if (!marker.empty()) {
+    Col(theme::Readable(selected ? t.ink : t.mute, ground));
+    TText(right - mw, y + (h - TCH()) / 2, marker, false);
+  }
+  // File and path names keep their case.
+  const bool name_like = title.find('.') != std::string::npos || (!title.empty() && (title[0] == '/' || title.back() == '/'));
+  const std::string text = t.row_upper && !name_like ? Upper(title) : title;
+  const int room = right - (x + pad) - (mw ? mw + 24 : 0);
+  Col(theme::Readable(selected ? t.ink : t.text, ground));
+  if (t.row_display && mid_font_w_ && MidW(text) <= room && mid_font_h_ <= h - 8) {
+    MidT(x + pad, y + (h - mid_font_h_) / 2, text);
+  } else {
+    TText(x + pad, y + (h - TCH()) / 2, Fit(text, room, TCW()), selected);
+  }
+}
+
+// Header lines of a sub page under the headline. The first line already
+// shown as the page name is skipped; a question reads in ink, the rest mute.
+int ScreenRecoveryUI::DrawPageHeadings(int x, int y, const std::vector<std::string>& headers) const {
+  const theme::Theme& t = theme_;
+  int dy = 0;
+  const int cols = std::max(8, (1080 - 2 * x) / std::max(1, TCW()));
+  for (size_t i = 0; i < headers.size(); ++i) {
+    std::string h = headers[i];
+    if (i == 0 && !page_name_.empty() && h.rfind(page_name_, 0) == 0) {
+      // "Mount / unmount  -  2 of 8 mounted" keeps "2 of 8 mounted".
+      const size_t dash = h.find("  -  ");
+      if (dash == std::string::npos) continue;
+      h = h.substr(dash + 5);
+    }
+    const bool ask = h.find('?') != std::string::npos;
+    Col(ask ? t.ink : t.accent2);
+    // Word wrap; a word longer than a line (a file name) is broken.
+    size_t at = 0;
+    while (at < h.size()) {
+      size_t n = std::min(h.size() - at, static_cast<size_t>(cols));
+      if (at + n < h.size()) {
+        const size_t sp = h.rfind(' ', at + n);
+        if (sp != std::string::npos && sp > at) n = sp - at;
+      }
+      TText(x, y + dy, h.substr(at, n), ask);
+      dy += TCH() + 8;
+      at += n;
+      while (at < h.size() && h[at] == ' ') ++at;
+    }
+  }
+  return dy ? dy + 8 : 0;
+}
+
+// A short first header names the page ("Advanced", "Mount / unmount" is too
+// long only when it carries counts); questions and paths are not names.
+std::string ScreenRecoveryUI::PageNameOf(const std::vector<std::string>& headers) {
+  if (headers.empty()) return {};
+  std::string h = headers[0];
+  if (h.rfind("Choose a package", 0) == 0) return "Install";  // the package picker
+  if (const size_t dash = h.find("  -  "); dash != std::string::npos) h = h.substr(0, dash);
+  // "Mount / unmount" reads as "Mount" in a headline.
+  if (const size_t sl = h.find(" / "); sl != std::string::npos && h.size() > 12) h = h.substr(0, sl);
+  // A short question is the headline of a confirm dialog.
+  const bool ask = !h.empty() && h.back() == '?';
+  if (h.empty() || h.size() > (ask ? 28u : 18u) || h.find(':') != std::string::npos || h[0] == '/') return {};
+  for (size_t i = 0; i < h.size(); ++i)  // a path, not a name
+    if (h[i] == '/' && i + 1 < h.size() && h[i + 1] != ' ') return {};
+  return h;
 }

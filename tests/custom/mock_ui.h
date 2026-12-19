@@ -101,7 +101,15 @@ struct ScreenRecoveryUI {
     cairo_move_to(ctx,x,y+40);
     cairo_show_text(ctx,text.c_str());
   }
+  // A run of glyphs drawn one by one (proportional big/mid type) is one span.
+  bool in_run_ = false;
+  void TextRun(bool begin, int x, int y, int r, int h, const std::string& s) const {
+    auto* self = const_cast<ScreenRecoveryUI*>(this);
+    self->in_run_ = begin;
+    if (!begin) spans_note(x, y, r, s, h, false);
+  }
   void spans_note(int x,int y,int r,const std::string& t,int h,bool bold=false) const {
+    if (in_run_) return;
     const_cast<ScreenRecoveryUI*>(this)->spans.push_back({x,y,r,t,h,bold,r>1080||y+h>2400,{cur_rgb[0],cur_rgb[1],cur_rgb[2]}});
   }
   void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
@@ -208,6 +216,13 @@ struct ScreenRecoveryUI {
   void DrawCardThemed(int x, int y, int w, int h, int kind) const;
   void DrawBackArrow(bool selected) const;
   void DrawPageHeaderThemed(bool back, bool back_selected);
+  void DrawRowThemed(int x, int y, int w, int h, int kind) const;
+  theme::Rgb RowGround(int kind) const;
+  void DrawRowTextThemed(int x, int y, int w, int h, const std::string& item, bool selected) const;
+  int DrawPageHeadings(int x, int y, const std::vector<std::string>& headers) const;
+  static std::string PageNameOf(const std::vector<std::string>& headers);
+  std::string page_name_;
+  std::vector<std::string> page_items_;
   void DrawSelection(const theme::Rect& r) const;
   void DrawHomeItem(int i, const theme::Rect& r, bool selected);
   void DrawConsoleButtonThemed(const theme::Rect& r) const;
@@ -225,6 +240,16 @@ struct ScreenRecoveryUI {
   int BigW(const std::string& s, int cell) const;
   int BigH(int cell) const;
   void BigT(int x, int y, const std::string& s, int cell, bool dots) const;
+  Surface mid_font_;
+  int mid_font_w_ = 0, mid_font_h_ = 0;
+  std::vector<int> mid_left_, mid_adv_;
+  int MidW(const std::string& s) const;
+  void MidT(int x, int y, const std::string& s) const;
+  Surface name_font_;
+  int name_font_w_ = 0, name_font_h_ = 0;
+  std::vector<int> name_left_, name_adv_;
+  int NameW(const std::string& s) const;
+  void NameT(int x, int y, const std::string& s) const;
   bool console_open_ = false;
   double console_px_ = 0;
   std::string console_title_ = "CONSOLE";

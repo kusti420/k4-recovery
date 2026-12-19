@@ -181,6 +181,7 @@ static void LiveCheck(ScreenRecoveryUI& ui, const std::string& id, const char* p
             const std::string key = h.what + "@" + std::to_string(h.box.x) + "," + std::to_string(h.box.y);
             if (!seen.insert(key).second) continue;
             ++live_hits;
+            if (art::Strict(id)) ++art::strict_hits;
             fprintf(stderr, "live %s %s [%s %d%%]: text on a busy or moving ground \"%s\" at %d,%d %dx%d\n", id.c_str(), page,
                     st.step, int(st.p * 100), h.what.c_str(), h.box.x, h.box.y, h.box.w, h.box.h);
           }
@@ -226,10 +227,10 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   ui.home.dashboard = true;
   LiveCheck(ui, id, "home", true, [&] { ui.DrawDashboard(); });
   ui.home.dashboard = false;
-  LiveCheck(ui, id, "install", false, [&] { ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
+  LiveCheck(ui, id, "install", false, [&] { ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
   LiveCheck(ui, id, "page", false, [&] { SubPage(ui); });
   ui.console_open_ = true;
-  LiveCheck(ui, id, "console", false, [&] { ui.console_read_at_ = 0; ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
+  LiveCheck(ui, id, "console", false, [&] { ui.console_read_at_ = 0; ui.DrawBackdrop(); ui.page_name_ = "Console"; ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
   ui.console_open_ = false;
   ui.home.dashboard = true;
   auto corner = [&](const char* page, bool home, auto draw) {
@@ -242,9 +243,9 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
     cairo_surface_flush(buffer.get());
     Surface bare(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
     { cairo_t* c = cairo_create(bare.get()); cairo_set_source_surface(c, buffer.get(), 0, 0); cairo_paint(c); cairo_destroy(c); }
-    const auto hits = art::Check(bare.get(), ui.spans, ui.icons);
     ui.spans.clear(); ui.icons.clear();
     Clear(); draw();
+    const auto hits = art::Check(bare.get(), ui.spans, ui.icons, buffer.get());
     art::Report(buffer.get(), hits, id, page);
   };
   corner("home", true, [&] { ui.DrawDashboard(); });
@@ -284,14 +285,14 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
 
   ui.home.dashboard = false;
   ui.last_step_ = "Verifying update package";
-  Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
+  Clear(); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
   ui.last_step_ = "Installing system (2.1 / 6.0 GiB)";
-  corner("install", false, [&] { ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
-  Bench(id, "install", [&] { Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
+  corner("install", false, [&] { ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
+  Bench(id, "install", [&] { Clear(); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
   CheckCamera("install");
   Save(out, id, "install");
   ui.progressBarType = ScreenRecoveryUI::INDETERMINATE;
-  Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
+  Clear(); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
   Bench(id, "anim spinner", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(true); });
 
   ui.progressBarType = ScreenRecoveryUI::EMPTY;
@@ -302,9 +303,9 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
 
   ui.console_open_ = true;
   ui.console_read_at_ = 0;
-  corner("console", false, [&] { ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
+  corner("console", false, [&] { ui.DrawBackdrop(); ui.page_name_ = "Console"; ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
   ui.console_read_at_ = 0;
-  Bench(id, "console", [&] { Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
+  Bench(id, "console", [&] { Clear(); ui.DrawBackdrop(); ui.page_name_ = "Console"; ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
   CheckCamera("console");
   Save(out, id, "console");
   ui.console_open_ = false;
@@ -373,6 +374,7 @@ int main(int argc, char** argv) {
     abort();
   }
   art::Summary();
+  art::StrictExit();
   printf("live overlap: %ld hits\n", live_hits);
   if (getenv("ART_STRICT") && live_hits) abort();
   if (getenv("ART_STRICT") && art::Total("decor") + art::Total("contrast") + art::Total("clip") + art::Total("grid") + art::Total("baseline")) abort();

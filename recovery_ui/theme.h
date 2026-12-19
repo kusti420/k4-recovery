@@ -49,6 +49,10 @@ enum class Activity { Card, Slab, Statusbar, Sheet, ConsoleTail, Ring };
 enum class Install { Ring, Steps, Big, Sheet };
 enum class Backdrop { Solid, Gradient, Image };
 enum class Select { Glow, Rim, Bar, Sprite };
+// Sub page rows: card (rounded boxes), list (full-bleed rows on hairlines),
+// flat (no box; selection is a bar). Marker at the right end of a row.
+enum class RowStyle { Card, List, Flat };
+enum class RowMarker { None, Chevron, Index };
 
 struct Named { const char* name; int value; };
 constexpr Named kLayouts[] = { { "grid-tiles", 0 }, { "single-list", 1 }, { "card-stack", 2 },
@@ -60,6 +64,8 @@ constexpr Named kActivities[] = { { "card", 0 }, { "slab", 1 }, { "statusbar", 2
 constexpr Named kInstalls[] = { { "ring", 0 }, { "steps", 1 }, { "big", 2 }, { "sheet", 3 } };
 constexpr Named kBackdrops[] = { { "solid", 0 }, { "gradient", 1 }, { "image", 2 } };
 constexpr Named kSelects[] = { { "glow", 0 }, { "rim", 1 }, { "bar", 2 }, { "sprite", 3 } };
+constexpr Named kRowStyles[] = { { "card", 0 }, { "list", 1 }, { "flat", 2 } };
+constexpr Named kRowMarkers[] = { { "none", 0 }, { "chevron", 1 }, { "index", 2 } };
 
 struct Theme {
   std::string id = "default", name, dir;
@@ -68,6 +74,12 @@ struct Theme {
   Install install = Install::Ring;
   Backdrop backdrop = Backdrop::Gradient;
   Select select = Select::Glow;
+  // Sub pages (docs/THEMES.md "Sub pages"): the header shows the page name
+  // (page_title = name) or the theme title; rows; type of the row titles.
+  RowStyle row_style = RowStyle::Card;
+  RowMarker row_marker = RowMarker::Chevron;
+  // page_title defaults to name, or to theme when page_image bakes the title.
+  bool page_name = true, page_name_set = false, page_upper = false, row_display = false, row_upper = false;
   // Palette.
   Rgb bg{ 0, 0, 0 }, bg2{ 18, 10, 9 }, surface{ 34, 34, 38 }, surface2{ 24, 24, 27 },
       rim{ 48, 48, 54 }, ink{ 255, 255, 255 }, text{ 216, 216, 216 }, mute{ 150, 140, 138 },
@@ -88,7 +100,7 @@ struct Theme {
   // Text drawn by the engine when the theme has no title sprite.
   std::string title_text = "Recovery", subtitle_text;
   // Optional assets, paths relative to dir.
-  std::string home_image, home_sel_image, page_image, title_image, font, big_font, tiles;
+  std::string home_image, home_sel_image, page_image, title_image, font, big_font, mid_font, name_font, tiles;
   // Layout parameters (0 = preset default).
   int cols = 0, top = 0, item_h = 0, gap = -1, margin = -1;
   Rect activity_rect, console_rect;
@@ -195,7 +207,7 @@ inline bool Parse(const std::string& text, Theme* t) {
   std::map<std::string, std::string*> assets{ { "home_image", &t->home_image },
                                               { "home_sel_image", &t->home_sel_image },
                                               { "page_image", &t->page_image }, { "font", &t->font },
-                                              { "big_font", &t->big_font },
+                                              { "big_font", &t->big_font }, { "mid_font", &t->mid_font }, { "name_font", &t->name_font },
                                               { "title_image", &t->title_image } };
   // Unset sub page card colours derive from the palette, not the default theme.
   if (!kv.count("sel") && kv.count("surface")) {
@@ -255,6 +267,19 @@ inline bool Parse(const std::string& text, Theme* t) {
       t->title_text = v.substr(0, 40);
     } else if (k == "subtitle_text") {
       t->subtitle_text = v.substr(0, 60);
+    } else if (k == "row_style") {
+      if (!ParseEnum(v, kRowStyles, &t->row_style)) bad(k, v);
+    } else if (k == "row_marker") {
+      if (!ParseEnum(v, kRowMarkers, &t->row_marker)) bad(k, v);
+    } else if (k == "page_title") {
+      if (v == "name" || v == "theme") t->page_name = v == "name", t->page_name_set = true;
+      else bad(k, v);
+    } else if (k == "page_case" || k == "row_case") {
+      if (v == "upper" || v == "as-is") (k == "page_case" ? t->page_upper : t->row_upper) = v == "upper";
+      else bad(k, v);
+    } else if (k == "row_font") {
+      if (v == "display" || v == "body") t->row_display = v == "display";
+      else bad(k, v);
     } else if (k == "layout") {
       if (!ParseEnum(v, kLayouts, &t->layout)) bad(k, v);
     } else if (k == "activity") {

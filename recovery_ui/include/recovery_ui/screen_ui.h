@@ -123,6 +123,8 @@ class Menu {
   virtual bool IsDashboard() const { return false; }
   // Text of an item, empty for menus without text items (no RTTI on device).
   virtual std::string TextItem(size_t /* index */) const { return {}; }
+  // Header lines of a text menu, empty for graphic menus.
+  virtual std::vector<std::string> TextHeaders() const { return {}; }
   virtual void SetMenuHeight(int height) = 0;
   // Moves a scrollable menu by |dy| screen pixels (finger down shows earlier items).
   // Returns false when nothing moved: not scrollable, or already at that end.
@@ -197,6 +199,7 @@ class TextMenu : public Menu {
   //                                 ...
   const std::vector<std::string>& text_headers() const;
   std::string TextItem(size_t index) const override;
+  std::vector<std::string> TextHeaders() const override { return text_headers_; }
 
   // Checks if the menu items fit vertically on the screen. Returns true and set the
   // |cur_selection_str| if the items exceed the screen limit.
@@ -594,6 +597,13 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawCardThemed(int x, int y, int w, int h, int kind) const;
   void DrawBackArrow(bool selected) const;
   void DrawPageHeaderThemed(bool back, bool back_selected);
+  void DrawRowThemed(int x, int y, int w, int h, int kind) const;
+  theme::Rgb RowGround(int kind) const;
+  void DrawRowTextThemed(int x, int y, int w, int h, const std::string& item, bool selected) const;
+  int DrawPageHeadings(int x, int y, const std::vector<std::string>& headers) const;
+  static std::string PageNameOf(const std::vector<std::string>& headers);
+  std::string page_name_;
+  std::vector<std::string> page_items_;
   void DrawSelection(const theme::Rect& r) const;
   void DrawHomeItem(int i, const theme::Rect& r, bool selected);
   void DrawConsoleButtonThemed(const theme::Rect& r) const;
@@ -613,6 +623,23 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   int BigW(const std::string& s, int cell) const;
   int BigH(int cell) const;
   void BigT(int x, int y, const std::string& s, int cell, bool dots) const;
+  // Optional mid-size display type (theme key mid_font) for slab lines and page names.
+  GRFont* mid_font_ = nullptr;
+  int mid_font_w_ = 0, mid_font_h_ = 0;
+  std::vector<int> mid_left_, mid_adv_;
+  int MidW(const std::string& s) const;
+  // Host tests group glyph-by-glyph type into one text span; nothing on the phone.
+  void TextRun(bool, int, int, int, int, const std::string&) const {}
+  void MidT(int x, int y, const std::string& s) const;
+  // Optional page-name type (theme key name_font).
+  GRFont* name_font_ = nullptr;
+  int name_font_w_ = 0, name_font_h_ = 0;
+  std::vector<int> name_left_, name_adv_;
+  int NameW(const std::string& s) const;
+  // Host tests group glyph-by-glyph type into one text span; nothing on the phone.
+  void TextRun(bool, int, int, int, int, const std::string&) const {}
+  void NameT(int x, int y, const std::string& s) const;
+  // Name of the page in the header (themes with page_name).
   bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);
 

@@ -54,6 +54,7 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
     ui.console_lines_.clear();
     ui.console_scroll_ = 0;
     ui.console_px_ = p.scroll_px;
+    ui.page_name_ = "Console";
     ui.DrawPageHeader(true, false);
     ui.DrawConsole();
     ui.progressBarType = ScreenRecoveryUI::EMPTY;
@@ -62,21 +63,36 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
     return;
   }
   const bool menu = !p.items.empty();
+  // As draw_menu_and_text_buffer_locked: page name and items for the header and markers.
+  ui.page_name_ = menu ? ScreenRecoveryUI::PageNameOf(p.headers) : "";
+  ui.page_items_ = p.items;
   ui.DrawPageHeader(menu, menu && p.selection == -1);
-  // Header x = margin_width_ (at least 40) + kMenuIndent, as on the phone.
+  // x = margin_width_ (at least 40) + kMenuIndent, as on the phone.
   int y = kPageTop, x = 40 + 24;
-  if (!menu && p.progress < 0) ui.DrawCard(24, y - 16, 1032, kActivityTop - y - 8, 0);
   // Headers wrap like DrawWrappedTextLines: (width - 2x) / char width columns.
   // Menu headers use the menu font (MenuDrawFunctions::DrawWrappedTextLines).
   const size_t hcols = (1080 - x * 2) / ui.menu_char_width_;
-  for (auto& h : p.headers)
-    for (size_t at = 0; at < h.size(); at += hcols) {
-      // The phone's colour (ScreenRecoveryUI::SetColor): accent2 when themed.
-      if (ui.theme_.is_default()) gr_color(0xff, 0x71, 0x4a, 255);
-      else gr_color(ui.theme_.accent2.r, ui.theme_.accent2.g, ui.theme_.accent2.b, 255);
-      ui.MenuText(x, y + kPad / 2, h.substr(at, hcols), false);
-      y += kCharH + kPad;
-    }
+  if (!ui.theme_.is_default() && !p.headers.empty()) {
+    y += ui.DrawPageHeadings(x, y, p.headers);
+  } else {
+    // As MenuDrawFunctions::DrawWrappedTextLines: break at the last space.
+    for (auto& h : p.headers)
+      for (size_t at = 0; at < h.size();) {
+        std::string sub = h.substr(at, hcols + 1);
+        if (sub.size() <= hcols) {
+          at += sub.size();
+        } else if (const size_t sp = sub.find_last_of(' '); sp != std::string::npos) {
+          sub.resize(sp);
+          at += sp + 1;
+        } else {
+          sub.resize(hcols);
+          at += hcols;
+        }
+        gr_color(0xff, 0x71, 0x4a, 255);
+        ui.MenuText(x, y + kPad / 2, sub, false);
+        y += kCharH + kPad;
+      }
+  }
   if (menu) {
     const int start = y + 12;
     y += 12;
@@ -84,11 +100,14 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
       const bool sel = static_cast<int>(i) == p.selection;
       const bool danger = p.items[i].find("Format") != std::string::npos;
       const int kind = sel ? (p.long_press ? 2 : 1) + (danger ? 2 : 0) : 0;
-      ui.DrawCard(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, kind);
+      if (ui.theme_.is_default()) ui.DrawCard(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, kind);
+      else ui.DrawRowThemed(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, kind);
       // Touch row from SelectMenu for the card centre must be this item.
       assert((y + kItemH / 2 - start) / (kItemH + kSpacing) == static_cast<int>(i));
       ui.DrawMenuRow(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, p.items[i], sel);
-      cards.push_back({kPad + x, y, 1080 - (kPad + x), y + kItemH});
+      // List rows are full-bleed: the row is the whole width.
+      if (!ui.theme_.is_default() && ui.theme_.row_style == theme::RowStyle::List) cards.push_back({40, y, 1080 - 32, y + kItemH});
+      else cards.push_back({kPad + x, y, 1080 - (kPad + x), y + kItemH});
       y += kItemH + kSpacing;
     }
     // The key hint line (key_nav.h) sits under the last row, above the panel.
@@ -103,6 +122,20 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   const size_t tcols = (1080 - 2 * 56) / ui.char_width_;  // text_cols_
   for (auto& l : p.log)
     for (size_t at = 0; at < l.size(); at += tcols) rows.push_back(l.substr(at, tcols));
+  if (!menu && p.progress < 0 && !rows.empty()) {
+    // As draw_menu_and_text_buffer_locked: a card sized to the log, from the top.
+    const size_t fit = std::max(1, (kActivityTop - 8 - y - 48) / kCharH);
+    if (rows.size() > fit) rows.erase(rows.begin(), rows.end() - fit);
+    ui.DrawCard(24, y - 16, 1032, static_cast<int>(rows.size()) * kCharH + 48, 0);
+    int ly = y + 8;
+    for (auto& r : rows) {
+      if (ui.theme_.is_default()) gr_color(196, 196, 196, 255);
+      else gr_color(ui.theme_.text.r, ui.theme_.text.g, ui.theme_.text.b, 255);
+      ui.DrawTextLine(56, ly, r, false);
+      ly += kCharH;
+    }
+    rows.clear();
+  }
   for (auto it = rows.rbegin(); it != rows.rend() && ty >= y; ++it, ty -= kCharH)
   {
     if (ui.theme_.is_default()) gr_color(196, 196, 196, 255);
@@ -173,6 +206,8 @@ int main(int argc, char** argv) {
       {"startup-touch", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/touch"},
       {"startup-decrypt", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/decrypt", false, true},
       {"advanced", {"Advanced"}, {"Settings", "Enter fastboot", "Activity logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
+      {"settings", {"Settings"}, {"Theme             Brutalist", "Clock             24 hour", "Brightness        80 %", "ADB               Off (running)", "Vibrate           On"}, {}, 2},
+      {"theme-picker", {"Theme", "Highlight to preview. Tap again or press power to keep."}, {"Default", "Brutalist", "Glassmorphism", "Terminal CLI", "Retro CRT"}, {}, 1},
       {"reboot", {"Reboot"}, {"Reboot system now", "Recovery", "Bootloader", "Power off"}},
       {"back-selected", {"Reboot"}, {"Reboot system now", "Recovery"}, {}, -1},
       {"logs", {}, {}, {"[    0.000] Starting recovery", "[    0.120] locale is [en-US]", "[    1.402] mounted /metadata", "...", "Left: prev | Center: close | Right: next  42%"}},
@@ -230,7 +265,7 @@ int main(int argc, char** argv) {
       cairo_t* c = cairo_create(bare.get()); cairo_set_source_surface(c, buffer.get(), 0, 0); cairo_paint(c); cairo_destroy(c);
       const auto spans = ui.spans;
       draw(ui, p);
-      art::Report(buffer.get(), art::Check(bare.get(), spans, {}), id.empty() ? "default" : id, std::string("pages-") + p.name);
+      art::Report(buffer.get(), art::Check(bare.get(), spans, {}, buffer.get()), id.empty() ? "default" : id, std::string("pages-") + p.name);
     }
     // No text may run past the right edge of the innermost card it starts in.
     for (auto& s : ui.spans) {
@@ -261,6 +296,7 @@ int main(int argc, char** argv) {
   }
   }
   art::Summary();
+  art::StrictExit();
   if (getenv("ART_STRICT") && art::Total("edge") + art::Total("contrast") + art::Total("clip") + art::Total("decor")) abort();
   assert(!overflow);
   if (corners::hits) {

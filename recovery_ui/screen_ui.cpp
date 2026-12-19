@@ -830,7 +830,8 @@ void ScreenRecoveryUI::DrawHighlightBar(int x, int y, int width, int height) con
     const int kind = last_color_ == UIElement::MENU_SEL_BG_ACTIVE ? 2
                      : last_color_ == UIElement::MENU_SEL_BG      ? 1
                                                                   : 0;
-    DrawCard(x, y, width, height, danger && kind ? kind + 2 : kind);
+    if (!theme_.is_default()) DrawRowThemed(x, y, width, height, danger && kind ? kind + 2 : kind);
+    else DrawCard(x, y, width, height, danger && kind ? kind + 2 : kind);
     return;
   }
   if (y + height > ScreenHeight())
@@ -1016,7 +1017,7 @@ struct FontFree {
 bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   theme::Theme t;
   std::unique_ptr<GRSurface> home, sel, page, title;
-  std::unique_ptr<GRFont, FontFree> font, big;
+  std::unique_ptr<GRFont, FontFree> font, big, mid, name;
   if (!id.empty() && id != "default") {
     const std::string dir = ThemeDir(id);
     std::string text;
@@ -1068,6 +1069,22 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
         return false;
       }
     }
+    if (!t.mid_font.empty()) {
+      GRFont* loaded = nullptr;
+      if (gr_init_font((dir + "/" + t.mid_font).c_str(), &loaded) == 0) mid.reset(loaded);
+      if (!mid || mid->char_width < 8 || mid->char_height < 16) {
+        LOG(ERROR) << "Theme " << id << ": bad mid font " << t.mid_font;
+        return false;
+      }
+    }
+    if (!t.name_font.empty()) {
+      GRFont* loaded = nullptr;
+      if (gr_init_font((dir + "/" + t.name_font).c_str(), &loaded) == 0) name.reset(loaded);
+      if (!name || name->char_width < 8 || name->char_height < 16) {
+        LOG(ERROR) << "Theme " << id << ": bad name font " << t.name_font;
+        return false;
+      }
+    }
   }
   if (theme_font_) {
     res_free_surface(theme_font_->texture);
@@ -1086,6 +1103,28 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   if (big_font_) {
     const GRSurface* tex = big_font_->texture;
     theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), big_font_w_, big_font_h_, &big_left_, &big_adv_);
+  }
+  if (mid_font_) {
+    res_free_surface(mid_font_->texture);
+    free(mid_font_);
+  }
+  mid_font_w_ = mid ? mid->char_width : 0;
+  mid_font_h_ = mid ? mid->char_height : 0;
+  mid_font_ = mid.release();
+  if (mid_font_) {
+    const GRSurface* tex = mid_font_->texture;
+    theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), mid_font_w_, mid_font_h_, &mid_left_, &mid_adv_);
+  }
+  if (name_font_) {
+    res_free_surface(name_font_->texture);
+    free(name_font_);
+  }
+  name_font_w_ = name ? name->char_width : 0;
+  name_font_h_ = name ? name->char_height : 0;
+  name_font_ = name.release();
+  if (name_font_) {
+    const GRSurface* tex = name_font_->texture;
+    theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), name_font_w_, name_font_h_, &name_left_, &name_adv_);
   }
   theme_ = t;
   home_img_ = std::move(home);
@@ -1264,12 +1303,14 @@ void ScreenRecoveryUI::draw_screen_locked() {
       gr_clear();
       pagesIdentical = false;
       DrawBackdrop();
+      page_name_ = "Install";
       DrawPageHeader(false, false);
       DrawInstallHero();
       DrawActivity();
       return;
     }
     draw_background_locked();
+    page_name_ = "Install";
     if (Styled()) DrawPageHeader(false, false);
     draw_foreground_locked();
     return;
@@ -1302,6 +1343,14 @@ void ScreenRecoveryUI::draw_screen_locked() {
   gr_color(0, 0, 0, 255);
   gr_clear();
 
+  if (console_open_ && Styled()) {
+    DrawBackdrop();
+    page_name_ = "Console";
+    DrawPageHeader(true, false);
+    DrawConsole();
+    DrawActivity();
+    return;
+  }
   if (HasDashboard()) {
     DrawDashboard();
     return;
@@ -1318,10 +1367,16 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   int y = margin_height_;
 
   if (Styled()) {
+    // Sub page name and items for the themed header and row markers.
+    page_name_.clear();
+    page_items_.clear();
+    if (menu_ && !menu_->IsMain()) {
+      page_name_ = PageNameOf(menu_->TextHeaders());
+      for (size_t i = 0; i < menu_->ItemsCount(); ++i) page_items_.push_back(menu_->TextItem(i));
+    }
     DrawBackdrop();
     DrawPageHeader(menu_ && !menu_->IsMain(), menu_ && menu_->selection() == -1);
     y = kPageTop;
-    if (!menu_) DrawCard(24, y - 16, ScreenWidth() - 48, bottom - y - 8, 0);
   } else if (menu_) {
     auto& logo = fastbootd_logo_enabled_ ? fastbootd_logo_ : lineage_logo_;
     auto logo_width = gr_get_width(logo.get());
@@ -1349,7 +1404,10 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
       SetColor(UIElement::INFO);
       y += DrawTextLines(x, y, title_lines_);
     }
-    y += menu_->DrawHeader(x, y);
+    if (Styled() && !theme_.is_default() && !menu_->TextHeaders().empty())
+      y += DrawPageHeadings(x, y, menu_->TextHeaders());
+    else
+      y += menu_->DrawHeader(x, y);
     menu_start_y_ = y + 12; // Skip horizontal rule and some margin
     menu_->SetMenuHeight(std::max(MenuItemHeight(), menu_bottom - menu_start_y_));
     y += menu_->DrawItems(x, y, ScreenWidth(), IsLongPress());
@@ -1372,6 +1430,24 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   SetColor(UIElement::LOG);
   int row = text_row_;
   size_t count = 0;
+  if (Styled() && !menu_) {
+    // Text page (install log, error): a card sized to the log, read from the
+    // top, newest line last; older lines drop off the top when it is full.
+    std::vector<const char*> rows;
+    const int fit = std::max(1, (bottom - 8 - y - 48) / std::max(1, char_height_));
+    for (int r = text_row_; static_cast<int>(rows.size()) < fit && count < text_rows_; ++count) {
+      rows.push_back(text_[r]);
+      if (--r < 0) r = text_rows_ - 1;
+    }
+    while (!rows.empty() && !rows.back()[0]) rows.pop_back();  // unused rows above the log
+    if (rows.empty()) return;
+    const int h = static_cast<int>(rows.size()) * char_height_ + 48;
+    DrawCard(24, y - 16, ScreenWidth() - 48, h, 0);
+    SetColor(UIElement::LOG);
+    int ty = y + 8;
+    for (auto it = rows.rbegin(); it != rows.rend(); ++it, ty += char_height_) DrawMonoLine(56, ty, *it, false);
+    return;
+  }
   // Styled pages: the log sits inside the card, clear of its edges.
   const int log_x = Styled() ? std::max(margin_width_, 56) : margin_width_;
   const int log_bottom = Styled() && !menu_ ? bottom - 48 : menu_bottom - margin_height_;
