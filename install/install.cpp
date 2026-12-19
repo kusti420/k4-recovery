@@ -633,8 +633,9 @@ static InstallResult TryUpdateBinary(Package* package, bool* wipe_cache,
         LOG(ERROR) << "invalid \"set_progress\" parameters: " << line;
       }
     } else if (command == "ui_print") {
-      // Leading spaces kept: they align the installer's ASCII art.
-      ui->PrintOnScreenOnly("%s\n", ui_print::Payload(line, space).c_str());
+      // Leading spaces kept: they align the installer's ASCII art. Also into
+      // the log, which the console shows during an install (every ui_print line).
+      ui->Print("%s\n", ui_print::Payload(line, space).c_str());
       fflush(stdout);
     } else if (command == "wipe_cache") {
       *wipe_cache = true;

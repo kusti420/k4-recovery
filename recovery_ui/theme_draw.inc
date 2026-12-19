@@ -749,9 +749,12 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     const int rr = std::min(t.radius, c.h / 2);
     RoundRect(c.x, c.y, c.w, c.h, rr, console_open_ ? t.sel : Mix(body, t.ink, 1, 8),
               console_open_ ? t.sel2 : Mix(body, t.ink, 1, 10));
-    Rim(c.x, c.y, c.w, c.h, rr, 2, console_open_ ? t.accent : Mix(body, t.ink, 1, 3));
+    // A clear button on any panel: the frame stands 3:1 off the panel body and
+    // the label 4.5:1 off the pill (retro-crt: amber ink on an amber slab was
+    // a faint frameless word).
     const theme::Rgb pill = console_open_ ? t.sel : Mix(body, t.ink, 1, 8);
-    Col(theme::Readable(on_body && !console_open_ ? t.bg : t.ink, pill, 3.0));
+    Rim(c.x, c.y, c.w, c.h, rr, 3, theme::Readable(console_open_ ? t.accent : Mix(body, t.ink, 1, 3), body, 3.0));
+    Col(theme::Readable(on_body && !console_open_ ? t.bg : t.ink, pill, 4.5));
     // The label fits inside the pill with 16 px each side, or gets shorter.
     std::string label = ">_ Console";
     if (BW(label) > c.w - 32) label = "Console";

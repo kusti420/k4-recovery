@@ -1540,6 +1540,9 @@ void ScreenRecoveryUI::draw_screen_locked() {
   if (console_open_ && Styled()) {
     // Everything but the console text is the same from frame to frame while
     // it scrolls: keep that background and repaint only the rows over it.
+    // Its title is Console, whatever page was up before (the install's
+    // confirmation, the LOG page): set before the background key is taken.
+    page_name_ = "Console";
     // Both buffers carry the cached background once two frames came from it:
     // then only the console card rows need it again.
     const std::string key = ConsoleBackgroundKey();

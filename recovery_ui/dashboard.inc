@@ -788,6 +788,22 @@ static size_t TimestampEnd(const std::string& s) {
   if (j < s.size() && s[j] == ' ') ++j;
   return j;
 }
+// A long hex dump (the verifier logs the package signature, 1700+ bytes) stays
+// in the log file: the console shows one short row in its place.
+static void ShortenHexRuns(std::string& line) {
+  constexpr size_t kLong = 64;
+  for (size_t i = 0; i < line.size();) {
+    size_t j = i;
+    while (j < line.size() && isxdigit(static_cast<unsigned char>(line[j]))) ++j;
+    if (j - i >= kLong) {
+      const std::string note = "[" + std::to_string((j - i) / 2) + " bytes of hex: in the log file]";
+      line.replace(i, j - i, note);
+      i += note.size();
+    } else {
+      i = j + 1;
+    }
+  }
+}
 static int ConsoleKind(std::string& line) {
   int kind = ConsoleRow::kPlain;
   if (StartsWith(line, "E:")) kind = ConsoleRow::kError, line.erase(0, 2);
@@ -888,6 +904,7 @@ static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleR
     }
     prev = line;
     std::string body = line;
+    ShortenHexRuns(body);
     const uint8_t kind = static_cast<uint8_t>(ConsoleKind(body));
     // Leading spaces of plain installer output are part of its layout.
     if (kind != ConsoleRow::kPlain && kind != ConsoleRow::kNoise)
@@ -917,7 +934,7 @@ std::string ScreenRecoveryUI::ConsoleBackgroundKey() {
   time_t t = wall_now();
   return theme_.id + "|" + std::to_string(t / 60) + "|" + std::to_string(batt_capacity_) + (charging_ ? "+" : "") + "|" + a.label +
          "|" + a.detail + "|" + std::to_string(a.percent) + "|" + std::to_string(a.state) + "|" +
-         (a.show_percent ? "p" : "") + (a.pulse ? "u" : "") + (a.usb ? "a" : "");
+         (a.show_percent ? "p" : "") + (a.pulse ? "u" : "") + (a.usb ? "a" : "") + "|" + page_name_;
 }
 
 // Read the log tail when it changed (or the wrap width did) and parse it into
