@@ -396,12 +396,25 @@ void ScreenRecoveryUI::DrawHomeItem(int i, const Rect& r, bool selected) {
       return;
     }
     case theme::Layout::Timeline: {
+      // While a job runs with a known percent the rail is its progress: the
+      // rail fills top to bottom and the nodes it has passed fill in.
+      const bool run = activity_.state == 1 && activity_.show_percent;
+      const int pass = run ? activity_.percent * 8 : -1;  // in 1/100 nodes
+      const bool lit = run && pass >= i * 100 + 50;
       Col(t.rim);
-      gr_fill(r.x + 58, std::max(0, r.y - 30), r.x + 62, std::min(2400, r.y + r.h + 30));
-      Dot(r.x + 60, r.y + r.h / 2, 24, selected ? t.accent : t.rim);
-      Dot(r.x + 60, r.y + r.h / 2, 18, selected ? t.accent : t.bg);
+      const int rail_top = i == 0 ? r.y + r.h / 2 : std::max(0, r.y - 30);  // the rail starts at the first node
+      gr_fill(r.x + 58, rail_top, r.x + 62, std::min(2400, r.y + r.h + 30));
+      if (run && pass > i * 100) {
+        const int top = rail_top, span = r.y + r.h + 30 - rail_top;
+        const int fill = std::min(span, span * (pass - i * 100) / 100);
+        Col(t.accent);
+        gr_fill(r.x + 56, top, r.x + 64, std::min(2400, top + fill));
+      }
+      Dot(r.x + 60, r.y + r.h / 2, 24, selected || lit ? t.accent : t.rim);
+      Dot(r.x + 60, r.y + r.h / 2, 18, selected || lit ? t.accent : t.bg);
       Col(selected ? t.ink : t.text);
-      BText(r.x + 120, r.y + (r.h - TCH()) / 2, label, selected);
+      if (mid_font_w_ && mid_font_h_ <= r.h) MidT(r.x + 120, r.y + (r.h - mid_font_h_) / 2, label);
+      else BText(r.x + 120, r.y + (r.h - TCH()) / 2, label, selected);
       return;
     }
     default:
@@ -578,7 +591,12 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         MidT(r.x + 40, std::min(r.y + r.h - mid_font_h_ - 20, live_bar_.y + 48), Upper(adb));
         break;
       }
-      if (r.h >= 480) {
+      if (r.h >= 480 && !a.state && !t.idle_prompt.empty()) {
+        // A shell waiting for a command: the prompt, then the state lines.
+        Col(ink);
+        MidT(r.x + 40, y + 10, t.idle_prompt);
+        y += (mid_font_w_ ? mid_font_h_ : ch) + 40;
+      } else if (r.h >= 480) {
         const std::string big = !pct.empty() ? pct : Upper(a.label).substr(0, 8);
         const int cell = std::max(4, std::min(26, (r.w - 80) / std::max(1, BigWidth(big, 1))));
         Col(a.state ? ink : t.mute);
@@ -813,8 +831,12 @@ void ScreenRecoveryUI::DrawInstallThemed() {
       determinate ? std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100) : 0;
   const bool error = current_icon_ == ERROR;
   const std::string step = last_step_.empty() ? "Recovery operation" : last_step_;
-  if (steps_.empty() || steps_.back() != step) {
-    steps_.push_back(step);
+  // One phase is one rail entry: live counts ("(2.1 / 6.0 GiB)", "from x") do not start a new one.
+  std::string phase = step;
+  if (const size_t f = phase.find(" from "); f != std::string::npos) phase = phase.substr(0, f);
+  if (const size_t b = phase.find(" ("); b != std::string::npos) phase = phase.substr(0, b);
+  if (steps_.empty() || steps_.back() != phase) {
+    steps_.push_back(phase);
     if (steps_.size() > 6) steps_.erase(steps_.begin());
   }
   const int cw = TCW(), ch = TCH();
@@ -832,10 +854,12 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         hero_cx_ = 540, hero_cy_ = 1080, hero_r_ = 300;
       }
       DrawHeroRing();
+      // Finished: say so; the last step and the warning are over.
+      const bool done = determinate && percent >= 100 && !error;
       Col(t.text);
-      TCenter(540, hero_cy_ + hero_r_ + 100, BFit(step, 960, cw), false);
+      TCenter(540, hero_cy_ + hero_r_ + 100, done ? "Complete" : BFit(step, 960, cw), false);
       Col(t.mute);
-      TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
+      if (!done) TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
       break;
     }
     case theme::Install::Steps: {
@@ -850,7 +874,14 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         Dot(x, y, 28, now_step && error ? t.danger : t.accent);
         Dot(x, y, 20, now_step ? t.bg : t.accent);
         Col(now_step ? t.ink : t.mute);
-        BText(x + 70, y - ch / 2, BFit(steps_[i], 1080 - x - 130, cw), now_step);
+        // Steps behind the running one are over: "Installing x" reads "Installed x";
+        // when the whole install is done the running node says "Complete".
+        const bool done = determinate && percent >= 100 && !error;
+        std::string label = now_step && done ? "Complete" : steps_[i];
+        // A phase behind the running one has finished.
+        if (!now_step && label.rfind("Installing ", 0) == 0) label = "Installed " + label.substr(11);
+        if (now_step && !done) label = step;  // the running phase shows its live counts
+        BText(x + 70, y - ch / 2, BFit(label, 1080 - x - 130, cw), now_step);
         if (now_step) {
           RoundRect(x + 70, y + ch, 800, 18, 9, t.track, t.track);
           if (determinate && percent) RoundRect(x + 70, y + ch, std::max(18, 800 * percent / 100), 18, 9, t.accent, t.accent);

@@ -25,7 +25,7 @@ prebuilt_etc {
     name: "recovery-theme-dashboard-gauges",
     recovery: true,
     sub_dir: "recovery-themes/dashboard-gauges",
-    srcs: ["dashboard-gauges/font.png", "dashboard-gauges/home.png", "dashboard-gauges/home_sel.png", "dashboard-gauges/page.png", "dashboard-gauges/theme.conf", "dashboard-gauges/thumb.png"],
+    srcs: ["dashboard-gauges/body.metrics", "dashboard-gauges/body.png", "dashboard-gauges/font.png", "dashboard-gauges/home.png", "dashboard-gauges/home_sel.png", "dashboard-gauges/mid.png", "dashboard-gauges/name.png", "dashboard-gauges/theme.conf", "dashboard-gauges/thumb.png"],
 }
 
 prebuilt_etc {
@@ -60,7 +60,7 @@ prebuilt_etc {
     name: "recovery-theme-material-you-pills",
     recovery: true,
     sub_dir: "recovery-themes/material-you-pills",
-    srcs: ["material-you-pills/font.png", "material-you-pills/theme.conf", "material-you-pills/thumb.png", "material-you-pills/title.png"],
+    srcs: ["material-you-pills/body.metrics", "material-you-pills/body.png", "material-you-pills/font.png", "material-you-pills/home.png", "material-you-pills/home_sel.png", "material-you-pills/mid.png", "material-you-pills/name.png", "material-you-pills/theme.conf", "material-you-pills/thumb.png", "material-you-pills/title.png"],
 }
 
 prebuilt_etc {
@@ -88,14 +88,14 @@ prebuilt_etc {
     name: "recovery-theme-retro-crt",
     recovery: true,
     sub_dir: "recovery-themes/retro-crt",
-    srcs: ["retro-crt/font.png", "retro-crt/home.png", "retro-crt/home_sel.png", "retro-crt/page.png", "retro-crt/theme.conf", "retro-crt/thumb.png"],
+    srcs: ["retro-crt/font.png", "retro-crt/home.png", "retro-crt/home_sel.png", "retro-crt/mid.png", "retro-crt/page.png", "retro-crt/theme.conf", "retro-crt/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-single-column-list",
     recovery: true,
     sub_dir: "recovery-themes/single-column-list",
-    srcs: ["single-column-list/font.png", "single-column-list/home.png", "single-column-list/home_sel.png", "single-column-list/page.png", "single-column-list/theme.conf", "single-column-list/thumb.png"],
+    srcs: ["single-column-list/body.metrics", "single-column-list/body.png", "single-column-list/font.png", "single-column-list/home.png", "single-column-list/home_sel.png", "single-column-list/mid.png", "single-column-list/name.png", "single-column-list/theme.conf", "single-column-list/thumb.png"],
 }
 
 prebuilt_etc {
@@ -123,7 +123,7 @@ prebuilt_etc {
     name: "recovery-theme-timeline-stepper",
     recovery: true,
     sub_dir: "recovery-themes/timeline-stepper",
-    srcs: ["timeline-stepper/font.png", "timeline-stepper/theme.conf", "timeline-stepper/thumb.png", "timeline-stepper/title.png"],
+    srcs: ["timeline-stepper/body.metrics", "timeline-stepper/body.png", "timeline-stepper/font.png", "timeline-stepper/mid.png", "timeline-stepper/name.png", "timeline-stepper/theme.conf", "timeline-stepper/thumb.png", "timeline-stepper/title.png"],
 }
 
 phony {

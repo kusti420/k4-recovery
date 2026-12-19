@@ -72,6 +72,7 @@ Recovery looks for themes in two places, in this order:
 | `backdrop` | `solid` (bg), `gradient` (bg to bg2, top to bottom) or `image` (needs `home_image`) | `gradient` |
 | `select` | how the selected action shows: `glow`, `rim`, `bar` or `sprite` (copies the item from `home_sel_image`) | `glow` |
 | `title_text`, `subtitle_text` | header text when there is no title image | `Recovery`, none |
+| `idle_prompt` | `slab` Activity while idle: this prompt (up to 20 characters) in place of the big state word | none |
 
 ### Palette
 
