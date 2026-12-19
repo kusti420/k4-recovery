@@ -826,7 +826,8 @@ void ScreenRecoveryUI::DrawHighlightBar(int x, int y, int width, int height) con
     const int kind = last_color_ == UIElement::MENU_SEL_BG_ACTIVE ? 2
                      : last_color_ == UIElement::MENU_SEL_BG      ? 1
                                                                   : 0;
-    DrawCard(x, y, width, height, danger && kind ? kind + 2 : kind);
+    if (!theme_.is_default()) DrawRowThemed(x, y, width, height, danger && kind ? kind + 2 : kind);
+    else DrawCard(x, y, width, height, danger && kind ? kind + 2 : kind);
     return;
   }
   if (y + height > ScreenHeight())
@@ -1288,6 +1289,13 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   int y = margin_height_;
 
   if (Styled()) {
+    // Sub page name and items for the themed header and row markers.
+    page_name_.clear();
+    page_items_.clear();
+    if (menu_ && !menu_->IsMain()) {
+      page_name_ = PageNameOf(menu_->TextHeaders());
+      for (size_t i = 0; i < menu_->ItemsCount(); ++i) page_items_.push_back(menu_->TextItem(i));
+    }
     DrawBackdrop();
     DrawPageHeader(menu_ && !menu_->IsMain(), menu_ && menu_->selection() == -1);
     y = kPageTop;
@@ -1316,7 +1324,10 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
       SetColor(UIElement::INFO);
       y += DrawTextLines(x, y, title_lines_);
     }
-    y += menu_->DrawHeader(x, y);
+    if (Styled() && !theme_.is_default() && !menu_->TextHeaders().empty())
+      y += DrawPageHeadings(x, y, menu_->TextHeaders());
+    else
+      y += menu_->DrawHeader(x, y);
     menu_start_y_ = y + 12; // Skip horizontal rule and some margin
     menu_->SetMenuHeight(std::max(MenuItemHeight(), bottom - menu_start_y_));
     y += menu_->DrawItems(x, y, ScreenWidth(), IsLongPress());

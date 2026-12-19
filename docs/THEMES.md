@@ -405,3 +405,23 @@ strip on its bottom edge, never as a band behind its text.
   lines and menu headers never start at x = 0.
 - The console's "Jump to latest" pill owns the bottom rows while scrolled up:
   no log row is drawn under it. Mount row pills and paths use `Readable`.
+
+## Sub pages (menus, Settings, Mount, Files, dialogs, theme picker)
+
+Every text menu page is drawn by the theme, not the default frame:
+
+| key | values (default) | effect |
+| --- | --- | --- |
+| `page_title` | `name` (default; `theme` when `page_image` is set) / `theme` | headline of a sub page: the page name ("Advanced", "Mount", "Settings", a short question in a confirm dialog) in display type: `big_font` if it fits (cell up to 230 px), else `mid_font`, else bold body type. Pages without a name show `title_text`. With `name`, build.py leaves the title out of `page.png`. |
+| `page_case` | `as-is` / `upper` | case of the headline |
+| `row_style` | `card` / `list` / `flat` | `card`: rounded boxes (`radius`, sel/press/dsel/dpress colours); `list`: full-bleed rows on `rim` hairlines, text aligned with the headings at x 64, selection fills the row; `flat`: no box, selection is an accent bar |
+| `row_marker` | `chevron` / `index` / `none` | right end of a row: `>`, `01`..`99`, or nothing. "Label   value" rows (Settings) show their value there instead. |
+| `row_font` | `body` / `display` | row titles in `mid_font` (when it fits) or the body font |
+| `row_case` | `as-is` / `upper` | case of row titles; file and path names keep their case |
+
+The header lines under the headline wrap at word boundaries; a question reads
+in `ink` (bold), other lines in `accent2`. Mount rows use the same type and
+ground as other rows. The page console pill shortens its label (`Console`,
+then `>_`) rather than overrun the pill. All inks pass through `Readable`.
+pages.cpp renders every sub page (now including Settings and the theme
+picker) in every theme and runs the art checks on each.

@@ -191,6 +191,13 @@ struct ScreenRecoveryUI {
   void DrawCardThemed(int x, int y, int w, int h, int kind) const;
   void DrawBackArrow(bool selected) const;
   void DrawPageHeaderThemed(bool back, bool back_selected);
+  void DrawRowThemed(int x, int y, int w, int h, int kind) const;
+  theme::Rgb RowGround(int kind) const;
+  void DrawRowTextThemed(int x, int y, int w, int h, const std::string& item, bool selected) const;
+  int DrawPageHeadings(int x, int y, const std::vector<std::string>& headers) const;
+  static std::string PageNameOf(const std::vector<std::string>& headers);
+  std::string page_name_;
+  std::vector<std::string> page_items_;
   void DrawSelection(const theme::Rect& r) const;
   void DrawHomeItem(int i, const theme::Rect& r, bool selected);
   void DrawConsoleButtonThemed(const theme::Rect& r) const;
