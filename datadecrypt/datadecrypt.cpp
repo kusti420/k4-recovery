@@ -614,9 +614,24 @@ static int UnlockUser0Ce() {
   return AddKey(ce, "user 0 CE") ? 0 : 3;
 }
 
-int main() {
+int main(int argc, char** argv) {
   say("step: data decryption start");
   LoadSystemProps();
+  // --probe: /data already unlocked elsewhere; unwrap every key again and
+  // install them (idempotent), without device-mapper or mount changes.
+  if (argc > 1 && std::string(argv[1]) == "--probe") {
+    std::string key;
+    if (!StartQsee() || !KmInit()) return 1;
+    bool ok = RetrieveKey("/metadata/vold/metadata_encryption/key", "", &key) && key.size() == 64;
+    say(std::string("probe: metadata key ") + (ok ? "ok" : "FAILED"));
+    ok = RetrieveKey("/data/unencrypted/key", "", &key) && AddKey(key, "system DE");
+    ok = ok && RetrieveKey("/data/misc/vold/user_keys/de/0", "", &key) && AddKey(key, "user 0 DE");
+    int ce = UnlockUser0Ce();
+    g_km.clear();
+    StopQsee();
+    say("probe: DE " + std::string(ok ? "ok" : "FAILED") + ", CE " + (ce == 0 ? "ok" : "FAILED"));
+    return ok && ce == 0 ? 0 : 3;
+  }
   if (IsMounted("/data")) {
     say("step: /data already mounted");
     return 0;
