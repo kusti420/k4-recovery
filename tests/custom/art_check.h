@@ -4,7 +4,8 @@
 // (mock no_text), so the pixels beneath each text box are what the reader
 // sees behind the letters. Per span:
 //  decor    the box sits over decoration (ring, gauge, glow, art, grid, an
-//           edge): more than 4 % of its pixels differ from its median colour;
+//           edge): more than 4 % of its pixels differ from its median colour,
+//           or, in a box 64 px or more, any 32 px tile is 15 % different;
 //  contrast the text colour against the darkest/lightest decile beneath is
 //           below 4.5:1 (3:1 for large or bold type);
 //  clip     the span runs off the screen;
@@ -98,6 +99,22 @@ inline std::vector<Hit> Check(cairo_surface_t* bare, const std::vector<ScreenRec
     for (size_t i = 0; i < n; ++i)
       if (std::max({ std::abs(ch[0][i] - med[0]), std::abs(ch[1][i] - med[1]), std::abs(ch[2][i] - med[2]) }) > 24) ++busy;
     if (busy * 25 > n) out.push_back({ "decor", s.text, b });
+    // Small baked type or art inside a big box stays under 4 % of it: also
+    // judge 32 px tiles, any tile 15 % busy is something under the text.
+    else if (b.w >= 64 && b.h >= 64) {
+      bool hit = false;
+      for (int ty = 0; ty + 32 <= b.h && !hit; ty += 16)
+        for (int tx = 0; tx + 32 <= b.w && !hit; tx += 16) {
+          int k = 0;
+          for (int y = ty; y < ty + 32; ++y)
+            for (int x = tx; x < tx + 32; ++x) {
+              const size_t i = static_cast<size_t>(y) * b.w + x;
+              if (std::max({ std::abs(ch[0][i] - med[0]), std::abs(ch[1][i] - med[1]), std::abs(ch[2][i] - med[2]) }) > 24) ++k;
+            }
+          hit = k * 100 > 32 * 32 * 15;
+        }
+      if (hit) out.push_back({ "decor", s.text + " (local)", b });
+    }
     // Worst decile of the ground against the text colour.
     const double tl = Lum(s.rgb[0], s.rgb[1], s.rgb[2]);
     std::vector<double> r(n);
