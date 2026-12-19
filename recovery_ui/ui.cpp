@@ -41,10 +41,10 @@
 #include "minui/minui.h"
 #include "otautil/sysutil.h"
 #include "recovery_ui/custom_settings.h"
+#include "recovery_ui/input_wait.h"
 
 using namespace std::chrono_literals;
 
-constexpr int UI_WAIT_KEY_TIMEOUT_SEC = 120;
 static void TouchVibrate();
 constexpr const char* DEFAULT_BRIGHTNESS_FILE = "/sys/class/leds/lcd-backlight/brightness";
 constexpr const char* DEFAULT_MAX_BRIGHTNESS_FILE = "/sys/class/leds/lcd-backlight/max_brightness";
@@ -689,21 +689,27 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
     return InputEvent(EventType::EXTRA, KeyError::INTERRUPTED);
   }
 
-  // Time out after UI_WAIT_KEY_TIMEOUT_SEC, unless a USB cable is plugged in.
-  for (;;) {
-    // A dim time of 0 keeps the screen on: wait the stock time, never dim.
-    const int wait_sec = dim_seconds_ > 0 ? dim_seconds_ : UI_WAIT_KEY_TIMEOUT_SEC;
-    bool rc = event_queue_cond.wait_for(lk, std::chrono::seconds(wait_sec), [this] {
+  // Time out after input_wait::kTimeoutSec (stock 120 s) without input, unless a
+  // USB cable is plugged in. The dim time only schedules dim steps in between.
+  auto start = std::chrono::steady_clock::now();
+  int idle = 0, last_dim = -1;
+  do {
+    // A dim time of 0 keeps the screen on: never dim.
+    const int dim = keep_awake_ ? 0 : dim_seconds_;
+    bool rc = event_queue_cond.wait_for(lk, std::chrono::seconds(input_wait::NextWakeSec(idle, dim)), [this] {
       return this->event_queue_len != 0 || key_interrupted_ || poked_;
     });
+    idle = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(
+                                std::chrono::steady_clock::now() - start).count());
     if (key_interrupted_) {
       SetScreensaverState(ScreensaverState::NORMAL);
       return InputEvent(EventType::EXTRA, KeyError::INTERRUPTED);
     }
     if (screensaver_state_ != ScreensaverState::DISABLED) {
-      if (!rc && (dim_seconds_ == 0 || keep_awake_)) {
-        // Never dim.
+      if (!rc && !input_wait::DimDue(idle, dim, last_dim)) {
+        // A timeout mark, or dimming is off: no dim step.
       } else if (!rc) {
+        last_dim = idle;
         // Must be after a timeout. Lower the brightness level: NORMAL -> DIMMED; DIMMED -> OFF.
         if (screensaver_state_ == ScreensaverState::NORMAL) {
           SetScreensaverState(ScreensaverState::DIMMED);
@@ -716,22 +722,27 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
           if (event_queue_len > 0) {
             memmove(&event_queue[0], &event_queue[1], sizeof(InputEvent) * --event_queue_len);
           }
+          // That touch only woke the screen: the 120 s start again from here.
+          start = std::chrono::steady_clock::now();
+          idle = 0;
+          last_dim = -1;
         }
 
         // Reset the brightness to normal.
         SetScreensaverState(ScreensaverState::NORMAL);
       }
     }
-    // A drag is no queued event but is activity: wake the screen, restart the dim timer.
-    if (rc && poked_ && event_queue_len == 0) {
+    // A drag is no queued event but is activity: wake the screen and start the
+    // idle time again.
+    if (poked_) {
       poked_ = false;
       if (screensaver_state_ == ScreensaverState::DIMMED || screensaver_state_ == ScreensaverState::OFF)
         SetScreensaverState(ScreensaverState::NORMAL);
-      continue;
+      start = std::chrono::steady_clock::now();
+      idle = 0;
+      last_dim = -1;
     }
-    poked_ = false;
-    if (!(IsUsbConnected() && event_queue_len == 0)) break;
-  }
+  } while (event_queue_len == 0 && (!input_wait::TimedOut(idle) || IsUsbConnected()));
 
   InputEvent event;
   if (event_queue_len > 0) {

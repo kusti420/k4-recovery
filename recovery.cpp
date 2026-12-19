@@ -65,6 +65,7 @@
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
 #include "recovery_ui/custom_settings_page.h"
+#include "recovery_ui/mount_status.h"
 #include "recovery_utils/battery_utils.h"
 #include "recovery_utils/logging.h"
 #include "recovery_utils/roots.h"
@@ -187,6 +188,11 @@ bool ask_to_ab_reboot(Device* device) {
                 "Do you want to reboot to recovery now?");
 }
 
+bool ask_to_continue_install(Device* device, const char* reason) {
+  device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
+  return yes_no(device, reason, "Install anyway?");
+}
+
 static bool ask_to_wipe_data(Device* device) {
   std::vector<std::string> headers{ "Format user data?", "This includes internal storage.", "THIS CANNOT BE UNDONE!" };
   std::vector<std::string> items{ " Cancel", " Format data" };
@@ -303,6 +309,7 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
       {
         custom_settings::AwakeWhileInstalling awake(ui);
         status = ApplyFromAdb(device, false /* rescue_mode */, reboot_action);
+        custom_settings::KeepAdbSettingAfterSideload();
       }
       if (status == INSTALL_SUCCESS && custom_settings::RebootAfterSideload()) {
         *reboot_action = Device::REBOOT;
@@ -664,11 +671,13 @@ change_menu:
           // Switch to graphics screen.
           ui->ShowText(false);
           status = ApplyFromAdb(device, true /* rescue_mode */, &reboot_action);
+          custom_settings::KeepAdbSettingAfterSideload();
         } else if (chosen_action == Device::APPLY_ADB_SIDELOAD) {
           ManualInstall::Selection selection(device->manual_install);
           {
             custom_settings::AwakeWhileInstalling awake(ui);
             status = ApplyFromAdb(device, false /* rescue_mode */, &reboot_action);
+            custom_settings::KeepAdbSettingAfterSideload();
           }
           if (status == INSTALL_SUCCESS && custom_settings::RebootAfterSideload()) {
             reboot_action = Device::REBOOT;
@@ -834,11 +843,13 @@ static void ShowMountPage(Device* device) {
     const Row& row = rows[chosen];
     const bool on = IsMountedAt(row.mount_point);
     std::string why;
+    int err = 0;  // errno of a direct mount()/umount() only (mount_status.h)
+    const bool vol = android::base::StartsWith(row.source, "@vol:");
     errno = 0;
     const bool ok = on ? UnmountOne(row) : MountOne(row, &why);
-    if (!ok && why.empty()) why = strerror(errno ? errno : EIO);
-    status = std::string(ok ? (on ? "Unmounted " : "Mounted ") : (on ? "Could not unmount " : "Could not mount ")) +
-             row.mount_point + (ok ? "" : ": " + why);
+    if (!ok && !vol && (on || row.source == "@efs")) err = errno;
+    status = why.empty() ? MountStatusText(ok, on, row.mount_point, err)
+                         : "Could not mount " + row.mount_point + ": " + why;
     ui->Print("%s\n", status.c_str());
   }
 }
@@ -1255,7 +1266,13 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
       ui->ShowText(true);
     }
     ui->SetSideloadAutoReboot(sideload_auto_reboot);
-    status = ApplyFromAdb(device, false /* rescue_mode */, &next_action);
+    {
+      // Started by the PC: nobody answers a prompt, see ManualInstall.
+      ManualInstall::Selection selection(device->manual_install,
+                                         ManualInstall::Mode::kUnattended);
+      status = ApplyFromAdb(device, false /* rescue_mode */, &next_action);
+      custom_settings::KeepAdbSettingAfterSideload();
+    }
     ui->Print("\nInstall from ADB complete (status: %d).\n", status);
     if (sideload_auto_reboot) {
       status = INSTALL_REBOOT;
@@ -1264,6 +1281,7 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
   } else if (rescue) {
     save_current_log = true;
     status = ApplyFromAdb(device, true /* rescue_mode */, &next_action);
+    custom_settings::KeepAdbSettingAfterSideload();
     ui->Print("\nInstall from ADB complete (status: %d).\n", status);
   } else if (!just_exit) {
     // Always show menu if no command is specified.

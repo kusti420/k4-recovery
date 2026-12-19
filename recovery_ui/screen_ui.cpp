@@ -17,6 +17,7 @@
 #include "recovery_ui/screen_ui.h"
 #include "custom_home.h"
 #include "recovery_ui/sideload_status.h"
+#include "menu_rows.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -227,7 +228,7 @@ int TextMenu::DrawItems(int x, int y, int screen_width, bool long_press) const {
   for (size_t i = MenuStart(); i < last; ++i) {
     const auto selected = i == selection();
     const int row_y = area_top + static_cast<int>(i - MenuStart()) * pitch - offset_px_;
-    if (row_y < area_top || row_y + pitch - spacing > area_bottom) continue;
+    if (!menu_rows::Visible(row_y, pitch - spacing, area_top, area_bottom)) continue;
     offset = row_y - y;
 
     // Draw the highlight bar.
@@ -998,10 +999,21 @@ static bool ReadSmall(const std::string& path, std::string* out) {
 
 // Load and switch to a theme. Called under updateMutex. On any error the
 // current theme stays and false comes back.
+namespace {
+// A loaded theme font is freed on every early return of LoadTheme.
+struct FontFree {
+  void operator()(GRFont* f) const {
+    if (!f) return;
+    res_free_surface(f->texture);
+    free(f);
+  }
+};
+}  // namespace
+
 bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   theme::Theme t;
   std::unique_ptr<GRSurface> home, sel, page, title;
-  GRFont* font = nullptr;
+  std::unique_ptr<GRFont, FontFree> font;
   if (!id.empty() && id != "default") {
     const std::string dir = ThemeDir(id);
     std::string text;
@@ -1038,8 +1050,9 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
       }
     }
     if (!t.font.empty()) {
-      if (gr_init_font((dir + "/" + t.font).c_str(), &font) != 0 || font->char_width < 8 ||
-          font->char_height < 16) {
+      GRFont* loaded = nullptr;
+      if (gr_init_font((dir + "/" + t.font).c_str(), &loaded) == 0) font.reset(loaded);
+      if (!font || font->char_width < 8 || font->char_height < 16) {
         LOG(ERROR) << "Theme " << id << ": bad font " << t.font;
         return false;
       }
@@ -1049,9 +1062,9 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     res_free_surface(theme_font_->texture);
     free(theme_font_);
   }
-  theme_font_ = font;
   theme_font_w_ = font ? font->char_width : 0;
   theme_font_h_ = font ? font->char_height : 0;
+  theme_font_ = font.release();
   theme_ = t;
   home_img_ = std::move(home);
   home_sel_img_ = std::move(sel);
@@ -1099,9 +1112,16 @@ bool ScreenRecoveryUI::ApplyTheme(const std::string& id, bool persist) {
   update_screen_locked();  // times the theme; too slow falls back to the default
   if (theme_.id != (id.empty() ? "default" : id)) return false;
   if (persist) {
-    mkdir("/cache/recovery", 0770);
-    if (!android::base::WriteStringToFile(theme_.id + "\n", kThemeChoice))
-      PLOG(ERROR) << "Cannot save the theme to " << kThemeChoice;
+    // Only onto a mounted /cache: before it is mounted the write would land in rootfs.
+    struct stat cache_st, root_st;
+    if (stat("/cache", &cache_st) != 0 || stat("/", &root_st) != 0 ||
+        cache_st.st_dev == root_st.st_dev) {
+      LOG(ERROR) << "Cannot save the theme: /cache is not mounted";
+    } else {
+      mkdir("/cache/recovery", 0770);
+      if (!custom_settings::WriteDurably(kThemeChoice, theme_.id + "\n"))
+        PLOG(ERROR) << "Cannot save the theme to " << kThemeChoice;
+    }
   }
   return true;
 }
@@ -2306,22 +2326,13 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
     const int menu_item_height = MenuItemHeight();
     const int menu_item_height_with_spacing = menu_item_height + MenuItemSpacing();
 
-    // Rows sit PixelOffset() higher while a drag has the menu between two rows.
-    const int rows_y = menu_start_y_ - menu_->PixelOffset();
-    if (point.y() >= menu_start_y_ &&
-        point.y() < rows_y + menu_->ItemsCount() * menu_item_height_with_spacing) {
+    // Only a row DrawItems drew can be hit (menu_rows.h).
+    const int relative_sel = menu_rows::RowAt(
+        point.y(), menu_start_y_, menu_item_height_with_spacing, menu_item_height,
+        menu_->PixelOffset(), static_cast<int>(menu_->DisplayRows()),
+        static_cast<int>(menu_->ItemsCount() - menu_->ShownFrom()));
+    if (relative_sel >= 0) {
       int old_sel = menu_->selection();
-      int relative_sel = (point.y() - rows_y) / menu_item_height_with_spacing;
-      int menu_item_start_y = rows_y + (relative_sel * menu_item_height_with_spacing);
-      // Between two rows of a drag, the cut rows at either end are not drawn.
-      if (menu_->PixelOffset() && (relative_sel == 0 || menu_item_start_y + menu_item_height >
-                                                         menu_start_y_ + static_cast<int>(menu_->ItemsCount()) * menu_item_height_with_spacing)) {
-        return Device::kNoAction;
-      }
-      if (point.y() > menu_item_start_y + menu_item_height) {
-        // The touch is in the spacing area between two menu items.
-        return Device::kNoAction;
-      }
       new_sel = menu_->SelectVisible(relative_sel);
       if (new_sel != -1 && new_sel != old_sel) {
         update_screen_locked();

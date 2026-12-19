@@ -17,8 +17,9 @@ on early-init
 on init
     # a52sxq touch (stm_ts on i2c 25-0049) always defers its first probe and waits for a
     # later bind that never comes in recovery. Ask for the retry once the modules are in.
-    # init itself may not write this sysfs node; the debuggable su domain may.
-    exec u:r:su:s0 root root -- /system/bin/sh -c "echo 25-0049 > /sys/bus/i2c/drivers_probe"
+    # init itself may not write this sysfs node; the debuggable su domain may. In the
+    # background: a probe that waits for firmware must not hold up init (tests/custom/init_rc.sh).
+    exec_background u:r:su:s0 root root -- /system/bin/sh -c "echo 25-0049 > /sys/bus/i2c/drivers_probe"
 
     export ANDROID_ROOT /system
     export ANDROID_DATA /data
@@ -74,7 +75,7 @@ on init
 
 on boot
     # Second chance for the touch retry if the early one ran before the device was ready.
-    exec u:r:su:s0 root root -- /system/bin/sh -c "echo 25-0049 > /sys/bus/i2c/drivers_probe"
+    exec_background u:r:su:s0 root root -- /system/bin/sh -c "echo 25-0049 > /sys/bus/i2c/drivers_probe"
 
 
     ifup lo
