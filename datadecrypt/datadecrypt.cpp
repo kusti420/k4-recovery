@@ -176,6 +176,20 @@ static void StopQsee() {
   }
 }
 
+// The keymaster TA image (skeymast.mdt) is loaded from the modem firmware partition.
+static bool MountFirmware() {
+  struct stat st;
+  if (stat("/vendor/firmware_mnt/image", &st) == 0) return true;
+  mkdir("/vendor/firmware_mnt", 0755);
+  if (mount("/dev/block/bootdevice/by-name/apnhlos", "/vendor/firmware_mnt", "vfat",
+            MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, "shortname=lower") != 0) {
+    say(std::string("error: firmware partition not mounted: ") + strerror(errno));
+    return false;
+  }
+  say("step: firmware partition mounted read-only");
+  return true;
+}
+
 static sp<IKeymasterDevice> g_km;
 
 static bool KmInit() {
@@ -380,7 +394,9 @@ static bool SetupMetadata(std::string* dm_path) {
   std::string hex;
   for (unsigned char c : key) { hex += hx[c >> 4]; hex += hx[c & 15]; }
   android::dm::DmTable table;
-  table.Emplace<android::dm::DmTargetDefaultKey>(0, sectors, "aes-xts-plain64", hex, blk, 0);
+  auto target = std::make_unique<android::dm::DmTargetDefaultKey>(0, sectors, "aes-xts-plain64", hex, blk, 0);
+  target->SetSetDun();  // options format v2 always sets the DUN (vold does the same)
+  table.AddTarget(std::move(target));
   if (!dm.CreateDevice("userdata", table, dm_path, std::chrono::seconds(5))) {
     say("error: dm-default-key device not created");
     return false;
@@ -661,7 +677,7 @@ int main(int argc, char** argv) {
   // install them (idempotent), without device-mapper or mount changes.
   if (argc > 1 && std::string(argv[1]) == "--probe") {
     std::string key;
-    if (!StartQsee() || !KmInit()) return 1;
+    if (!MountFirmware() || !StartQsee() || !KmInit()) return 1;
     bool ok = RetrieveKey("/metadata/vold/metadata_encryption/key", "", &key) && key.size() == 64;
     say(std::string("probe: metadata key ") + (ok ? "ok" : "FAILED"));
     ok = RetrieveKey("/data/unencrypted/key", "", &key) && AddKey(key, "system DE");
@@ -680,7 +696,7 @@ int main(int argc, char** argv) {
     say("error: /metadata not mounted");
     return 1;
   }
-  if (!StartQsee() || !KmInit()) {
+  if (!MountFirmware() || !StartQsee() || !KmInit()) {
     StopQsee();
     return 1;
   }
