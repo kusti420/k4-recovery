@@ -20,3 +20,8 @@ echo "PASS sub page rendering, row pitch and camera clearance"
 g++ -fno-rtti -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/bench.cpp -o "$work/bench" $(pkg-config --cflags --libs cairo)
 "$work/bench"
 echo "PASS draw cost budget"
+g++ -fno-rtti -std=c++17 -Wall -Wextra -Werror tests/custom/settings.cpp -o "$work/settings" $(pkg-config --cflags --libs cairo)
+settings_out=${SETTINGS_OUT:-$work}
+mkdir -p "$settings_out"
+"$work/settings" "$work" "$settings_out"
+echo "PASS settings file and settings page rendering"

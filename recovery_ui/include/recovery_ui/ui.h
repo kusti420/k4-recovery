@@ -297,6 +297,13 @@ class RecoveryUI {
 
   virtual bool IsUsbConnected();
 
+  // Settings page: brightness in percent (0 = device default) and seconds of
+  // no input before dimming (0 = never dim).
+  void ApplyDisplaySettings(int brightness_percent, int dim_seconds);
+  // While set, input waits never dim the screen (sideload in progress).
+  void SetKeepAwake(bool awake);
+
+
   // Notify of volume state change
   void onVolumeChanged() {
     EnqueueKey(KEY_REFRESH);
@@ -425,6 +432,10 @@ class RecoveryUI {
   // brightness_dimmed_ respectively.
   unsigned int brightness_normal_value_;
   unsigned int brightness_dimmed_value_;
+  unsigned int max_brightness_value_ = 0;
+  unsigned int default_brightness_normal_ = 0;
+  int dim_seconds_ = 120;
+  bool keep_awake_ = false;
 };
 
 #endif  // RECOVERY_UI_H

@@ -62,6 +62,7 @@
 #include "recovery_ui/custom_files.h"
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
+#include "recovery_ui/custom_settings_page.h"
 #include "recovery_utils/battery_utils.h"
 #include "recovery_utils/logging.h"
 #include "recovery_utils/roots.h"
@@ -148,6 +149,7 @@ static void FinishRecovery(RecoveryUI* ui) {
   }
 
   copy_logs(save_current_log);
+  custom_settings::SaveLogOnExit();
 
   // Reset to normal system boot so recovery won't cycle indefinitely.
   std::string err;
@@ -295,7 +297,14 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
     }
 
     if (chosen == item_sideload) {
-      status = ApplyFromAdb(device, false /* rescue_mode */, reboot_action);
+      {
+        custom_settings::AwakeWhileInstalling awake(ui);
+        status = ApplyFromAdb(device, false /* rescue_mode */, reboot_action);
+      }
+      if (status == INSTALL_SUCCESS && custom_settings::RebootAfterSideload()) {
+        *reboot_action = Device::REBOOT;
+        status = INSTALL_REBOOT;
+      }
     } else if (chosen == item_local) {
       status = InstallLocal(device);
     } else if (chosen == item_virtiofs && non_storage_items == 3) {
@@ -557,6 +566,9 @@ change_menu:
       case Device::BROWSE_FILES:
         CustomFiles(device);
         break;
+      case Device::SETTINGS:
+        custom_settings::SettingsPage(device);
+        break;
       case Device::MENU_REBOOT:
       case Device::MENU_BASE:
       case Device::MENU_WIPE:
@@ -637,7 +649,14 @@ change_menu:
           status = ApplyFromAdb(device, true /* rescue_mode */, &reboot_action);
         } else if (chosen_action == Device::APPLY_ADB_SIDELOAD) {
           ManualInstall::Selection selection(device->manual_install);
-          status = ApplyFromAdb(device, false /* rescue_mode */, &reboot_action);
+          {
+            custom_settings::AwakeWhileInstalling awake(ui);
+            status = ApplyFromAdb(device, false /* rescue_mode */, &reboot_action);
+          }
+          if (status == INSTALL_SUCCESS && custom_settings::RebootAfterSideload()) {
+            reboot_action = Device::REBOOT;
+            status = INSTALL_REBOOT;
+          }
         } else if (chosen_action == Device::APPLY_UPDATE) {
           ManualInstall::Selection selection(device->manual_install);
           status = apply_update_menu(device, &reboot_action);
@@ -963,6 +982,7 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
   printf("reason is [%s]\n", device->GetReason().value_or("").c_str());
 
   auto ui = device->GetUI();
+  custom_settings::ApplyAtStart(ui);
 
   VolumeClient* volclient = new VolumeClient(device);
   VolumeManager* volmgr = VolumeManager::Instance();

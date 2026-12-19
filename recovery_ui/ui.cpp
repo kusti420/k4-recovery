@@ -40,10 +40,12 @@
 
 #include "minui/minui.h"
 #include "otautil/sysutil.h"
+#include "recovery_ui/custom_settings.h"
 
 using namespace std::chrono_literals;
 
 constexpr int UI_WAIT_KEY_TIMEOUT_SEC = 120;
+static void TouchVibrate();
 constexpr const char* DEFAULT_BRIGHTNESS_FILE = "/sys/class/leds/lcd-backlight/brightness";
 constexpr const char* DEFAULT_MAX_BRIGHTNESS_FILE = "/sys/class/leds/lcd-backlight/max_brightness";
 constexpr const char* BRIGHTNESS_FILE_SDM = "/sys/class/backlight/panel0-backlight/brightness";
@@ -193,6 +195,8 @@ bool RecoveryUI::InitScreensaver() {
     return false;
   }
 
+  max_brightness_value_ = max_value;
+  default_brightness_normal_ = brightness_normal_;
   brightness_normal_value_ = max_value * brightness_normal_ / 100.0;
   brightness_dimmed_value_ = max_value * brightness_dimmed_ / 100.0;
   if (!android::base::WriteStringToFile(std::to_string(brightness_normal_value_),
@@ -366,6 +370,7 @@ void RecoveryUI::OnTouchRelease() {
   }
 
   // Simple touch
+  TouchVibrate();
   EnqueueTouch(touch_pos_);
 }
 
@@ -598,6 +603,43 @@ void RecoveryUI::EnqueueTouch(const Point& pos) {
   }
 }
 
+custom_settings::Settings& custom_settings::Current() {
+  static Settings s;
+  return s;
+}
+
+void RecoveryUI::SetKeepAwake(bool awake) {
+  std::lock_guard<std::mutex> lg(event_queue_mutex);
+  keep_awake_ = awake;
+}
+
+void RecoveryUI::ApplyDisplaySettings(int brightness_percent, int dim_seconds) {
+  {
+    std::lock_guard<std::mutex> lg(event_queue_mutex);
+    dim_seconds_ = dim_seconds;
+  }
+  if (max_brightness_value_ == 0) return;  // no backlight control
+  brightness_normal_ = brightness_percent > 0 ? static_cast<unsigned int>(brightness_percent)
+                                          : default_brightness_normal_;
+  brightness_normal_value_ = max_brightness_value_ * brightness_normal_ / 100.0;
+  // Dimmed level never above the chosen level.
+  brightness_dimmed_value_ =
+      std::min<unsigned int>(max_brightness_value_ * brightness_dimmed_ / 100.0, brightness_normal_value_);
+  if (screensaver_state_ == ScreensaverState::NORMAL) SetScreensaverState(ScreensaverState::NORMAL);
+}
+
+// Short buzz on a tap when the setting is on. Samsung kernels expose the
+// vibrator as a LED class device; older ones as timed_output.
+static void TouchVibrate() {
+  if (!custom_settings::Current().vibrate) return;
+  if (access("/sys/class/leds/vibrator/activate", W_OK) == 0) {
+    android::base::WriteStringToFile("20", "/sys/class/leds/vibrator/duration");
+    android::base::WriteStringToFile("1", "/sys/class/leds/vibrator/activate");
+  } else {
+    android::base::WriteStringToFile("20", "/sys/class/timed_output/vibrator/enable");
+  }
+}
+
 void RecoveryUI::SetScreensaverState(ScreensaverState state) {
   switch (state) {
     case ScreensaverState::NORMAL:
@@ -644,7 +686,9 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
 
   // Time out after UI_WAIT_KEY_TIMEOUT_SEC, unless a USB cable is plugged in.
   do {
-    bool rc = event_queue_cond.wait_for(lk, std::chrono::seconds(UI_WAIT_KEY_TIMEOUT_SEC), [this] {
+    // A dim time of 0 keeps the screen on: wait the stock time, never dim.
+    const int wait_sec = dim_seconds_ > 0 ? dim_seconds_ : UI_WAIT_KEY_TIMEOUT_SEC;
+    bool rc = event_queue_cond.wait_for(lk, std::chrono::seconds(wait_sec), [this] {
       return this->event_queue_len != 0 || key_interrupted_;
     });
     if (key_interrupted_) {
@@ -652,7 +696,9 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
       return InputEvent(EventType::EXTRA, KeyError::INTERRUPTED);
     }
     if (screensaver_state_ != ScreensaverState::DISABLED) {
-      if (!rc) {
+      if (!rc && (dim_seconds_ == 0 || keep_awake_)) {
+        // Never dim.
+      } else if (!rc) {
         // Must be after a timeout. Lower the brightness level: NORMAL -> DIMMED; DIMMED -> OFF.
         if (screensaver_state_ == ScreensaverState::NORMAL) {
           SetScreensaverState(ScreensaverState::DIMMED);

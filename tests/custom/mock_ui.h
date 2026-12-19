@@ -146,3 +146,4 @@ struct ScreenRecoveryUI {
   std::string sys_root_ = "tests/custom/fakeroot/ready";
 };
 #include "../../recovery_ui/dashboard.inc"
+custom_settings::Settings& custom_settings::Current() { static Settings s; return s; }
