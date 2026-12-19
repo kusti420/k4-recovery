@@ -60,7 +60,7 @@ prebuilt_etc {
     name: "recovery-theme-material-you-pills",
     recovery: true,
     sub_dir: "recovery-themes/material-you-pills",
-    srcs: ["material-you-pills/body.metrics", "material-you-pills/body.png", "material-you-pills/font.png", "material-you-pills/home.png", "material-you-pills/home_sel.png", "material-you-pills/mid.png", "material-you-pills/name.png", "material-you-pills/page.png", "material-you-pills/theme.conf", "material-you-pills/thumb.png"],
+    srcs: ["material-you-pills/big.png", "material-you-pills/body.metrics", "material-you-pills/body.png", "material-you-pills/font.png", "material-you-pills/home.png", "material-you-pills/home_sel.png", "material-you-pills/mid.png", "material-you-pills/name.png", "material-you-pills/page.png", "material-you-pills/theme.conf", "material-you-pills/thumb.png"],
 }
 
 prebuilt_etc {
@@ -81,7 +81,7 @@ prebuilt_etc {
     name: "recovery-theme-oneui-native",
     recovery: true,
     sub_dir: "recovery-themes/oneui-native",
-    srcs: ["oneui-native/body.metrics", "oneui-native/body.png", "oneui-native/font.png", "oneui-native/home.png", "oneui-native/home_sel.png", "oneui-native/mid.png", "oneui-native/name.png", "oneui-native/page.png", "oneui-native/theme.conf", "oneui-native/thumb.png"],
+    srcs: ["oneui-native/big.png", "oneui-native/body.metrics", "oneui-native/body.png", "oneui-native/font.png", "oneui-native/home.png", "oneui-native/home_sel.png", "oneui-native/mid.png", "oneui-native/name.png", "oneui-native/page.png", "oneui-native/theme.conf", "oneui-native/thumb.png"],
 }
 
 prebuilt_etc {
