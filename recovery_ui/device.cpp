@@ -53,6 +53,7 @@ static std::vector<menu_action_t> g_reboot_actions{
 static std::vector<std::string> g_advanced_header{ "Advanced options" };
 static std::vector<menu_action_t> g_advanced_actions{
   { "Settings", Device::SETTINGS },
+  { "Terminal", Device::TERMINAL },
   { "Enter fastboot", Device::ENTER_FASTBOOT },
   { "Reboot to bootloader", Device::REBOOT_BOOTLOADER },
   { "Reboot to recovery", Device::REBOOT_RECOVERY },

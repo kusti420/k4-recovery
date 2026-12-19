@@ -64,6 +64,7 @@
 #include "recovery_ui/custom_backup.h"
 #include "recovery_ui/custom_backup_set.h"
 #include "recovery_ui/custom_install_queue.h"
+#include "recovery_ui/custom_terminal.h"
 #include "recovery_ui/custom_settings_page.h"
 #include "recovery_ui/mount_status.h"
 #include "recovery_utils/battery_utils.h"
@@ -581,6 +582,9 @@ change_menu:
         break;
       case Device::SETTINGS:
         custom_settings::SettingsPage(device);
+        break;
+      case Device::TERMINAL:
+        terminal::TerminalPage(device);
         break;
       case Device::MENU_REBOOT:
       case Device::MENU_BASE:
