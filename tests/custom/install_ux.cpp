@@ -79,3 +79,38 @@ int main() {
   rmdir((r + "/Adir").c_str());
   assert(rmdir(root) == 0);
 }
+// Result page (separate so the picker part above reads on its own).
+static int result_checks = [] {
+  using namespace install_ux;
+  std::string log =
+      "[    1.000] Installing update...\n"
+      "[    2.000] E:Package is for product a52q but expected a52sxq\n"
+      "[    2.100] E:Error in /sideload/package.zip (status 1)\n"
+      "[    2.200] Install completed with status 1.\n";
+  assert(AbortReason(log) == "Package is for product a52q but expected a52sxq");
+  assert(AbortReason("E:Error in /x.zip (status 1)\n") == "Error in /x.zip (status 1)");
+  assert(AbortReason("all good\n").empty());
+  auto ok = ResultHeaders(Outcome::kSuccess, "");
+  assert(ok[0] == "Installed" && ok.size() == 2);
+  auto bad = ResultHeaders(Outcome::kFailed, AbortReason(log));
+  assert(bad[0] == "Install failed" && bad.back() == "Reason: Package is for product a52q but expected a52sxq");
+  for (const auto& h : bad) assert(h.find("status ") == std::string::npos);
+  auto items = ResultItems();
+  assert(items[kReboot] == "Reboot system" && items[kViewLog] == "View log" &&
+         items[kSaveLog] == "Save log" && items[kResultBack] == "Back");
+  // Save log: a new file with the same bytes; a missing directory is an error.
+  char dir[] = "tests/custom/fixture-XXXXXX";
+  assert(mkdtemp(dir));
+  std::string src = std::string(dir) + "/recovery.log";
+  int f = open(src.c_str(), O_CREAT | O_WRONLY, 0600);
+  assert(f >= 0 && write(f, log.data(), log.size()) == (ssize_t)log.size() && close(f) == 0);
+  std::string err;
+  auto saved = SaveLog(src, dir, 86400, &err);
+  assert(!saved.empty() && ReadAll(saved) == log);
+  assert(SaveLog(src, dir, 86400, &err).empty() && !err.empty());  // never overwrites
+  assert(SaveLog(src, std::string(dir) + "/none", 86400, &err).empty());
+  unlink(saved.c_str());
+  unlink(src.c_str());
+  assert(rmdir(dir) == 0);
+  return 0;
+}();

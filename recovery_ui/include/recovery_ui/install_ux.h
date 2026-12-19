@@ -213,4 +213,119 @@ inline std::vector<std::string> ImageConfirmHeaders(const std::string& file,
            "This cannot be undone. Do not power off while it writes." };
 }
 
+// --- Result page -----------------------------------------------------------
+
+// The last error line the installer wrote ("E:...", log time stamp and prefix
+// removed). The generic "Error in <file> (status N)" line is used only when no
+// other error explains the failure.
+inline std::string AbortReason(const std::string& log) {
+  std::string best, generic;
+  size_t pos = 0;
+  while (pos < log.size()) {
+    size_t end = log.find('\n', pos);
+    if (end == std::string::npos) end = log.size();
+    std::string line = log.substr(pos, end - pos);
+    pos = end + 1;
+    if (!line.empty() && line[0] == '[') {
+      size_t close = line.find("] ");
+      if (close != std::string::npos) line = line.substr(close + 2);
+    }
+    if (line.rfind("E:", 0) != 0) continue;
+    line = line.substr(2);
+    while (!line.empty() && isspace(static_cast<unsigned char>(line.front()))) line.erase(0, 1);
+    while (!line.empty() && isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+    if (line.empty()) continue;
+    bool is_generic = line.rfind("Error in ", 0) == 0 && line.find("(status ") != std::string::npos;
+    (is_generic ? generic : best) = line;
+  }
+  return best.empty() ? generic : best;
+}
+
+enum class Outcome { kSuccess, kFailed, kConnectionLost };
+
+inline std::vector<std::string> ResultHeaders(Outcome o, const std::string& reason) {
+  std::vector<std::string> h;
+  switch (o) {
+    case Outcome::kSuccess:
+      h = { "Installed", "The install finished without errors. Reboot to start the system." };
+      break;
+    case Outcome::kFailed:
+      h = { "Install failed",
+            "Nothing more was written after the error. The system may not boot if the "
+            "install stopped part way: install a working zip before you reboot." };
+      break;
+    case Outcome::kConnectionLost:
+      h = { "Install failed: USB disconnected",
+            "The PC stopped sending the zip. Reconnect the cable and run the command again." };
+      break;
+  }
+  if (o != Outcome::kSuccess) h.push_back("Reason: " + (reason.empty() ? "see the log" : reason));
+  return h;
+}
+enum ResultButton : size_t { kReboot = 0, kViewLog, kSaveLog, kResultBack };
+inline std::vector<std::string> ResultItems() {
+  return { "Reboot system", "View log", "Save log", "Back" };
+}
+
+// Copies the log next to the user's files. Returns the saved path or "" with
+// 'error' set.
+inline std::string SaveLog(const std::string& log, const std::string& dir, time_t now,
+                           std::string* error) {
+  char name[64];
+  struct tm tm{};
+  localtime_r(&now, &tm);
+  strftime(name, sizeof(name), "recovery-%Y%m%d-%H%M%S.log", &tm);
+  std::string out = Join(dir, name);
+  int in = open(log.c_str(), O_RDONLY | O_CLOEXEC);
+  if (in < 0) {
+    *error = "Log not found";
+    return "";
+  }
+  int fd = open(out.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+  if (fd < 0) {
+    *error = std::string("Cannot write to ") + dir + ": " + strerror(errno);
+    close(in);
+    return "";
+  }
+  char buf[64 * 1024];
+  bool ok = true;
+  for (;;) {
+    ssize_t n = read(in, buf, sizeof(buf));
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) {
+      ok = n == 0;
+      break;
+    }
+    for (ssize_t i = 0; i < n;) {
+      ssize_t w = write(fd, buf + i, n - i);
+      if (w < 0 && errno == EINTR) continue;
+      if (w <= 0) {
+        ok = false;
+        break;
+      }
+      i += w;
+    }
+    if (!ok) break;
+  }
+  close(in);
+  ok = fsync(fd) == 0 && ok;
+  ok = close(fd) == 0 && ok;
+  if (!ok) {
+    unlink(out.c_str());
+    *error = "Saving the log failed";
+    return "";
+  }
+  return out;
+}
+
+inline std::string ReadAll(const std::string& path) {
+  std::string s;
+  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return s;
+  char buf[16 * 1024];
+  for (ssize_t n; (n = read(fd, buf, sizeof(buf))) > 0;) s.append(buf, n);
+  close(fd);
+  return s;
+}
+
 }  // namespace install_ux

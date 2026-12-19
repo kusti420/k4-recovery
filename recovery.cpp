@@ -188,7 +188,12 @@ bool ask_to_ab_reboot(Device* device) {
 
 bool ask_to_continue_install(Device* device, const char* reason) {
   device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
-  return yes_no(device, reason, "Install anyway?");
+  // Verbs on the buttons, Cancel first and highlighted.
+  std::vector<std::string> headers{ reason, "Install it only if you trust where it came from." };
+  return device->GetUI()->ShowMenu(
+             headers, { "Cancel", "Install anyway" }, 0, true,
+             std::bind(&Device::HandleMenuKey, device, std::placeholders::_1,
+                       std::placeholders::_2)) == 1;
 }
 
 static bool ask_to_wipe_data(Device* device) {
@@ -317,6 +322,41 @@ static InstallResult InstallLocal(Device* device) {
   ui->SetEnableReboot(true);
   ui->Print("%s\n", ok ? "Image verified" : "Image write failed. Check target before reboot.");
   return ok ? INSTALL_SUCCESS : INSTALL_ERROR;
+}
+
+// Result page after an install: what happened in plain words, the installer's
+// abort reason, then Reboot system / View log / Save log / Back. Returns true
+// for Reboot system.
+static bool ShowInstallResult(Device* device, bool ok) {
+  auto ui = device->GetUI();
+  const std::string log = Paths::Get().temporary_log_file();
+  auto headers = install_ux::ResultHeaders(
+      ok ? install_ux::Outcome::kSuccess : install_ux::Outcome::kFailed,
+      ok ? "" : install_ux::AbortReason(install_ux::ReadAll(log)));
+  std::string note;
+  size_t selected = 0;
+  for (;;) {
+    auto shown = headers;
+    if (!note.empty()) shown.push_back(note);
+    size_t chosen = ui->ShowMenu(
+        shown, install_ux::ResultItems(), selected, true,
+        std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    if (chosen == install_ux::kReboot) return true;
+    if (chosen == install_ux::kViewLog) {
+      ui->ShowFile(log);
+    } else if (chosen == install_ux::kSaveLog) {
+      ensure_path_mounted("/data");
+      std::string dir = install_ux::StartDir({ "/sdcard", "/data/media/0" });
+      std::string error;
+      std::string saved =
+          dir == "/" ? "" : install_ux::SaveLog(log, dir, time(nullptr), &error);
+      if (dir == "/") error = "Internal storage is not available";
+      note = saved.empty() ? "Log not saved: " + error : "Log saved to " + saved;
+    } else {
+      return false;  // Back, home, or interrupted
+    }
+    selected = chosen;
+  }
 }
 
 static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* reboot_action){
@@ -750,7 +790,7 @@ change_menu:
           return Device::REBOOT_RECOVERY;
         }
 
-        ui->Print("\nInstall completed with status %d.\n", status);
+        LOG(INFO) << "Install completed with status " << status;
         if (status == INSTALL_SUCCESS) {
           update_in_progress = false;
           if (!ui->IsTextVisible()) {
@@ -760,6 +800,10 @@ change_menu:
           ui->SetBackground(RecoveryUI::ERROR);
           ui->Print("Installation aborted.\n");
           copy_logs(save_current_log);
+        }
+        if (chosen_action != Device::ENTER_RESCUE && ui->IsTextVisible() &&
+            ShowInstallResult(device, status == INSTALL_SUCCESS)) {
+          return Device::REBOOT;
         }
         break;
       }
