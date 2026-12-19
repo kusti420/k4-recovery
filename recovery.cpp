@@ -647,7 +647,10 @@ change_menu:
           return reboot_action;
         }
         if (status == INSTALL_NONE) {
+          // Backed out of the install menu: nothing was installed, so no
+          // "completed with status 3", no error screen, no aborted message.
           update_in_progress = false;
+          break;
         }
         if (status == INSTALL_REBOOT_RECOVERY) {
           return Device::REBOOT_RECOVERY;
