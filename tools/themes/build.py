@@ -180,13 +180,17 @@ def draw_title(img, kv, x0, y0, width, align=None):
     f = font(kv.get('art.title_font', 'Inter'), size, kv.get('art.title_weight', 'bold') == 'bold')
     color = rgb(kv.get('art.title_color', kv.get('ink', '#ffffff')))
     align = align or kv.get('art.title_align', 'left')
-    tw = f.getlength(text)
-    if tw > width - 100:
+    track = float(kv.get('art.title_tracking', '0'))  # px between letters, negative = tighter
+    tl = lambda ff: ff.getlength(text) + track * (len(text) - 1)
+    tw = tl(f)
+    room = width - 2 * int(kv['art.title_x']) if 'art.title_x' in kv else width - 100
+    if tw > room:
         # Never clip: a title wider than its strip shrinks to fit.
-        size = int(size * (width - 100) / tw)
+        size = int(size * room / tw)
         f = font(kv.get('art.title_font', 'Inter'), size, kv.get('art.title_weight', 'bold') == 'bold')
-        tw = f.getlength(text)
-    x = x0 + 60 if align == 'left' else x0 + (width - tw) / 2
+        tw = tl(f)
+    lx = int(kv.get('art.title_x', '60'))
+    x = x0 + lx if align == 'left' else x0 + (width - tw) / 2
     y = y0 + int(kv.get('art.title_y', '40'))
     if kv.get('art.title_effect') == 'glow':
         glow = Image.new('RGB', img.size, (0, 0, 0))
@@ -194,12 +198,18 @@ def draw_title(img, kv, x0, y0, width, align=None):
         glow = glow.filter(ImageFilter.GaussianBlur(10))
         img.paste(Image.composite(glow, img, glow.convert('L').point(lambda v: min(255, v * 3))), (0, 0))
         d = ImageDraw.Draw(img)
-    d.text((x, y), text, font=f, fill=color)
+    if track:
+        cx = x
+        for ch in text:
+            d.text((cx, y), ch, font=f, fill=color)
+            cx += f.getlength(ch) + track
+    else:
+        d.text((x, y), text, font=f, fill=color)
     sub = kv.get('art.subtitle')
     if sub:
         fs = font(kv.get('art.subtitle_font', kv.get('art.title_font', 'Inter')), int(kv.get('art.subtitle_size', '38')))
         sw = fs.getlength(sub)
-        sx = x0 + 60 if align == 'left' else x0 + (width - sw) / 2
+        sx = x0 + lx + 4 if align == 'left' else x0 + (width - sw) / 2
         d.text((sx, y + size * float(kv.get('art.subtitle_gap', '1.05'))), sub, font=fs, fill=rgb(kv.get('art.subtitle_color', kv.get('mute', '#888888'))))
 
 

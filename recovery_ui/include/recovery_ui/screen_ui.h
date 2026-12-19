@@ -641,7 +641,6 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::vector<int> name_left_, name_adv_;
   int NameW(const std::string& s) const;
   void NameT(int x, int y, const std::string& s) const;
-  // Name of the page in the header (themes with page_name).
   bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);
 
