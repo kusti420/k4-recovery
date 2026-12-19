@@ -307,8 +307,16 @@ def scene(kv, geo, selected, page):
         if kind == 'brutalist':
             # The band is the button: its box, clear of the rounded corners.
             d.rectangle([cx, cy, cx + cw - 1, cy + ch - 1], fill=(255, 255, 255))
+            if cx == 0 and cw == W:
+                # A full-width bar runs on to the bottom edge, following the
+                # display's rounded corners (safe radius 87), so no black band is left.
+                for y in range(cy + ch, H):
+                    dy = y - (H - 87)
+                    inset = 0 if dy < 0 else math.ceil(87 - math.sqrt(max(0, 87 * 87 - dy * dy))) + 2
+                    d.line([(inset, y), (W - 1 - inset, y)], fill=(255, 255, 255))
             fb = font(kv.get('art.label_font', 'Inter'), 80, True)
-            d.text((cx + 16, cy + (ch - 80) / 2 - 14), 'CONSOLE →', font=fb, fill=(0, 0, 0))
+            # Label on the page's 40 px left edge, centred in the touch box.
+            d.text((40, cy + (ch - 80) / 2 - 14), 'CONSOLE →', font=fb, fill=(0, 0, 0))
         else:
             c = rgb('#ffb000') if kind == 'crt' else (255, 255, 255)
             fillc = {'stack': (34, 34, 34)}.get(kind)

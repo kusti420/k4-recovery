@@ -1087,9 +1087,9 @@ static void AutoMountAll() {
     }
     ++mounted;
   }
-  android::base::WriteStringToFile("done:" + std::to_string(mounted) + " mounted" +
-                                       (missing.empty() ? "" : " - not " + missing) + "\n",
-                                   kAutoStatus);
+  if (!missing.empty()) LOG(INFO) << "Automount: not mounted: " << missing;
+  // Partitions that did not mount are in the log (and on the Mount page); the startup line stays short.
+  android::base::WriteStringToFile("done:" + std::to_string(mounted) + " partitions mounted\n", kAutoStatus);
 }
 
 static void AutoRelease(bool wipe) {

@@ -40,14 +40,29 @@ void ScreenRecoveryUI::DrawStatusBar() {
   constexpr theme::Rect c = theme::kStatusClock, b = theme::kStatusBattery;
   constexpr int bx = b.x + b.w - 78;  // battery body left
   DrawTextLine(c.x, c.y, clock, true);
-  DrawTextLine(b.x, b.y, std::to_string(batt_capacity_) + (charging_ ? "%+" : "%"), true);
+  DrawTextLine(b.x, b.y, std::to_string(batt_capacity_) + "%", true);
   gr_fill(bx, b.y, bx + 69, b.y + 40);
   gr_fill(bx + 72, b.y + 10, bx + 78, b.y + 30);
   gr_color(0, 0, 0, 255);
   gr_fill(bx + 5, b.y + 5, bx + 64, b.y + 35);
   gr_color(255, 255, 255, 255);
   int level = std::clamp<int>(batt_capacity_, 0, 100);
-  if (level > 1) gr_fill(bx + 8, b.y + 8, bx + 8 + 53 * level / 100, b.y + 32);
+  const int fill_r = bx + 8 + 53 * level / 100;
+  if (level > 1) gr_fill(bx + 8, b.y + 8, fill_r, b.y + 32);
+  if (charging_) {
+    // Charging: a lightning bolt in the body, dark on the fill, light on the empty part.
+    static const int kBolt[][3] = { { 0, 6, 12 }, { 3, 4, 10 }, { 6, 2, 8 }, { 9, 0, 14 }, { 12, 5, 12 },
+                                     { 15, 4, 10 }, { 18, 2, 8 }, { 21, 1, 6 } };
+    const int ox = bx + 28, oy = b.y + 8;
+    for (const auto& r : kBolt) {
+      const int l = ox + r[1], rr = ox + r[2];
+      gr_color(255, 255, 255, 255);
+      if (rr > fill_r) gr_fill(std::max(l, fill_r), oy + r[0], rr, oy + r[0] + 3);
+      gr_color(0, 0, 0, 255);
+      if (l < fill_r) gr_fill(l, oy + r[0], std::min(rr, fill_r), oy + r[0] + 3);
+    }
+    gr_color(255, 255, 255, 255);
+  }
   drawn_minute_ = t / 60;
   if (FishOn()) DrawFish();
 }
@@ -649,17 +664,18 @@ ScreenRecoveryUI::Startup ScreenRecoveryUI::StartupState() const {
   } else if (!mounted.empty()) {
     s.step = 3;
     s.label = "Ready";
-    s.detail = (touch ? "Touch ready - " : "Keys only - ") + mounted;
+    s.detail = touch ? mounted : "Keys only, " + mounted;
   } else if (encrypted && !data && uptime < 120) {
-    s = { 1, "Decrypting data...", "Touch ready - unlocking /data", true };
+    s = { 1, "Decrypting data...", "Unlocking /data", true };
   } else if (!data && uptime < 20) {
-    s = { 2, "Starting: mounts...", "Touch ready - mounting partitions", true };
+    s = { 2, "Starting: mounts...", "Mounting partitions", true };
   } else {
     s.step = 3;
     s.label = "Ready";
-    s.detail = !touch ? "No touch driver - use the keys"
-               : data ? "Touch ready - data mounted"
-               : encrypted ? "Touch ready - data locked" : "Touch ready";
+    // Short and plain; the label already says Ready.
+    s.detail = !touch ? "No touch - use the keys"
+               : data ? "Data mounted"
+               : encrypted ? "Data locked" : "Data not mounted";
   }
   startup_cache_ = s;
   return s;
