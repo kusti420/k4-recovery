@@ -1432,6 +1432,8 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     y += menu_->DrawItems(x, y, ScreenWidth(), IsLongPress());
     if (key_hint) {
       SetColor(UIElement::INFO);
+      // Light themes too: the hint takes the theme's mute, lifted to 4.5:1.
+      if (!theme_.is_default()) Col(theme::Readable(theme_.mute, theme_.bg));
       DrawTextLine(x, menu_bottom + 8, ui_strings::kKeyHint, false);
     } else if (!help_message.empty()) {
       y -= MenuItemSpacing();

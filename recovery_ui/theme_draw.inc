@@ -805,7 +805,9 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         Dot(x, y, 28, now_step && error ? t.danger : t.accent);
         Dot(x, y, 20, now_step ? t.bg : t.accent);
         Col(now_step ? t.ink : t.mute);
-        TText(x + 70, y - ch / 2, Fit(steps_[i], 1080 - x - 130, cw), now_step);
+        // A finished install names no step still running.
+        const bool fin = now_step && determinate && percent >= 100 && !error;
+        TText(x + 70, y - ch / 2, Fit(fin ? "Complete" : steps_[i], 1080 - x - 130, cw), now_step);
         if (now_step) {
           RoundRect(x + 70, y + ch, 800, 18, 9, t.track, t.track);
           if (determinate && percent) RoundRect(x + 70, y + ch, std::max(18, 800 * percent / 100), 18, 9, t.accent, t.accent);
