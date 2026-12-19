@@ -235,6 +235,12 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
   // Keymaster 4 blob itself.
   static const std::string kHwPrefix("pKMblob\0", 8);
   if (blob.compare(0, kHwPrefix.size(), kHwPrefix) == 0) blob = blob.substr(kHwPrefix.size());
+  if (getenv("DD_NOPURPOSE")) {
+    std::vector<KeyParameter> keep;
+    for (auto& p : params) if (p.tag != Tag::PURPOSE) keep.push_back(p);
+    params = keep;
+  }
+  if (getenv("DD_ALG")) params.push_back(PAes());
   ErrorCode err = ErrorCode::UNKNOWN_ERROR;
   uint64_t handle = 0;
   auto r = g_km->begin(KeyPurpose::DECRYPT, hidl_vec<uint8_t>(blob.begin(), blob.end()),
@@ -250,7 +256,7 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
   }
   out->clear();
   // All input goes to finish(): the Samsung TA rejects GCM decrypt data in update().
-  size_t pos = input.size();
+  size_t pos = getenv("DD_UPDATE") ? 0 : input.size();
   while (pos < input.size()) {
     uint32_t used = 0;
     std::string chunk = input.substr(pos);
@@ -268,7 +274,8 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
     }
     pos += used;
   }
-  r = g_km->finish(handle, {}, hidl_vec<uint8_t>(input.begin(), input.end()), {}, HardwareAuthToken(),
+  std::string rest = input.substr(pos);
+  r = g_km->finish(handle, {}, hidl_vec<uint8_t>(rest.begin(), rest.end()), {}, HardwareAuthToken(),
                    VerificationToken(),
                    [&](ErrorCode e, const hidl_vec<KeyParameter>&, const hidl_vec<uint8_t>& o) {
                      err = e;
