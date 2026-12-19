@@ -108,6 +108,8 @@ from your palette, not taken from the default theme.
 | `fish` | the animated fish in the status bar | on |
 | `big_dots` | the big percent on the install page is made of round dots | off |
 | `activity_image` | the Activity panel body comes from the backdrop image, for baked looks | off |
+| `ring_arc` | `ring` Activity and the install ring draw a continuous arc instead of beads; while idle the hub is copied from `home_sel_image` | off |
+| `ring_digits` | `x,y,w,h` in `home_sel_image` holding 11 equal cells `0123456789%`: the big percent in the ring, on the ring's colour | none |
 
 ### Typography
 

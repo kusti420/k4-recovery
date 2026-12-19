@@ -615,6 +615,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   theme::Rgb ActBody() const;
   void DrawActivityThemed();
   void DrawRingLive();
+  bool DrawDigits(int cx, int cy, const std::string& s) const;
   void DrawActivityLiveThemed();
   void DrawInstallThemed();
   void ReadConsole(int cols, int line_h);
