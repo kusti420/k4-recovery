@@ -508,13 +508,14 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         y += ch + 24;
       }
       Col(a.usb ? t.ok : t.mute);
-      BText(r.x + r.w - 48 - BW(adb), r.y + 34 + (act_style_ == theme::Activity::Sheet ? 20 : 0), adb, true);
-      const int adb_w = act_style_ == theme::Activity::Sheet ? BW(adb + "  ") : 0;
+      BText(r.x + r.w - 48 - BW(adb, true), r.y + 34 + (act_style_ == theme::Activity::Sheet ? 20 : 0), adb, true);
+      // The percent keeps one right edge whether USB reads on or off.
+      const int adb_w = act_style_ == theme::Activity::Sheet ? std::max(BW("ADB on  ", true), BW("ADB off  ", true)) : 0;
       Col(ink);
-      BText(r.x + 48, y, BFit(a.label, r.w - 96 - adb_w - BW(pct + " "), cw), true);
+      BText(r.x + 48, y, BFit(a.label, r.w - 96 - adb_w - BW(pct + " ", true), cw), true);
       if (!pct.empty()) {
         Col(a.state == 2 ? t.ok : t.accent2);
-        BText(r.x + r.w - 48 - adb_w - BW(pct), y, pct, true);
+        BText(r.x + r.w - 48 - adb_w - BW(pct, true), y, pct, true);
       }
       live_bar_ = { r.x + 48, y + ch + 24, r.w - 96, 22 };
       Col(mute);

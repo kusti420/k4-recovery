@@ -58,6 +58,9 @@ text_out=${TEXT_OUT:-$work}
 mkdir -p "$text_out"
 "$work/text" "$text_out"
 echo "PASS installer output keeps its columns"
+g++ -fno-rtti -Irecovery_ui/include -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/align.cpp -o "$work/align" $(pkg-config --cflags --libs cairo)
+"$work/align" >/dev/null
+echo "PASS content-dependent alignment: version banner columns, right edges, centres in every theme"
 g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/sideload.cpp -o "$work/sideload" $(pkg-config --cflags --libs cairo)
 sideload_out=${SIDELOAD_OUT:-$work}
 mkdir -p "$sideload_out"

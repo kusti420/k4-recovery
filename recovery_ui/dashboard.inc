@@ -771,7 +771,8 @@ static size_t TimestampEnd(const std::string& s) {
   while (j < s.size() && (isdigit(static_cast<unsigned char>(s[j])) || s[j] == '.')) ++j, ++digits;
   if (!digits || j >= s.size() || s[j] != ']') return 0;
   ++j;
-  while (j < s.size() && s[j] == ' ') ++j;
+  // One separator space: the rest indents the line (installer art rows).
+  if (j < s.size() && s[j] == ' ') ++j;
   return j;
 }
 static int ConsoleKind(std::string& line) {
