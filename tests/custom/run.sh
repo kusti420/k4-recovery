@@ -124,7 +124,14 @@ bash tests/custom/screen_progress.sh > "$work/screen_progress.inc"
 g++ -fno-rtti -Irecovery_ui/include -I"$work" -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/replay.cpp -o "$work/replay" $(pkg-config --cflags --libs cairo)
 all_themes="default $(cd themes && ls -d */ | tr -d / | tr '\n' ' ')"
 "$work/replay" $(ls tests/custom/traces/*.trace | grep -v /plant-) -- $all_themes
-if "$work/replay" --quiet tests/custom/traces/plant-*.trace -- default >"$work/plant.out" 2>&1 ||
-   ! grep -q '^HITS ' "$work/plant.out"; then
-  echo "FAIL replay: the planted flip trace is not caught (oscillation check blind)" >&2; exit 1; fi
+for plant in tests/custom/traces/plant-*.trace; do
+  if "$work/replay" --quiet "$plant" -- default >"$work/plant.out" 2>&1 || ! grep -q '^HITS ' "$work/plant.out"; then
+    echo "FAIL replay: the planted flip $plant is not caught (oscillation check blind)" >&2; exit 1; fi
+done
 echo "PASS replayed installs: no visible attribute flips back and forth (planted flip caught)"
+# One writer per state file the screen reads (writers.py): a second process
+# writing the same status (fuse_sideload's "Receiving" over install.cpp's
+# "Done") is a flicker no frame test sees. Allowlist only with a reason.
+python3 -I tests/custom/writers.py --selftest
+python3 -I tests/custom/writers.py . $(test -d ../../packages/modules/adb/daemon && echo --extra ../../packages/modules/adb/daemon)
+echo "PASS every state file the UI reads has one writer (or an explained set)"
