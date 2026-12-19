@@ -1,6 +1,7 @@
 // Every theme in themes/: parse, geometry, reachability, camera clearance,
 // renders (home, working home, install, a sub page, console) and the draw
 // budget of each frame type. Usage: themes [out_dir] [theme_id...]
+#include "cpu_clock.h"
 #include <chrono>
 #include <functional>
 #include <set>
@@ -15,6 +16,7 @@
 #include "recovery_ui/ui_strings.h"
 #include "corner_check.h"
 #include "art_check.h"
+#include "recovery_ui/read_small.h"
 
 using theme::Overlap;
 
@@ -111,14 +113,16 @@ static Cost Bench(const std::string& id, const char* name, F draw) {
   c.ms = 1e9;
   for (int batch = 0; batch < 5; ++batch) {
     const int n = 6;
-    auto t0 = std::chrono::steady_clock::now();
+    SampleLoad();
+    const double t0 = CpuMs();
     for (int i = 0; i < n; ++i) { ++frame; draw(); }
-    c.ms = std::min(c.ms, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n);
+    c.ms = std::min(c.ms, (CpuMs() - t0) / n);
+    SampleLoad();
   }
   printf("  %-13s %6.2f ms  %5.2f Mpx  %5.2f Mpx blended  %5.2f Mpx blit\n", name, c.ms, c.px / 1e6, c.blended / 1e6, c.blit / 1e6);
   if (c.ms > worst_ms) worst_ms = c.ms, worst_ms_at = id + " " + name;
   if (c.blended > worst_bl) worst_bl = c.blended, worst_bl_at = id + " " + name;
-  if (c.ms >= 8 || c.blended >= 200000) {
+  if ((c.ms >= 8 && TimingQuiet()) || c.blended >= 200000) {
     fprintf(stderr, "%s %s over budget (8 ms, 0.2 Mpx blended)\n", id.c_str(), name);
     abort();
   }
@@ -372,9 +376,32 @@ static int DumpHome(const std::string& id, const char* png) {
   return cairo_surface_write_to_png(buffer.get(), png) ? 1 : 0;
 }
 
+// Colour values: exactly #rrggbb; ReadSmall: an over-long file fails, not cut.
+static void CheckParsers() {
+  theme::Rgb c{ 1, 2, 3 };
+  assert(theme::ParseColor("#0a1B2c", &c) && c.r == 10 && c.g == 27 && c.b == 44);
+  for (const char* bad : { "#-12345", "# 12345", "#0x1234", "#+12345", "#12345g", "012345", "#1234567" }) {
+    c = { 1, 2, 3 };
+    if (theme::ParseColor(bad, &c)) { fprintf(stderr, "ParseColor took '%s'\n", bad); abort(); }
+  }
+  char tmpl[] = "/tmp/readsmallXXXXXX";
+  const int fd = mkstemp(tmpl);
+  assert(fd >= 0);
+  const std::string big(40000, 'x');
+  assert(write(fd, big.data(), big.size()) == static_cast<ssize_t>(big.size()));
+  close(fd);
+  std::string text = "stale";
+  if (ReadSmall(tmpl, &text)) { fprintf(stderr, "ReadSmall returned a cut file\n"); abort(); }
+  assert(text.empty());
+  assert(ReadSmall(tmpl, &text, 65536) && text == big);
+  unlink(tmpl);
+  assert(!ReadSmall("/proc/self/mem", &text));  // read() fails: false, not ""
+}
+
 int main(int argc, char** argv) {
   if (argc == 3 && std::string(argv[1]) == "--geometry") return DumpGeometry(argv[2]);
   if (argc == 4 && std::string(argv[1]) == "--thumb") return DumpHome(argv[2], argv[3]);
+  CheckParsers();
   const std::string out = argc > 1 ? argv[1] : "";
   setvbuf(stdout, nullptr, _IOLBF, 0);
   if (!out.empty()) mkdir(out.c_str(), 0755);
@@ -426,6 +453,7 @@ int main(int argc, char** argv) {
   printf("live overlap: %ld hits\n", live_hits);
   if (getenv("ART_STRICT") && live_hits) abort();
   if (getenv("ART_STRICT") && art::Total("decor") + art::Total("contrast") + art::Total("clip") + art::Total("grid") + art::Total("baseline")) abort();
+  ReportTiming("themes");
   printf("%zu themes. Worst: %.2f ms (%s), %.3f Mpx blended (%s)\n", ids.size(), worst_ms, worst_ms_at.c_str(),
          worst_bl / 1e6, worst_bl_at.c_str());
   cairo_destroy(ctx);

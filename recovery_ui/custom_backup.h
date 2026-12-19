@@ -80,6 +80,7 @@ inline bool transfer(int partition, int archive, uint64_t size,
 #include <android-base/unique_fd.h>
 
 #include "recovery_ui/device.h"
+#include "recovery_ui/volume_use.h"
 #include "volclient.h"
 
 inline void CustomBackup(Device* device, bool restore) {
@@ -125,7 +126,8 @@ inline void CustomBackup(Device* device, bool restore) {
   size_t selected = choose("External storage", labels);
   if (selected >= ids.size()) return;
   auto& vol = volumes[ids[selected]];
-  if (!manager->volumeMount(vol.mId)) {
+  bool owned = false;  // automount may hold it already: then leave it mounted
+  if (!volume_use::Acquire(volume_use::MountedAt(vol.mPath), [&] { return manager->volumeMount(vol.mId); }, &owned)) {
     message("Mount failed");
     return;
   }
@@ -188,7 +190,7 @@ inline void CustomBackup(Device* device, bool restore) {
     return restore ? "Restored and verified " + part : "Verified " + name;
   };
   auto result = run();
-  if (!manager->volumeUnmount(vol.mId)) result += " Unmount failed.";
+  if (owned && !manager->volumeUnmount(vol.mId)) result += " Unmount failed.";
   if (!result.empty()) message(result);
 }
 #endif

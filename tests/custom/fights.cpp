@@ -54,9 +54,15 @@ int main(int argc, char** argv) {
   for (auto& b : bufs) b.reset(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
   custom_settings::Current().joel = true;
   long hits = 0, checked = 0;
+  // A private directory for the adb push progress file: other tests and other
+  // checkouts running at the same time read and write the host's /tmp.
+  char tmpl[] = "/tmp/fights.XXXXXX";
+  if (!mkdtemp(tmpl)) { perror("mkdtemp"); return 1; }
+  const std::string push_dir = tmpl, push_file = push_dir + "/adb.progress";
   for (int a = 1; a < argc; ++a) {
     const std::string id = argv[a];
     ScreenRecoveryUI ui;
+    ui.tmp_dir_ = push_dir;
     if (!LoadThemeHost(ui, "themes/" + id, id)) { fprintf(stderr, "%s: theme does not load\n", id.c_str()); return 1; }
     ui.console_log_ = "tests/custom/fakeroot/console.log";
     struct Page { const char* name; bool install; std::function<void()> draw; };
@@ -83,16 +89,16 @@ int main(int argc, char** argv) {
         ui.progressBarType = st.bar, ui.progress = st.p, ui.last_step_ = st.step;
         ui.current_icon_ = ScreenRecoveryUI::EMPTY;
         ui.arbiter_ = {};
-        unlink("/tmp/adb.progress");
+        unlink(push_file.c_str());
         if (st.push) {
-          FILE* f = fopen("/tmp/adb.progress", "w");
-          fprintf(f, "%ld %s\n", static_cast<long>(time(nullptr)), st.push);
+          FILE* f = fopen(push_file.c_str(), "w");
+          fprintf(f, "%ld %s\n", static_cast<long>(wall_now()), st.push);
           fclose(f);
         }
         // Flip sequence as ProgressThreadLoop runs it: full on buffer 0, the
         // owed full on buffer 1, then live frames alternating 0, 1, 0, ...
         frame = 100;
-        const long minute0 = time(nullptr) / 60;
+        const long minute0 = wall_now() / 60;
         Use(0); gr_color(0, 0, 0, 255); cairo_paint(ctx); pg.draw();
         ++frame;
         Use(1); gr_color(0, 0, 0, 255); cairo_paint(ctx); pg.draw();
@@ -102,7 +108,7 @@ int main(int argc, char** argv) {
           const int b = k % 2;
           Use(b);
           ui.anim_poll_at_ = 0;
-          const long minute = time(nullptr) / 60;
+          const long minute = wall_now() / 60;
           const bool live = ui.DrawAnimationFrame(pg.install);
           if (!live) {  // the phone redraws the whole frame here: nothing to compare
             gr_color(0, 0, 0, 255); cairo_paint(ctx); pg.draw();
@@ -119,7 +125,7 @@ int main(int argc, char** argv) {
             memcpy(cairo_image_surface_get_data(bufs[1 - b].get()), keep.data(), keep.size());
             cairo_surface_mark_dirty(bufs[1 - b].get());
           }
-          if (time(nullptr) / 60 != minute || minute != minute0) continue;  // the phone redraws all on a new minute
+          if (wall_now() / 60 != minute || minute != minute0) continue;  // the phone redraws all on a new minute
           ++checked;
           const int stride = cairo_image_surface_get_stride(bufs[0].get());
           int x0 = 1080, y0 = 2400, x1 = -1, y1 = -1;
@@ -145,7 +151,8 @@ int main(int argc, char** argv) {
         }
       }
   }
-  unlink("/tmp/adb.progress");
+  unlink(push_file.c_str());
+  rmdir(push_dir.c_str());
   if (ctx) cairo_destroy(ctx);
   printf("fights: %ld live frames compared, %ld fights\n", checked, hits);
   return hits ? 1 : 0;

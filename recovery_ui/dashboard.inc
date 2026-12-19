@@ -29,7 +29,7 @@ bool ScreenRecoveryUI::Styled() const {
 }
 
 void ScreenRecoveryUI::DrawStatusBar() {
-  time_t t = time(nullptr);
+  time_t t = wall_now();
   tm local{};
   localtime_r(&t, &local);
   char clock[12]{};
@@ -329,18 +329,18 @@ static style::Rgb ActivityTint(int state) {
 
 ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
   // Never wait on a pipe or follow a symlink supplied in the temporary filesystem.
-  const auto timestamp = time(nullptr);
-  auto read_activity = [timestamp](const char* path) {
+  const auto timestamp = wall_now();
+  auto read_activity = [this, timestamp](const char* name) {
     char line[384]{};
-    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    int fd = open((tmp_dir_ + name).c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
     if (fd >= 0) {
       if (read(fd, line, sizeof(line) - 1) < 0) line[0] = 0;
       close(fd);
     }
     return custom::activity(line, timestamp);
   };
-  auto task = read_activity("/tmp/harness.progress");
-  auto push = read_activity("/tmp/adb.progress");
+  auto task = read_activity("/harness.progress");
+  auto push = read_activity("/adb.progress");
   bool raw = custom::prefer_push(task, push);
   const auto side = [this, timestamp] {
     char line[384]{};
@@ -652,7 +652,7 @@ void ScreenRecoveryUI::DrawInstallHero() {
   const bool done = progressBarType == DETERMINATE &&
                     (progressScopeStart + progress * progressScopeSize) * 100 >= 100;
   std::string step = done ? "Complete" : last_step_.empty() ? "Recovery operation" : last_step_;
-  step = step.substr(0, 900 / char_width_);
+  step = step.substr(0, 900 / std::max(1, char_width_));
   gr_color(220, 214, 212, 255);
   DrawTextLine(cx - static_cast<int>(step.size()) * char_width_ / 2, below + 110, step, false);
   gr_color(130, 122, 120, 255);
@@ -682,7 +682,7 @@ bool ScreenRecoveryUI::DrawAnimationFrame(bool install_page) {
     // flash. The sources are a few small tmpfs files and one property.
     anim_poll_at_ = t;
     if (ActivityChanged(ComputeActivity())) return false;
-    if (time(nullptr) / 60 != drawn_minute_) return false;
+    if (wall_now() / 60 != drawn_minute_) return false;
     if (console_open_ || (!install_page && theme_.activity == theme::Activity::ConsoleTail)) {
       struct stat st {};
       if (stat(console_log_.c_str(), &st) == 0 && st.st_size != console_size_) return false;
@@ -901,7 +901,7 @@ void ScreenRecoveryUI::DrawConsoleCard() const {
 std::string ScreenRecoveryUI::ConsoleBackgroundKey() {
   const Activity a = ComputeActivity();
   activity_ = a;  // the live parts (dot, bar) follow it between full frames
-  time_t t = time(nullptr);
+  time_t t = wall_now();
   return theme_.id + "|" + std::to_string(t / 60) + "|" + std::to_string(batt_capacity_) + (charging_ ? "+" : "") + "|" + a.label +
          "|" + a.detail + "|" + std::to_string(a.percent) + "|" + std::to_string(a.state) + "|" +
          (a.show_percent ? "p" : "") + (a.pulse ? "u" : "") + (a.usb ? "a" : "");

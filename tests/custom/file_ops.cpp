@@ -89,4 +89,13 @@ int main() {
   at = 0;
   assert(!Edit(choose, "t", &text));
   assert(system((std::string("rm -rf ") + tmpl).c_str()) == 0);
+  // A mounted filesystem below the folder is neither deleted nor walked
+  // (/proc: as a normal user every unlink there fails anyway).
+  if (geteuid() != 0) {
+    int slash = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    assert(RemoveTree(slash, "proc") == "proc is a mount point: unmount it first");
+    uint64_t entries = 0;
+    assert(TreeSize(slash, "proc", &entries) == 0 && entries == 1);
+    close(slash);
+  }
 }

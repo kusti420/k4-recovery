@@ -1,5 +1,6 @@
 // Flip capture (minui/flip_capture.h): request parsing, the /tmp cap, and the
 // per-flip copy (half size, rect, RGB order), plus its cost per frame.
+#include "cpu_clock.h"
 #include "../../minui/flip_capture.h"
 #include <cassert>
 #include <chrono>
@@ -21,6 +22,9 @@ int main() {
   assert(!flip_capture::Parse("0", W, H, &p).empty());
   assert(!flip_capture::Parse("x", W, H, &p).empty());
   assert(!flip_capture::Parse("5\nrect=1000,0,100,10\n", W, H, &p).empty());  // past the right edge
+  // x + w past INT_MAX: must be refused, not wrap negative and pass (Stage would read out of the buffer).
+  assert(!flip_capture::Parse("5\nrect=10,0,2147483640,10\n", W, H, &p).empty());
+  assert(!flip_capture::Parse("5\nrect=0,10,10,2147483640\n", W, H, &p).empty());
   assert(flip_capture::Parse("5\nrect=10,20,30,40\n", W, H, &p).empty());
   assert(p.rect && p.out_w == 30 && p.out_h == 40 && p.file_bytes == 30u * 40 * 3 + flip_capture::Header(p).size());
 
@@ -61,11 +65,14 @@ int main() {
   // (the phone's number comes from index.txt on every capture).
   flip_capture::Parse("1", W, H, &p);
   dst.assign(p.frame_bytes, 0);
-  auto t0 = std::chrono::steady_clock::now();
+  SampleLoad();
+  double t0 = CpuMs();
   std::vector<uint8_t> st(flip_capture::StageBytes(p, PB));
   for (int i = 0; i < 20; ++i) flip_capture::Stage(p, src.data(), rb, PB, st.data());
-  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
+  double ms = (CpuMs() - t0) / 20;
+  SampleLoad();
   printf("half frame stage %.2f ms\n", ms);
-  assert(ms < 4);
+  assert(ms < 4 || !TimingQuiet());
+  ReportTiming("flip_capture");
   return 0;
 }

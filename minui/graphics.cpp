@@ -23,6 +23,7 @@
 #include <unistd.h>
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <time.h>
@@ -424,16 +425,36 @@ int gr_init_font(const char* name, GRFont** dest) {
 
 // Device tests: touch /tmp/screenshot.req and the next frame is written to
 // /tmp/screenshot.raw ("P7RAW W H ROW_BYTES PIXEL_BYTES FORMAT\n" then the rows).
+// Capture files: 0644 whatever the umask (recovery runs with umask 0).
+static FILE* create_0644(const char* path) {
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
+  if (fd < 0) return nullptr;
+  fchmod(fd, 0644);
+  FILE* f = fdopen(fd, "w");
+  if (!f) close(fd);
+  return f;
+}
+
+// Closes |f| and publishes |part| as |path| only when every write and the close
+// succeeded; a short file (/tmp full) is removed, never renamed as complete.
+static bool publish(FILE* f, bool ok, const std::string& part, const std::string& path) {
+  ok = !ferror(f) && ok;
+  ok = fclose(f) == 0 && ok;
+  if (ok && rename(part.c_str(), path.c_str()) == 0) return true;
+  unlink(part.c_str());
+  return false;
+}
+
 static void maybe_dump_frame() {
   if (access("/tmp/screenshot.req", F_OK) != 0 || !gr_draw) return;
   unlink("/tmp/screenshot.req");
-  FILE* f = fopen("/tmp/screenshot.raw.part", "we");
+  FILE* f = create_0644("/tmp/screenshot.raw.part");
   if (!f) return;
   fprintf(f, "MINUIRAW %zu %zu %zu %zu %d\n", gr_draw->width, gr_draw->height, gr_draw->row_bytes,
           gr_draw->pixel_bytes, static_cast<int>(pixel_format));
-  fwrite(gr_draw->data(), 1, gr_draw->row_bytes * gr_draw->height, f);
-  fclose(f);
-  rename("/tmp/screenshot.raw.part", "/tmp/screenshot.raw");
+  const size_t bytes = gr_draw->row_bytes * gr_draw->height;
+  const bool ok = fwrite(gr_draw->data(), 1, bytes, f) == bytes;
+  publish(f, ok, "/tmp/screenshot.raw.part", "/tmp/screenshot.raw");
 }
 
 // Flip capture (flip_capture.h): the draw path only copies into a ring slot;
@@ -462,16 +483,16 @@ long long now_us() {
 
 void flips_write_text(const char* name, const std::string& text) {
   std::string path = std::string(flip_capture::kDir) + "/" + name;
-  FILE* f = fopen((path + ".part").c_str(), "we");
+  FILE* f = create_0644((path + ".part").c_str());
   if (!f) return;
-  fputs(text.c_str(), f);
-  fclose(f);
-  rename((path + ".part").c_str(), path.c_str());
+  const bool ok = fputs(text.c_str(), f) >= 0;
+  publish(f, ok, path + ".part", path);
 }
 
 void flips_writer() {
   FlipRec& r = flip_rec;
-  FILE* index = fopen((std::string(flip_capture::kDir) + "/index.txt").c_str(), "we");
+  FILE* index = create_0644((std::string(flip_capture::kDir) + "/index.txt").c_str());
+  int failed = index ? 0 : 1;  // frames (or the index) not saved whole
   std::unique_lock<std::mutex> lk(r.mu);
   for (;;) {
     r.cv.wait(lk, [&] { return r.tail < r.head || !r.armed; });
@@ -483,20 +504,22 @@ void flips_writer() {
     char name[64];
     snprintf(name, sizeof(name), "%s/%04d.raw", flip_capture::kDir, seq);
     std::string part = std::string(name) + ".part";
-    if (FILE* f = fopen(part.c_str(), "we")) {
+    bool saved = false;
+    if (FILE* f = create_0644(part.c_str())) {
       std::string h = flip_capture::Header(r.plan);
-      fwrite(h.data(), 1, h.size(), f);
+      bool ok = fwrite(h.data(), 1, h.size(), f) == h.size();
       flip_capture::Convert(r.plan, r.ring[slot].data(), r.pb, r.fmt, r.out.data());
-      fwrite(r.out.data(), 1, r.plan.frame_bytes, f);
-      fclose(f);
-      rename(part.c_str(), name);
+      ok = fwrite(r.out.data(), 1, r.plan.frame_bytes, f) == r.plan.frame_bytes && ok;
+      saved = publish(f, ok, part, name);
     }
-    if (index) fprintf(index, "%04d %lld %lld\n", seq, t, c), fflush(index);
+    if (!saved) ++failed;
+    if (index && (fprintf(index, "%04d %lld %lld\n", seq, t, c) < 0 || fflush(index) != 0)) ++failed;
     lk.lock();
     r.tail++;
   }
-  if (index) fclose(index);
-  flips_write_text("done", "captured " + std::to_string(r.taken) + " dropped " + std::to_string(r.dropped) + "\n");
+  if (index && fclose(index) != 0) ++failed;
+  flips_write_text("done", "captured " + std::to_string(r.taken) + " dropped " + std::to_string(r.dropped) +
+                               (failed ? " failed " + std::to_string(failed) : "") + "\n");
   r.ring.clear();
   r.ring.shrink_to_fit();
   r.out.clear();
@@ -505,17 +528,21 @@ void flips_writer() {
 }
 
 void flips_arm() {
+  // Every frame comes here: no request, no lock.
+  if (access(flip_capture::kRequest, F_OK) != 0) return;
+  FlipRec& r = flip_rec;
+  {
+    // One capture at a time. A request made while the last writer is still
+    // finishing (it writes done before it lets go) stays for a later frame.
+    std::lock_guard<std::mutex> lk(r.mu);
+    if (r.armed || r.writer) return;
+  }
   FILE* f = fopen(flip_capture::kRequest, "re");
   if (!f) return;
   char buf[256] = {};
   fread(buf, 1, sizeof(buf) - 1, f);
   fclose(f);
   unlink(flip_capture::kRequest);
-  FlipRec& r = flip_rec;
-  {
-    std::lock_guard<std::mutex> lk(r.mu);
-    if (r.armed || r.writer) return;  // one capture at a time
-  }
   mkdir(flip_capture::kDir, 0755);
   if (DIR* d = opendir(flip_capture::kDir)) {  // a fresh ring
     while (dirent* e = readdir(d))

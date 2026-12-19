@@ -16,6 +16,7 @@
 
 #include "recovery_ui/screen_ui.h"
 #include "recovery_ui/log_layout.h"
+#include "recovery_ui/read_small.h"
 #include "recovery_ui/key_nav.h"
 #include "recovery_ui/theme_picker.h"
 #include "recovery_ui/ui_strings.h"
@@ -72,6 +73,12 @@ static double now() {
   struct timeval tv;
   gettimeofday(&tv, nullptr);
   return tv.tv_sec + tv.tv_usec / 1000000.0;
+}
+// Wall clock seconds for the drawing code (clock text, progress-file ages, the
+// minute redraw). Host tests define it from their frame counter, so a loaded
+// host never changes what a frame shows.
+static time_t wall_now() {
+  return time(nullptr);
 }
 
 Menu::Menu(size_t initial_selection, const DrawInterface& draw_func)
@@ -998,16 +1005,6 @@ static std::string ThemeDir(const std::string& id) {
   return "";
 }
 
-static bool ReadSmall(const std::string& path, std::string* out) {
-  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-  if (fd < 0) return false;
-  char buf[4096];
-  ssize_t n;
-  out->clear();
-  while (out->size() < 32768 && (n = read(fd, buf, sizeof(buf))) > 0) out->append(buf, n);
-  close(fd);
-  return true;
-}
 
 // Load and switch to a theme. Called under updateMutex. On any error the
 // current theme stays and false comes back.
@@ -1022,16 +1019,40 @@ struct FontFree {
 };
 }  // namespace
 
+// Each directory that has the theme, /cache first: a broken user copy falls
+// back to the built-in one instead of the default theme.
 bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
+  if (id.empty() || id == "default") return LoadThemeFrom(id, "");
+  if (!theme::SafeAsset(id)) {
+    LOG(ERROR) << "Theme " << id << " not found";
+    return false;
+  }
+  bool found = false;
+  for (const char* root : kThemeDirs) {
+    const std::string dir = std::string(root) + "/" + id;
+    if (access((dir + "/theme.conf").c_str(), R_OK) != 0) continue;
+    found = true;
+    if (LoadThemeFrom(id, dir)) return true;
+  }
+  if (!found) LOG(ERROR) << "Theme " << id << " not found";
+  return false;
+}
+
+// Theme assets are plain files: the image and font loaders follow symlinks.
+static bool PlainFile(const std::string& path) {
+  struct stat st;
+  return lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+bool ScreenRecoveryUI::LoadThemeFrom(const std::string& id, const std::string& dir) {
   theme::Theme t;
   std::unique_ptr<GRSurface> home, sel, page, title;
   std::unique_ptr<GRFont, FontFree> font, big, mid, name, body;
   std::vector<int> body_left[2], body_adv[2];
   if (!id.empty() && id != "default") {
-    const std::string dir = ThemeDir(id);
     std::string text;
     if (dir.empty() || !ReadSmall(dir + "/theme.conf", &text)) {
-      LOG(ERROR) << "Theme " << id << " not found";
+      LOG(ERROR) << "Theme " << id << ": " << dir << "/theme.conf unreadable";
       return false;
     }
     if (!theme::Parse(text, &t)) {
@@ -1049,14 +1070,14 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     for (auto [name, out] : { std::pair{ &t.home_image, &home }, std::pair{ &t.home_sel_image, &sel },
                               std::pair{ &t.page_image, &page } }) {
       if (name->empty()) continue;
-      *out = LoadBitmap(dir + "/" + *name);
+      if (PlainFile(dir + "/" + *name)) *out = LoadBitmap(dir + "/" + *name);
       if (!*out || (*out)->width != 1080 || (*out)->height != 2400) {
         LOG(ERROR) << "Theme " << id << ": " << *name << " missing or not 1080x2400";
         return false;
       }
     }
     if (!t.title_image.empty()) {
-      title = LoadBitmap(dir + "/" + t.title_image);
+      if (PlainFile(dir + "/" + t.title_image)) title = LoadBitmap(dir + "/" + t.title_image);
       if (!title || title->width > 1080 || title->height > 250) {
         LOG(ERROR) << "Theme " << id << ": " << t.title_image << " missing or over 1080x250";
         return false;
@@ -1064,7 +1085,7 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     }
     if (!t.font.empty()) {
       GRFont* loaded = nullptr;
-      if (gr_init_font((dir + "/" + t.font).c_str(), &loaded) == 0) font.reset(loaded);
+      if (PlainFile(dir + "/" + t.font) && gr_init_font((dir + "/" + t.font).c_str(), &loaded) == 0) font.reset(loaded);
       if (!font || font->char_width < 8 || font->char_height < 16) {
         LOG(ERROR) << "Theme " << id << ": bad font " << t.font;
         return false;
@@ -1072,7 +1093,7 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     }
     if (!t.big_font.empty()) {
       GRFont* loaded = nullptr;
-      if (gr_init_font((dir + "/" + t.big_font).c_str(), &loaded) == 0) big.reset(loaded);
+      if (PlainFile(dir + "/" + t.big_font) && gr_init_font((dir + "/" + t.big_font).c_str(), &loaded) == 0) big.reset(loaded);
       if (!big || big->char_width < 8 || big->char_height < 16 || big->char_width * 8 > 1000) {
         LOG(ERROR) << "Theme " << id << ": bad big font " << t.big_font;
         return false;
@@ -1080,7 +1101,7 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     }
     if (!t.mid_font.empty()) {
       GRFont* loaded = nullptr;
-      if (gr_init_font((dir + "/" + t.mid_font).c_str(), &loaded) == 0) mid.reset(loaded);
+      if (PlainFile(dir + "/" + t.mid_font) && gr_init_font((dir + "/" + t.mid_font).c_str(), &loaded) == 0) mid.reset(loaded);
       if (!mid || mid->char_width < 8 || mid->char_height < 16) {
         LOG(ERROR) << "Theme " << id << ": bad mid font " << t.mid_font;
         return false;
@@ -1090,7 +1111,7 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
       // Proportional body text: the atlas plus its advance widths, at the
       // body font's own height (layout uses the theme font's line height).
       GRFont* loaded = nullptr;
-      if (gr_init_font((dir + "/" + t.body_font).c_str(), &loaded) == 0) body.reset(loaded);
+      if (PlainFile(dir + "/" + t.body_font) && gr_init_font((dir + "/" + t.body_font).c_str(), &loaded) == 0) body.reset(loaded);
       std::string metrics, base = t.body_font.substr(0, t.body_font.rfind('.'));
       if (!body || body->char_width < 8 || body->char_height < 16 ||
           (font && body->char_height != font->char_height) || !ReadSmall(dir + "/" + base + ".metrics", &metrics) ||
@@ -1101,7 +1122,7 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     }
     if (!t.name_font.empty()) {
       GRFont* loaded = nullptr;
-      if (gr_init_font((dir + "/" + t.name_font).c_str(), &loaded) == 0) name.reset(loaded);
+      if (PlainFile(dir + "/" + t.name_font) && gr_init_font((dir + "/" + t.name_font).c_str(), &loaded) == 0) name.reset(loaded);
       if (!name || name->char_width < 8 || name->char_height < 16) {
         LOG(ERROR) << "Theme " << id << ": bad name font " << t.name_font;
         return false;
@@ -1140,6 +1161,7 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   big_font_w_ = big ? big->char_width : 0;
   big_font_h_ = big ? big->char_height : 0;
   big_font_ = big.release();
+  big_left_.clear(), big_adv_.clear();
   if (big_font_) {
     const GRSurface* tex = big_font_->texture;
     theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), big_font_w_, big_font_h_, &big_left_, &big_adv_);
@@ -1151,6 +1173,7 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   mid_font_w_ = mid ? mid->char_width : 0;
   mid_font_h_ = mid ? mid->char_height : 0;
   mid_font_ = mid.release();
+  mid_left_.clear(), mid_adv_.clear();
   if (mid_font_) {
     const GRSurface* tex = mid_font_->texture;
     theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), mid_font_w_, mid_font_h_, &mid_left_, &mid_adv_);
@@ -1170,6 +1193,7 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   name_font_w_ = name ? name->char_width : 0;
   name_font_h_ = name ? name->char_height : 0;
   name_font_ = name.release();
+  name_left_.clear(), name_adv_.clear();
   text_left_.clear(), text_adv_.clear();
   if (theme_font_) {  // body text spacing (text_spacing = ink, picker.inc PropT)
     const GRSurface* tex = theme_font_->texture;

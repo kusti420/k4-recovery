@@ -319,7 +319,8 @@ void ScreenRecoveryUI::DrawPageHeaderThemed(bool back, bool back_selected) {
       MidT(x, 273 - mid_font_h_ / 2, name);
     } else {
       // Two lines by words in the largest type that fits them; never cut.
-      const size_t sp = name.find(' ', name.size() / 2) != std::string::npos ? name.find(' ', name.size() / 2) : name.rfind(' ');
+      const size_t mid_sp = name.find(' ', name.size() / 2);
+      const size_t sp = mid_sp != std::string::npos ? mid_sp : name.rfind(' ');
       const std::string a1 = sp == std::string::npos ? name : name.substr(0, sp);
       const std::string a2 = sp == std::string::npos ? "" : name.substr(sp + 1);
       if (mid_font_w_ && MidW(a1) <= room && MidW(a2) <= room && 2 * mid_font_h_ <= 240) {
@@ -844,7 +845,8 @@ void ScreenRecoveryUI::DrawActivityLiveThemed() {
   const theme::Rgb track = slab && a.state && !t.activity_image ? Mix(body, t.bg, 1, 2) : t.track;
   if (t.bar_segments && !a.pulse) {
     // Opaque blocks with 8 px gaps, lit up to the percent.
-    const int n = t.bar_segments, pitch = (b.w + 8) / n, lit = n * a.percent / 100;
+    // At least 1 px per block: a bar too narrow for its count gets fewer blocks.
+    const int n = std::max(1, std::min(t.bar_segments, (b.w + 8) / 9)), pitch = (b.w + 8) / n, lit = n * a.percent / 100;
     for (int k = 0; k < n; ++k) {
       Col(k < lit ? StateTint(t, a.state == 0 ? 2 : a.state) : t.track);
       gr_fill(b.x + k * pitch, b.y, b.x + k * pitch + pitch - 8, b.y + b.h);

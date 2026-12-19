@@ -355,6 +355,10 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
 
   bool Init(const std::string& locale) override;
   std::string GetLocale() const override;
+  void WithDrawLock(const std::function<void()>& f) override {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    f();
+  }
 
   // overall recovery state ("background image")
   void SetBackground(Icon icon) override;
@@ -662,6 +666,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void NameT(int x, int y, const std::string& s) const;
   bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);
+  bool LoadThemeFrom(const std::string& id, const std::string& dir);
 
  public:
   std::vector<std::pair<std::string, std::string>> ThemeList() override;
@@ -712,6 +717,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   int console_pill_x_ = 0, console_pill_y_ = 0, console_pill_w_ = 0, console_pill_h_ = 0;
   std::string console_log_ = "/tmp/recovery.log";
   std::string sys_root_;
+  // Directory of the harness and adb push progress files (host tests: a private one).
+  std::string tmp_dir_ = "/tmp";
   mutable UIElement last_color_ = UIElement::MENU;
   std::unique_ptr<GRSurface> tiles_, fish_, title_;
   std::unique_ptr<GRSurface> lineage_logo_;

@@ -115,13 +115,20 @@ inline std::string Format(const Manifest& m) {
   for (auto& e : m.entries) s += e.sha + " " + std::to_string(e.size) + " " + e.part + "\n";
   return s;
 }
+// A manifest names only partitions that a backup makes (or the radio ones that
+// ask twice): an edited one cannot aim a restore at the bootloader.
+inline bool KnownPart(const std::string& part) {
+  for (auto& p : Parts())
+    if (part == p.name) return true;
+  return NeedsSecondConfirm(part);
+}
 inline bool Parse(const std::string& text, Manifest* m) {
   std::istringstream in(text);
   std::string word;
   if (!(in >> word) || word != "id" || !(in >> m->id) || m->id.size() != 64) return false;
   Entry e;
   while (in >> e.sha >> e.size >> e.part) {
-    if (e.sha.size() != 64 || e.part.find('/') != std::string::npos || !e.size) return false;
+    if (e.sha.size() != 64 || !KnownPart(e.part) || !e.size) return false;
     m->entries.push_back(e);
   }
   return in.eof();
@@ -280,6 +287,7 @@ inline std::string RestoreSet(int dir, const std::vector<Entry>& chosen, const T
 
 #include "recovery_ui/device.h"
 #include "recovery_ui/custom_backup.h"
+#include "recovery_ui/volume_use.h"
 #include "volclient.h"
 
 namespace backup_set {
@@ -374,13 +382,17 @@ class Session {
     if (i >= places.size()) return false;
     *place = places[i];
     if (!place->volume.empty()) {
-      if (!manager->volumeMount(place->volume)) {
+      std::string path;
+      for (auto& v : volumes_)
+        if (v.mId == place->volume) path = v.mPath;
+      bool owned = false;
+      if (!volume_use::Acquire(volume_use::MountedAt(path),
+                               [&] { return manager->volumeMount(place->volume); }, &owned)) {
         Message("Mount failed");
         return false;
       }
-      for (auto& v : volumes_)
-        if (v.mId == place->volume) place->root = v.mPath;
-      mounted_ = place->volume;
+      place->root = path;
+      if (owned) mounted_ = place->volume;
     }
     return true;
   }
