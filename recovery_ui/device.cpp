@@ -26,6 +26,7 @@
 
 #include "otautil/boot_state.h"
 #include "recovery_ui/ui.h"
+#include "recovery_ui/ui_strings.h"
 
 typedef std::pair<std::string, Device::BuiltinAction> menu_action_t;
 
@@ -66,11 +67,11 @@ static std::vector<menu_action_t> g_advanced_actions{
   { "Power off", Device::SHUTDOWN },
 };
 
-static std::vector<std::string> g_wipe_header{ "Factory reset" };
+static std::vector<std::string> g_wipe_header{ ui_strings::kWipeHeader };
 static std::vector<menu_action_t> g_wipe_actions{
-  { "Format data/factory reset", Device::WIPE_DATA },
-  { "Format cache partition", Device::WIPE_CACHE },
-  { "Format system partition", Device::WIPE_SYSTEM },
+  { ui_strings::kWipeDataRow, Device::WIPE_DATA },
+  { ui_strings::kWipeCacheRow, Device::WIPE_CACHE },
+  { ui_strings::kWipeSystemRow, Device::WIPE_SYSTEM },
 };
 
 static std::vector<menu_action_t>* current_menu_ = &g_main_actions;

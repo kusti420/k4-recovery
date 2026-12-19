@@ -64,6 +64,7 @@
 #include "recovery_ui/custom_backup.h"
 #include "recovery_ui/custom_settings_page.h"
 #include "recovery_ui/mount_status.h"
+#include "recovery_ui/ui_strings.h"
 #include "recovery_utils/battery_utils.h"
 #include "recovery_utils/logging.h"
 #include "recovery_utils/roots.h"
@@ -190,15 +191,22 @@ bool ask_to_continue_install(Device* device, const char* reason) {
   return yes_no(device, reason, "Install anyway?");
 }
 
-static bool ask_to_wipe_data(Device* device) {
-  std::vector<std::string> headers{ "Format user data?", "This includes internal storage.", "THIS CANNOT BE UNDONE!" };
-  std::vector<std::string> items{ " Cancel", " Format data" };
-
-  size_t chosen_item = device->GetUI()->ShowMenu(
-      headers, items, 0, true,
+// Every destructive action of the menus asks this, whatever the text
+// visibility: HandleMenuKey ignores keys while text is hidden, so show it first.
+static bool ConfirmDestructive(Device* device, const ui_strings::Confirm& c) {
+  RecoveryUI* ui = device->GetUI();
+  ui->ShowText(true);
+  const size_t chosen = ui->ShowMenu(
+      ui_strings::Headers(c), ui_strings::Items(c), 0, true,
       std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+  return chosen == ui_strings::kYes;
+}
 
-  return (chosen_item == 1);
+// The result of a wipe on its own page, not only a console line.
+static void ShowWipeResult(Device* device, const ui_strings::Confirm& c, bool ok) {
+  device->GetUI()->ShowMenu(
+      { ok ? c.done : "It did not work. Open the console for details." }, { "OK" }, 0, true,
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
 }
 
 bool ask_to_cancel_ota(Device* device) {
@@ -360,7 +368,7 @@ static InstallResult prompt_and_wipe_data(Device* device) {
       return INSTALL_SUCCESS;  // Just reboot, no wipe; not a failure, user asked for it
     }
 
-    if (ask_to_wipe_data(device)) {
+    if (ConfirmDestructive(device, ui_strings::kFormatData)) {
       CHECK(device->GetReason().has_value());
       if (WipeData(device)) {
         return INSTALL_SUCCESS;
@@ -519,6 +527,8 @@ static void ShowMountPage(Device* device);
 static Device::BuiltinAction PromptAndWait(Device* device, InstallResult status) {
   auto ui = device->GetUI();
   bool update_in_progress = (device->GetReason().value_or("") == "update_in_progress");
+  // Set by Format system, cleared by a successful install: Reboot to System warns.
+  bool system_formatted = false;
   for (;;) {
     FinishRecovery(ui);
     switch (status) {
@@ -597,6 +607,10 @@ change_menu:
 
       case Device::REBOOT:
       case Device::SHUTDOWN:
+        if (chosen_action == Device::REBOOT && system_formatted &&
+            !ConfirmDestructive(device, ui_strings::kRebootNoSystem)) {
+          break;
+        }
         if (!ui->IsTextVisible()) {
           return chosen_action;
         }
@@ -612,35 +626,26 @@ change_menu:
 
       case Device::WIPE_DATA:
         save_current_log = true;
-        if (ui->IsTextVisible()) {
-          if (ask_to_wipe_data(device)) {
-            WipeData(device);
-          }
-        } else {
-          WipeData(device);
-          return Device::NO_ACTION;
+        if (ConfirmDestructive(device, ui_strings::kFormatData)) {
+          ShowWipeResult(device, ui_strings::kFormatData, WipeData(device));
         }
         break;
 
-      case Device::WIPE_CACHE: {
+      case Device::WIPE_CACHE:
         save_current_log = true;
-        std::function<bool()> confirm_func = [&device]() {
-          return yes_no(device, "Format cache?", "  THIS CAN NOT BE UNDONE!");
-        };
-        WipeCache(ui, ui->IsTextVisible() ? confirm_func : nullptr);
-        if (!ui->IsTextVisible()) return Device::NO_ACTION;
+        if (ConfirmDestructive(device, ui_strings::kWipeCache)) {
+          ShowWipeResult(device, ui_strings::kWipeCache, WipeCache(ui, nullptr));
+        }
         break;
-      }
 
-      case Device::WIPE_SYSTEM: {
+      case Device::WIPE_SYSTEM:
         save_current_log = true;
-        std::function<bool()> confirm_func = [&device]() {
-          return yes_no(device, "Format system?", "  THIS CAN NOT BE UNDONE!");
-        };
-        WipeSystem(ui, ui->IsTextVisible() ? confirm_func : nullptr);
-        if (!ui->IsTextVisible()) return Device::NO_ACTION;
+        if (ConfirmDestructive(device, ui_strings::kFormatSystem)) {
+          const bool ok = WipeSystem(ui, nullptr);
+          if (ok) system_formatted = true;
+          ShowWipeResult(device, ui_strings::kFormatSystem, ok);
+        }
         break;
-      }
 
       case Device::APPLY_UPDATE:
       case Device::APPLY_ADB_SIDELOAD:
@@ -687,6 +692,7 @@ change_menu:
         ui->Print("\nInstall completed with status %d.\n", status);
         if (status == INSTALL_SUCCESS) {
           update_in_progress = false;
+          system_formatted = false;
           if (!ui->IsTextVisible()) {
             return Device::NO_ACTION;  // reboot if logs aren't visible
           }

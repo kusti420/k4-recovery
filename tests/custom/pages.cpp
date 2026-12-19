@@ -6,6 +6,7 @@
 #include <vector>
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "theme_host.h"
+#include "recovery_ui/ui_strings.h"
 #include "corner_check.h"
 
 // font_menu.png is 2592x96: 48 px glyphs. MenuItemPadding() = char height, spacing 8.
@@ -145,9 +146,11 @@ int main(int argc, char** argv) {
       {"install-log", {}, {}, {"Supported API: 3", "Finding update package...", "Opening update package...", "Verifying update package...", "Update package verification took 2.1 s (result 0).", "Installing update...", "Install completed with status 0."}},
       {"install-progress", {}, {}, {}, 0, false, 42},
       {"install-done", {}, {}, {}, 0, false, 100},
-      {"wipe", {"Factory reset"}, {"Format data/factory reset", "Format cache partition", "Format system"}},
-      {"wipe-confirm", {"Format user data?", "This can't be undone!"}, {"Cancel", "Format data"}, {}, 1},
-      {"wipe-longpress", {"Format user data?"}, {"Cancel", "Format data"}, {}, 1, true},
+      // Wording from ui_strings.h, the same as the device menus.
+      {"wipe", {ui_strings::kWipeHeader}, {ui_strings::kWipeDataRow, ui_strings::kWipeCacheRow, ui_strings::kWipeSystemRow}},
+      {"wipe-confirm", ui_strings::Headers(ui_strings::kFormatData), ui_strings::Items(ui_strings::kFormatData), {}, 1},
+      {"wipe-system-confirm", ui_strings::Headers(ui_strings::kFormatSystem), ui_strings::Items(ui_strings::kFormatSystem), {}, 0},
+      {"wipe-longpress", ui_strings::Headers(ui_strings::kFormatData), ui_strings::Items(ui_strings::kFormatData), {}, 1, true},
       {"mount", {"Mount / unmount  -  2 of 8 mounted", "Mounted /mnt/vendor"},
        {"[ON]  System          /mnt/system", "[ON]  Vendor          /mnt/vendor", "[  ]  Product         /mnt/product",
         "[  ]  ODM             /mnt/odm", "[  ]  Data            /data", "[  ]  Cache           /cache",
