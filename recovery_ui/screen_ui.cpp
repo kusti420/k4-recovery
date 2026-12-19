@@ -20,6 +20,7 @@
 #include "recovery_ui/ui_strings.h"
 #include "custom_home.h"
 #include "recovery_ui/sideload_status.h"
+#include "recovery_ui/size_text.h"
 #include "menu_rows.h"
 
 #include <dirent.h>

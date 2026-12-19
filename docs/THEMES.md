@@ -10,9 +10,11 @@ needs no files. The other 19 are in `themes/<id>/`.
 
 ## Pick a theme on the phone
 
-Go to **Advanced → Theme**. When you move the highlight (volume keys, or a tap
-on a row), the whole UI switches to that theme at once. To keep it, tap the
-same row again or press power. Back restores the theme you had.
+Go to **Settings → Theme**. The picker is a 2-column gallery of thumbnails,
+drawn in the current theme. Tap a thumbnail (or move to it with the volume
+keys and press power) to preview that theme full screen, its own home, with an
+Apply / Cancel bar at the foot. Apply keeps it; Cancel or back returns to the
+gallery and restores the theme you had.
 
 The choice is saved in `/cache/recovery/theme` as one line, the theme id. It
 lasts across recovery boots and does not need `/data`. Delete the file, or

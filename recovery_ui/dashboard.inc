@@ -386,7 +386,7 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
     a.state = 1;
   } else if (raw) {
     a.label = "ADB push  " + push.state;
-    a.detail = std::to_string(push.done / 1024) + " KiB received";
+    a.detail = size_text::Bytes(push.done) + " received";
     a.pulse = push.state == "Running";
     a.state = a.pulse ? 1 : 0;
     if (push.state == "Done") a.percent = 100, a.state = 2;

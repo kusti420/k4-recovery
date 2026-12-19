@@ -16,6 +16,7 @@
 #include "../../recovery_ui/custom_home.h"
 #include "../../recovery_ui/theme.h"
 #include "../../recovery_ui/include/recovery_ui/sideload_status.h"
+#include "../../recovery_ui/include/recovery_ui/size_text.h"
 #include "../../recovery_ui/include/recovery_ui/credential_pad.h"
 #include "../../recovery_ui/include/recovery_ui/theme_picker.h"
 namespace android::base {
