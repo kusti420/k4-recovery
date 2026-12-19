@@ -81,7 +81,7 @@ prebuilt_etc {
     name: "recovery-theme-radial-menu",
     recovery: true,
     sub_dir: "recovery-themes/radial-menu",
-    srcs: ["radial-menu/font.png", "radial-menu/theme.conf", "radial-menu/title.png"],
+    srcs: ["radial-menu/font.png", "radial-menu/home.png", "radial-menu/home_sel.png", "radial-menu/page.png", "radial-menu/theme.conf"],
 }
 
 prebuilt_etc {
