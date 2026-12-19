@@ -46,42 +46,42 @@ prebuilt_etc {
     name: "recovery-theme-industrial-hud",
     recovery: true,
     sub_dir: "recovery-themes/industrial-hud",
-    srcs: ["industrial-hud/big.png", "industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/mid.png", "industrial-hud/page.png", "industrial-hud/theme.conf", "industrial-hud/thumb.png"],
+    srcs: ["industrial-hud/big.png", "industrial-hud/body.metrics", "industrial-hud/body.png", "industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/mid.png", "industrial-hud/name.png", "industrial-hud/page.png", "industrial-hud/theme.conf", "industrial-hud/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-ios-sheets",
     recovery: true,
     sub_dir: "recovery-themes/ios-sheets",
-    srcs: ["ios-sheets/font.png", "ios-sheets/home.png", "ios-sheets/home_sel.png", "ios-sheets/mid.png", "ios-sheets/name.png", "ios-sheets/page.png", "ios-sheets/theme.conf", "ios-sheets/thumb.png"],
+    srcs: ["ios-sheets/body.metrics", "ios-sheets/body.png", "ios-sheets/font.png", "ios-sheets/home.png", "ios-sheets/home_sel.png", "ios-sheets/mid.png", "ios-sheets/name.png", "ios-sheets/page.png", "ios-sheets/theme.conf", "ios-sheets/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-material-you-pills",
     recovery: true,
     sub_dir: "recovery-themes/material-you-pills",
-    srcs: ["material-you-pills/body.metrics", "material-you-pills/body.png", "material-you-pills/font.png", "material-you-pills/home.png", "material-you-pills/home_sel.png", "material-you-pills/mid.png", "material-you-pills/name.png", "material-you-pills/theme.conf", "material-you-pills/thumb.png", "material-you-pills/title.png"],
+    srcs: ["material-you-pills/big.png", "material-you-pills/body.metrics", "material-you-pills/body.png", "material-you-pills/font.png", "material-you-pills/home.png", "material-you-pills/home_sel.png", "material-you-pills/mid.png", "material-you-pills/name.png", "material-you-pills/page.png", "material-you-pills/theme.conf", "material-you-pills/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-memeui",
     recovery: true,
     sub_dir: "recovery-themes/memeui",
-    srcs: ["memeui/body.metrics", "memeui/body.png", "memeui/font.png", "memeui/home.png", "memeui/home_sel.png", "memeui/mid.png", "memeui/page.png", "memeui/theme.conf", "memeui/thumb.png"],
+    srcs: ["memeui/big.png", "memeui/body.metrics", "memeui/body.png", "memeui/font.png", "memeui/home.png", "memeui/home_sel.png", "memeui/mid.png", "memeui/name.png", "memeui/page.png", "memeui/theme.conf", "memeui/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-minimal-mono",
     recovery: true,
     sub_dir: "recovery-themes/minimal-mono",
-    srcs: ["minimal-mono/big.png", "minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/mid.png", "minimal-mono/name.png", "minimal-mono/page.png", "minimal-mono/theme.conf", "minimal-mono/thumb.png"],
+    srcs: ["minimal-mono/big.png", "minimal-mono/body.metrics", "minimal-mono/body.png", "minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/mid.png", "minimal-mono/name.png", "minimal-mono/page.png", "minimal-mono/theme.conf", "minimal-mono/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-oneui-native",
     recovery: true,
     sub_dir: "recovery-themes/oneui-native",
-    srcs: ["oneui-native/body.metrics", "oneui-native/body.png", "oneui-native/font.png", "oneui-native/home.png", "oneui-native/home_sel.png", "oneui-native/mid.png", "oneui-native/page.png", "oneui-native/theme.conf", "oneui-native/thumb.png"],
+    srcs: ["oneui-native/big.png", "oneui-native/body.metrics", "oneui-native/body.png", "oneui-native/font.png", "oneui-native/home.png", "oneui-native/home_sel.png", "oneui-native/mid.png", "oneui-native/name.png", "oneui-native/page.png", "oneui-native/theme.conf", "oneui-native/thumb.png"],
 }
 
 prebuilt_etc {

@@ -80,15 +80,33 @@ def scene(b, kv, geo, selected, page):
     d = ImageDraw.Draw(img)
     if page:
         return img.resize((W, H), Image.LANCZOS)
-    tf = b.font('Nunito:weight=210', 150 * S)
-    sf = b.font('Nunito:weight=200', 42 * S)
-    # Header plate: the plain ground the header sits on (blobs stop short of it).
-    d.text((64 * S, 600 * S), 'Recovery', font=tf, fill=ink)
-    d.text((70 * S, 810 * S), 'definitely not MIUI', font=sf, fill=mute)
+    # Hero: a die-cut sticker. Thick white outline, a hard candy shadow,
+    # slightly rotated; the badge sticker slaps on top of the corner.
+    def sticker(text, size, fill, angle, shadow, bgc=(255, 255, 255)):
+        f = b.font('Nunito:weight=210', size * S)
+        tw, th = int(f.getlength(text)) + 120 * S, int(size * 1.45) * S
+        lay = Image.new('L', (tw, th), 0)
+        ImageDraw.Draw(lay).text((60 * S, th // 2), text, font=f, fill=255, anchor='lm',
+                                 stroke_width=18 * S, stroke_fill=255)
+        ink_m = Image.new('L', (tw, th), 0)
+        ImageDraw.Draw(ink_m).text((60 * S, th // 2), text, font=f, fill=255, anchor='lm')
+        out = Image.new('RGB', (tw, th), bgc)
+        ImageDraw.Draw(out).text((60 * S, th // 2), text, font=f, fill=fill, anchor='lm')
+        return (out.rotate(angle, Image.BICUBIC, expand=True), lay.rotate(angle, Image.BICUBIC, expand=True),
+                shadow)
+
+    def slap(st, x, y, off=14):
+        out, m, sh = st
+        img.paste(Image.new('RGB', out.size, b.rgb(sh)), ((x + off) * S, (y + off) * S), m)
+        img.paste(out, (x * S, y * S), m)
+
+    slap(sticker('Recovery', 176, b.rgb('#16161f'), 4, '#ff4f6d'), 20, 470)
+    slap(sticker('definitely not MIUI', 50, b.rgb('#ffffff'), -7, '#16161f', b.rgb('#e8364f')), 470, 790, 8)
+    d = ImageDraw.Draw(img)
     lf = b.font('Nunito:weight=200', 40 * S)
     for i, (x, y, w, h) in enumerate(geo['items']):
         if selected:
-            d.rounded_rectangle([x * S, y * S, (x + w - 1) * S, (y + h - 1) * S], 56 * S, fill=b.rgb(kv['sel']))
+            d.rounded_rectangle([x * S, y * S, (x + w - 1) * S, (y + h - 1) * S], 56 * S, fill=b.rgb(kv['sel']), outline=(255, 255, 255), width=8 * S)
         size = 168
         tx, ty = x + (w - size) // 2, y + 24
         g, m = gradient_tile(size * S, 56 * S, b.rgb(TILE[i][0]), b.rgb(TILE[i][1]))

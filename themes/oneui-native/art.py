@@ -81,10 +81,11 @@ def scene(b, kv, geo, selected, page):
     p = lambda *v: [x * S for x in v]
 
     # Large title in the top third, One UI extended app bar style.
-    tf = b.font('Inter:weight=80', 104 * S)
-    sf = b.font('Inter', 40 * S)
-    d.text((76 * S, 300 * S), 'Recovery', font=tf, fill=ink)
-    d.text((80 * S, 440 * S), 'Galaxy A52s 5G', font=sf, fill=mute)
+    # One UI's split: the top third is only the title, big and calm.
+    tf = b.font('Inter:weight=80', 158 * S)
+    sf = b.font('Inter:weight=80', 42 * S)
+    d.text((W // 2 * S, 400 * S), 'Recovery', font=tf, fill=ink, anchor='ms')
+    d.text((W // 2 * S, 480 * S), 'Galaxy A52s 5G  ·  One UI 9', font=sf, fill=mute, anchor='ms')
 
     items = geo['items']
     lf, mf = b.font('Inter:weight=80', 48 * S), b.font('Inter', 36 * S)
@@ -109,10 +110,11 @@ def scene(b, kv, geo, selected, page):
                 d = ImageDraw.Draw(img)
             cy = (top + bot) // 2
             tx = rx + 48 + 48
-            d.ellipse(p(tx - 48, cy - 48, tx + 48, cy + 48), fill=b.rgb(TILE[i]))
-            icon(d, i, tx * S, cy * S, 24 * S, (255, 255, 255))
+            d.ellipse(p(tx - 48, cy - 48, tx + 48, cy + 48), fill=(255, 255, 255) if selected else b.rgb(TILE[i]))
+            icon(d, i, tx * S, cy * S, 24 * S, b.rgb(TILE[i]) if selected else (255, 255, 255))
             d.text(((rx + 176) * S, (cy - 50) * S), b.LABELS[i], font=lf, fill=ink)
-            d.text(((rx + 176) * S, (cy + 8) * S), SUMMARY[i], font=mf, fill=mute)
+            d.text(((rx + 176) * S, (cy + 8) * S), SUMMARY[i], font=mf, fill=ink if selected else mute)
             if k < 3:
                 d.line(p(rx + 176, bot - 1, rx + rw - 48, bot - 1), fill=rim, width=2 * S)
     return img.resize((W, H), Image.LANCZOS)
+

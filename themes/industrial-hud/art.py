@@ -1,4 +1,5 @@
-# industrial-hud: chamfered steel plates, safety yellow, JetBrains Mono.
+# industrial-hud: a heavy-machinery control plate. Safety yellow on gunmetal,
+# hazard chevrons, stencil-condensed Barlow Black, rivets in every corner.
 # Called by tools/themes/build.py; also writes the big display font.
 import shutil
 import tempfile
@@ -6,24 +7,33 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-MONO = 'JetBrainsMono Nerd Font Mono'
-YEL, PLATE, PANEL, EDGE = '#FFC400', '#1b1d1f', '#121314', '#444444'
+YEL, INK, PLATE, PANEL, EDGE, DIM = '#FFC400', '#0c0d0e', '#1a1c1e', '#121314', '#3a3d40', '#8a8a8a'
+BLACK, BOLD = 'Barlow Condensed:weight=210', 'Barlow Condensed:weight=200'
 NAMES = ['INSTALL', 'WIPE', 'BACKUP', 'RESTORE', 'MOUNT', 'FILES', 'ADVANCED', 'REBOOT']
 
 
 def big_font(b, kv):
-    # 170 px cells for the big percent and state word (BigFontText).
     out = Path(__file__).parent
     with tempfile.TemporaryDirectory() as tmp:
-        b.build_font({'art.font': MONO, 'art.font_size': '170'}, Path(tmp))
+        b.build_font({'art.font': BLACK, 'art.font_size': '200'}, Path(tmp))
         shutil.copy(Path(tmp) / 'font.png', out / 'big.png')
 
 
-def spaced(d, xy, s, f, fill, sp):
-    x, y = xy
-    for ch in s:
-        d.text((x, y), ch, font=f, fill=fill, anchor='ls')
-        x += f.getlength(ch) + sp
+def hazard(img, box, c1, c2, step=36):
+    """Diagonal chevron stripes clipped to box."""
+    x0, y0, x1, y1 = box
+    tile = Image.new('RGB', (x1 - x0, y1 - y0), c2)
+    d = ImageDraw.Draw(tile)
+    h = y1 - y0
+    for x in range(-h, x1 - x0 + h, step * 2):
+        d.polygon([(x, h), (x + step, h), (x + step + h, 0), (x + h, 0)], fill=c1)
+    img.paste(tile, (x0, y0))
+
+
+def rivets(d, box, c, r=6, inset=16):
+    x, y, w, h = box
+    for px, py in ((x + inset, y + inset), (x + w - inset, y + inset), (x + inset, y + h - inset), (x + w - inset, y + h - inset)):
+        d.ellipse([px - r, py - r, px + r, py + r], fill=c)
 
 
 def scene(b, kv, geo, selected, page):
@@ -32,37 +42,48 @@ def scene(b, kv, geo, selected, page):
     rgb = b.rgb
     img = Image.new('RGB', (b.W, b.H), rgb(kv.get('bg')))
     d = ImageDraw.Draw(img)
-    f_title, f_sub = b.font(MONO, 70, True), b.font(MONO, 32)
-    f_num, f_lab, f_tag = b.font(MONO, 34, True), b.font(MONO, 50, True), b.font(MONO, 36, True)
-
-    # Header plate (on sub pages it leaves room for the back arrow).
-    hx = 170 if page else 40
-    # Sub pages: a taller plate that holds the engine's page name (big type).
-    b.chamfer(d, (hx, 146, 1040 - hx, 244) if page else (hx, 160, 1040 - hx, 170), rgb(PLATE), rgb(YEL), 3)
-    if not page:  # sub pages: the engine writes the page name on the plate
-        d.text((hx + 40, 240), 'RCV-A52SXQ', font=f_title, fill=rgb(YEL), anchor='ls')
-        d.text((hx + 40, 300), 'SYS 9.3 · LINEAGE RECOVERY', font=f_sub, fill=rgb('#999999'), anchor='ls')
 
     if page:
+        # A hazard rule under the engine's headline: no frame for the
+        # headline to collide with, arrow or not.
+        hazard(img, (0, 384, b.W, 396), rgb(YEL), rgb(INK), 14)
         ax, ay, aw, ah = geo['page_activity']
+        d = ImageDraw.Draw(img)
         b.chamfer(d, (ax - 6, ay - 6, aw + 12, ah + 12), rgb(PANEL), rgb(YEL), 3)
         return img
 
+    # Hero: the machine's name plate, full-bleed yellow, black stencil type.
+    d.rectangle([0, 160, b.W, 336], fill=rgb(YEL))
+    hazard(img, (0, 160, 40, 336), rgb(INK), rgb(YEL), 22)
+    hazard(img, (b.W - 40, 160, b.W, 336), rgb(INK), rgb(YEL), 22)
+    d = ImageDraw.Draw(img)
+    ft = b.font(BLACK, 168)
+    d.text((70, 318), 'RECOVERY', font=ft, fill=rgb(INK), anchor='ls')
+    fs = b.font(BOLD, 40)
+    for k, s in enumerate(('UNIT A52SXQ', 'SYS 9.3', 'CLASS K4')):
+        d.text((b.W - 76, 214 + k * 44), s, font=fs, fill=rgb(INK), anchor='rs')
+
+    fn, fl = b.font(BLACK, 92), b.font(BOLD, 56)
     for i, (x, y, w, h) in enumerate(geo['items']):
         sel = selected
         b.chamfer(d, (x, y, w, h), rgb(YEL) if sel else rgb(PLATE), None if sel else rgb(EDGE), 2)
-        d.text((x + 40, y + 70), f'0{i + 1}', font=f_num, fill=rgb('#0c0d0e') if sel else rgb(YEL), anchor='ls')
-        d.text((x + 40, y + 135), NAMES[i], font=f_lab, fill=rgb('#0c0d0e') if sel else rgb('#eeeeee'), anchor='ls')
+        if sel:  # a heavy black chevron edge on the lit plate
+            hazard(img, (x + w - 46, y + 30, x + w - 20, y + h - 30), rgb(INK), rgb(YEL), 14)
+            d = ImageDraw.Draw(img)
+        rivets(d, (x, y, w, h), rgb(INK) if sel else rgb(EDGE), 5, 14)
+        d.text((x + 34, y + 104), f'{i + 1:02d}', font=fn, fill=rgb(INK) if sel else rgb(YEL), anchor='ls')
+        d.text((x + 34, y + 152), NAMES[i], font=fl, fill=rgb(INK) if sel else rgb('#eeeeee'), anchor='ls')
 
     ax, ay, aw, ah = geo['activity']
     b.chamfer(d, (ax, ay, aw, ah), rgb(PANEL), rgb(YEL), 3)
-    # Tag in the top right corner: the big state word owns the left.
-    tw = sum(f_tag.getlength(c) for c in 'TASK') + 6 * 3
-    spaced(d, (ax + aw - 40 - tw, ay + 70), 'TASK', f_tag, rgb(YEL), 6)
+    # A hazard foot on the panel: the live text owns everything above it.
+    hazard(img, (ax + 40, ay + ah - 52, ax + aw - 40, ay + ah - 28), rgb(YEL), rgb(PANEL), 20)
+    d = ImageDraw.Draw(img)
+    rivets(d, (ax, ay, aw, ah), rgb(EDGE), 6, 18)
 
     cx, cy, cw, ch = geo['console']
-    b.chamfer(d, (cx, cy, cw, ch), rgb(PLATE), rgb(YEL), 2)
-    f = b.font(MONO, 44, True)
-    s = 'CONSOLE ▸'
+    b.chamfer(d, (cx, cy, cw, ch), rgb(PLATE), rgb(YEL), 3)
+    f = b.font(BLACK, 64)
+    s = 'CONSOLE  >>'
     d.text((cx + (cw - f.getlength(s)) / 2, cy + ch / 2), s, font=f, fill=rgb(YEL), anchor='lm')
     return img
