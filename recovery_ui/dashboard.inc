@@ -497,30 +497,37 @@ void ScreenRecoveryUI::DrawActivity() {
   gr_fill(x + r, y + 4, x + w - r, y + 5);
 
   Color(kAccentSoft);
-  DrawTextLine(140, 2034, "ACTIVITY", true);
+  // Body type when the default has custom_body, centred on the fixed font's line.
+  auto DText = [&](int tx, int ty, const std::string& str, bool bold) {
+    if (body_font_w_) BText(tx, ty + (char_height_ - body_font_h_) / 2, str, bold);
+    else DrawTextLine(tx, ty, str, bold);
+  };
+  auto DW = [&](const std::string& str) { return body_font_w_ ? BW(str) : static_cast<int>(str.size()) * char_width_; };
+  auto DFit = [&](const std::string& str, int px) { return body_font_w_ ? BFit(str, px) : FitEnd(str, px / std::max(1, char_width_)); };
+  DText(140, 2034, "ACTIVITY", true);
   const std::string chip = a.usb ? "ADB on" : "ADB off";
-  const int chip_w = static_cast<int>(chip.size()) * char_width_ + 64;
+  const int chip_w = DW(chip) + 64;
   const int chip_x = 980 - chip_w;
   RoundRect(chip_x, 2024, chip_w, 54, 27, a.usb ? Rgb{ 18, 58, 40 } : Rgb{ 44, 44, 50 },
             a.usb ? Rgb{ 14, 44, 31 } : Rgb{ 34, 34, 39 });
   Rim(chip_x, 2024, chip_w, 54, 27, 1, a.usb ? kGood : kIdle, 200);
   Dot(chip_x + 26, 2051, 6, a.usb ? kGood : Rgb{ 120, 120, 128 });
   gr_color(a.usb ? 200 : 170, a.usb ? 240 : 170, a.usb ? 215 : 176, 255);
-  DrawTextLine(chip_x + 42, 2034, chip, false);
+  DText(chip_x + 42, 2034, chip, false);
 
   // Label big and white, percent right-aligned, detail dimmer below the bar.
   gr_color(255, 255, 255, 255);
-  DrawTextLine(100, 2112, FitEnd(a.label, ((a.show_percent ? 860 : 980) - 100) / std::max(1, char_width_)), true);
+  DText(100, 2112, DFit(a.label, (a.show_percent ? 860 : 980) - 100), true);
   if (a.show_percent) {
     const std::string pct = std::to_string(a.percent) + "%";
     Color(a.state == 2 ? kGood : kAccentSoft);
-    DrawTextLine(980 - static_cast<int>(pct.size()) * char_width_, 2112, pct, true);
+    DText(980 - DW(pct), 2112, pct, true);
   }
   DrawActivityLive();
 
   gr_color(150, 140, 138, 255);
   // Same baseline as the console button label beside it.
-  DrawTextLine(100, kConsoleY + 16, FitEnd(a.detail, 580 / std::max(1, char_width_)), false);
+  DText(100, kConsoleY + 16, DFit(a.detail, 580), false);
   // Console button.
   RoundRect(kConsoleX, kConsoleY, kConsoleW, kConsoleH, kConsoleH / 2,
             console_open_ ? Rgb{ 90, 40, 26 } : Rgb{ 50, 40, 40 },
@@ -528,9 +535,9 @@ void ScreenRecoveryUI::DrawActivity() {
   Rim(kConsoleX, kConsoleY, kConsoleW, kConsoleH, kConsoleH / 2, console_open_ ? 2 : 1,
       console_open_ ? kAccent : Rgb{ 110, 90, 86 }, 220);
   Color(kAccentSoft);
-  DrawTextLine(kConsoleX + 30, kConsoleY + 16, ">_", true);
+  DText(kConsoleX + 30, kConsoleY + 16, ">_", true);
   gr_color(235, 230, 228, 255);
-  DrawTextLine(kConsoleX + 30 + 3 * char_width_, kConsoleY + 16, "Console", false);
+  DText(kConsoleX + 30 + DW(">_ "), kConsoleY + 16, "Console", false);
   if (selected) RoundRect(100, 2318, 93, 8, 4, kAccent, kAccent);
 }
 
@@ -1054,6 +1061,8 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
       } else {
         BText(x + lpad, top, BFit(n, text_w, TCW()), true);
       }
+    } else if (body_font_w_) {
+      BText(x + pad, top, BFit(name, text_w), true);
     } else {
       MenuText(x + pad, top, FitEnd(name, text_w / cw), true);
     }
@@ -1064,6 +1073,23 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
   if (!theme_.is_default()) return DrawRowTextThemed(x, y, w, h, item, selected);
   if (selected) gr_color(255, 255, 255, 255);
   else gr_color(0xd8, 0xd8, 0xd8, 255);
+  if (body_font_w_) {
+    // The default's proportional body type (custom_body), same layout.
+    const int ty = y + (h - body_font_h_) / 2;
+    if (const size_t gap = item.find("  "); gap != std::string::npos && gap > 0) {
+      const size_t v = item.find_first_not_of(' ', gap);
+      if (v != std::string::npos) {
+        const std::string value = item.substr(v);
+        const int vw = BW(value);
+        BText(x + pad, ty, BFit(item.substr(0, gap), w - 3 * pad - vw), false);
+        gr_color(selected ? 255 : 0xb4, selected ? 200 : 0xae, selected ? 190 : 0xac, 255);
+        BText(x + w - pad - vw, ty, value, false);
+        return;
+      }
+    }
+    BText(x + pad, ty, BFit(item, w - 2 * pad), false);
+    return;
+  }
   // "Label     value" rows (Settings): value right-aligned in a dimmer ink.
   if (const size_t gap = item.find("  "); gap != std::string::npos && gap > 0) {
     const size_t v = item.find_first_not_of(' ', gap);

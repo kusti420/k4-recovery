@@ -11,6 +11,15 @@
 #include "corner_check.h"
 #include "art_check.h"
 #include "recovery_ui/install_ux.h"
+#include <map>
+#include "recovery_ui/custom_settings.h"
+
+// The theme engine's names (screen_ui.cpp ThemeName), here from the loaded theme.conf.
+std::map<std::string, std::string> g_theme_names;
+std::string ThemeName(const std::string& id) {
+  auto it = g_theme_names.find(id);
+  return it == g_theme_names.end() ? id : it->second;
+}
 
 // font_menu.png is 2592x96: 48 px glyphs. MenuItemPadding() = char height, spacing 8.
 constexpr int kCharH = 48, kPad = kCharH, kSpacing = 8, kItemH = kCharH + 2 * kPad;
@@ -165,6 +174,62 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   ui.DrawActivity();
 }
 
+// A named sub page shows its name as the headline (engine type, right of the
+// back arrow, in the header band) and the page art carries no baked title there.
+void Headline(const ScreenRecoveryUI& ui, const Page& p, cairo_surface_t* bare, std::vector<art::Hit>& found) {
+  if (p.console || p.items.empty() || ui.page_name_.empty() || ui.page_name_.back() == '?') return;
+  std::string want = ui.page_name_, got;
+  if (!ui.theme_.is_default() && ui.theme_.page_upper) want = Upper(want);
+  for (const auto& s : ui.spans)
+    if (s.y >= 150 && s.y < 396 && s.x >= 140) got += (got.empty() ? "" : " ") + s.text;
+  if (got != want) found.push_back({ "headline", "\"" + got + "\" instead of \"" + want + "\"", { 140, 150, 900, 246 } });
+  // Baked type: in the glyph-free header band right of the back arrow, rows
+  // crossed by many sharp edges (letters), not plates, rules or gradients.
+  cairo_surface_flush(bare);
+  const unsigned char* d = cairo_image_surface_get_data(bare);
+  const int stride = cairo_image_surface_get_stride(bare);
+  int texty = 0;
+  for (int y = 160; y < 380; ++y) {
+    int edges = 0;
+    for (int x = 181; x < 1040; ++x) {
+      const unsigned char *a = d + y * stride + x * 4, *b = a - 4;
+      if (std::abs(a[0] - b[0]) + std::abs(a[1] - b[1]) + std::abs(a[2] - b[2]) > 90) ++edges;
+    }
+    texty += edges >= 10;
+  }
+  if (texty >= 12) found.push_back({ "headline", "baked type in the header band (" + std::to_string(texty) + " rows)", { 180, 160, 860, 220 } });
+}
+
+// Sub pages: no Activity text shares the rows of the console button (only its label).
+void PillRow(const ScreenRecoveryUI& ui, const Page& p, std::vector<art::Hit>& found) {
+  // Log-shaped panels (console-tail): a line beside the button reads as covered.
+  if (p.console || p.progress >= 0 || ui.theme_.is_default() || ui.theme_.activity != theme::Activity::ConsoleTail) return;
+  const theme::Rect c = ui.theme_.is_default() ? theme::kPageConsole : theme::PageConsoleOf(ui.theme_);
+  for (const auto& s : ui.spans) {
+    const int h = s.h ? s.h : 40;
+    if (s.y + h <= c.y || s.y >= c.y + c.h || s.y < kActivityTop) continue;
+    if (s.x >= c.x && s.r <= c.x + c.w) continue;  // the button's own label
+    if (c.w >= 1000) continue;  // a full-width console bar: its own text
+    found.push_back({ "pill", s.text, { s.x, s.y, std::max(1, s.r - s.x), h } });
+  }
+}
+
+// Settings scrolls (15 rows): no row text under the scroll bar.
+void ScrollBar(const ScreenRecoveryUI& ui, const Page& p, std::vector<art::Hit>& found) {
+  if (std::string(p.name) != "settings") return;
+  for (const auto& s : ui.spans)
+    if (s.y >= kPageTop && s.y < kActivityTop && s.r > theme::kScrollBarLeft - 8)
+      found.push_back({ "scrollbar", s.text, { s.x, s.y, s.r - s.x, s.h ? s.h : 40 } });
+  // No raw id where a name exists: the Theme row names the theme.
+  const std::string id = ui.theme_.id, name = ui.theme_.is_default() ? "Default" : ui.theme_.name;
+  bool named = false;
+  for (const auto& s : ui.spans) {
+    if (id != name && s.text.find(id) != std::string::npos) found.push_back({ "rawid", s.text, { s.x, s.y, s.r - s.x, 40 } });
+    named |= s.text == name || s.text.find(name) != std::string::npos;
+  }
+  if (!named) found.push_back({ "rawid", "no row shows " + name, { 0, kPageTop, 1080, 100 } });
+}
+
 // Console parsing: timestamps gone, prefixes become kinds, repeats collapse,
 // wrapped rows keep the kind and carry a hanging indent.
 void console_rules() {
@@ -270,6 +335,15 @@ int main(int argc, char** argv) {
     mkdir((std::string(argv[1]) + "/" + id).c_str(), 0755);
   }
   for (auto& p : pages) {
+    ui.rows_scroll_ = std::string(p.name) == "settings";
+    if (ui.rows_scroll_) {
+      // The real rows: the Theme row shows this theme's name (custom_settings::ThemeLabel).
+      g_theme_names[ui.theme_.id] = ui.theme_.is_default() ? "Default" : ui.theme_.name;
+      custom_settings::Settings s;
+      s.theme = ui.theme_.id;
+      const auto rows = custom_settings::Rows(s, true);
+      p.items.assign(rows.begin() + custom_settings::kBright, rows.begin() + custom_settings::kAdb + 1);
+    }
     // Art check (contrast, decor, side margin, clip) on the glyph-free frame.
     no_text = true; draw(ui, p); no_text = false;
     {
@@ -279,6 +353,9 @@ int main(int argc, char** argv) {
       const auto spans = ui.spans;
       draw(ui, p);
       auto found = art::Check(bare.get(), spans, {}, buffer.get());
+      Headline(ui, p, bare.get(), found);
+      PillRow(ui, p, found);
+      ScrollBar(ui, p, found);
       // A finished install says so: no step text left over from the work.
       if (p.progress >= 100)
         for (const auto& sp : spans)

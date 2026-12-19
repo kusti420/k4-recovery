@@ -116,6 +116,7 @@ struct ScreenRecoveryUI {
   }
   void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
   bool DrawItemText(int x, int y, int w, int h, const std::string& item, bool selected) const;
+  mutable bool rows_scroll_ = false;
   void DrawTextLine(int x,int y,std::string text,bool bold) const {
     spans_note(x, y, x + static_cast<int>(text.size()) * char_width_, text, char_height_, bold);
     if (no_text) return;

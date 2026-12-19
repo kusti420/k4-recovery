@@ -37,9 +37,11 @@ def scene(b, kv, geo, selected, page):
 
     # Header plate (on sub pages it leaves room for the back arrow).
     hx = 170 if page else 40
-    b.chamfer(d, (hx, 160, 1040 - hx, 170), rgb(PLATE), rgb(YEL), 3)
-    d.text((hx + 40, 240), 'RCV-A52SXQ', font=f_title, fill=rgb(YEL), anchor='ls')
-    d.text((hx + 40, 300), 'SYS 9.3 · LINEAGE RECOVERY', font=f_sub, fill=rgb('#999999'), anchor='ls')
+    # Sub pages: a taller plate that holds the engine's page name (big type).
+    b.chamfer(d, (hx, 146, 1040 - hx, 244) if page else (hx, 160, 1040 - hx, 170), rgb(PLATE), rgb(YEL), 3)
+    if not page:  # sub pages: the engine writes the page name on the plate
+        d.text((hx + 40, 240), 'RCV-A52SXQ', font=f_title, fill=rgb(YEL), anchor='ls')
+        d.text((hx + 40, 300), 'SYS 9.3 · LINEAGE RECOVERY', font=f_sub, fill=rgb('#999999'), anchor='ls')
 
     if page:
         ax, ay, aw, ah = geo['page_activity']

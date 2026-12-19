@@ -69,6 +69,8 @@ def scene(b, kv, geo, selected, page):
     d = ImageDraw.Draw(img)
     p = lambda *v: [x * S for x in v]
 
+    if page:  # the engine draws the page name (page_title = name)
+        return img.resize((W, H), Image.LANCZOS)
     # Spaced title, as in the concept.
     tf = b.font('Inter', 66 * S, True)
     title = 'RECOVERY'

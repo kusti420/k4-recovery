@@ -430,6 +430,14 @@ ground as other rows. The page console pill shortens its label (`Console`,
 then `>_`) rather than overrun the pill. All inks pass through `Readable`.
 pages.cpp renders every sub page (now including Settings and the theme
 picker) in every theme and runs the art checks on each.
+It also checks, per theme: a named sub page shows exactly its name in the
+header band and the page art bakes no type there (`headline`); console-tail
+Activity text never shares the rows of the page console button (`pill`); no
+Settings row text runs under the scroll bar (`scrollbar`, list rows end at
+`kScrollBarLeft - 24` when the menu scrolls); the Theme row shows the
+theme.conf name, never the id (`rawid`). The default theme's rows and
+Activity text use res-xxhdpi/images/custom_body.png (Inter, `build.py
+--default`), advances from the glyph ink.
 
 ## Fonts (shipped)
 

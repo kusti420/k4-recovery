@@ -104,6 +104,12 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
     // As LoadTheme: the default theme's display type for sub page headlines.
     theme::InkSpans(cairo_image_surface_get_data(ui.mid_font_.get()), cairo_image_surface_get_stride(ui.mid_font_.get()),
                     ui.mid_font_w_, ui.mid_font_h_, &ui.mid_left_, &ui.mid_adv_);
+  if (id == "default" && atlas("res-xxhdpi/images/custom_body.png", &ui.body_font_, &ui.body_font_w_, &ui.body_font_h_))
+    // As LoadTheme: the default's body type, advances from the glyph ink.
+    for (int r = 0; r < 2; ++r)
+      theme::InkSpans(cairo_image_surface_get_data(ui.body_font_.get()) + r * ui.body_font_h_ * cairo_image_surface_get_stride(ui.body_font_.get()),
+                      cairo_image_surface_get_stride(ui.body_font_.get()), ui.body_font_w_, ui.body_font_h_, &ui.body_left_[r], &ui.body_adv_[r],
+                      std::max(3, ui.body_font_h_ / 12));
   ui.theme_ = t;
   ui.geo_ = theme::HomeGeometry(t);
   ui.steps_.clear();

@@ -281,7 +281,7 @@ def scene(kv, geo, selected, page):
     # Title: home at the layout's title box, pages right of the back arrow.
     if page:
         # page_title = name: the engine draws the headline itself.
-        if kind == 'crt':
+        if kind == 'crt' and kv.get('page_title') != 'name':
             # The CRT title bar: an amber band with dark type, right of the back arrow.
             amber, dark = rgb('#ffb000'), rgb('#120a00')
             d.rectangle([140, 176, W - 64, 256], fill=amber)
@@ -455,8 +455,12 @@ def build_default():
     res-xxhdpi/images/custom_display.png, Inter ExtraBold."""
     kv = {'art.mid_font': 'Inter:weight=205', 'art.mid_font_size': '84'}
     build_font(kv, ROOT / 'res-xxhdpi/images', 'art.mid_font', 'custom_display.png')
+    # Body type for rows and Activity text at the menu font's 48 px height;
+    # the engine takes the advances from the glyph ink (no .metrics shipped).
+    body = {'art.font': 'Inter', 'art.font_size': '48'}
+    build_font(body, ROOT / 'res-xxhdpi/images', 'art.font', 'custom_body.png')
     build_thumb('default', DEFAULT_THUMB)
-    print('default custom_display.png theme_thumb_default.png')
+    print('default custom_display.png custom_body.png theme_thumb_default.png')
 
 
 DEFAULT_THUMB = ROOT / 'res-xxhdpi/images/theme_thumb_default.png'

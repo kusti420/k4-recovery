@@ -232,7 +232,7 @@ inline void Report(cairo_surface_t* full, const std::vector<Hit>& h, const std::
 inline long Total(const char* kind) { auto it = hits.find(kind); return it == hits.end() ? 0 : it->second; }
 
 inline void Summary() {
-  printf("art check: %ld frames; decor %ld, contrast %ld, clip %ld, edge %ld, grid %ld, baseline %ld, align %ld, orphan %ld, collide %ld\n", frames, Total("decor"),
-         Total("contrast"), Total("clip"), Total("edge"), Total("grid"), Total("baseline"), Total("align"), Total("orphan"), Total("collide"));
+  printf("art check: %ld frames; decor %ld, contrast %ld, clip %ld, edge %ld, grid %ld, baseline %ld, align %ld, orphan %ld, collide %ld, headline %ld, pill %ld, scrollbar %ld, rawid %ld\n", frames, Total("decor"),
+         Total("contrast"), Total("clip"), Total("edge"), Total("grid"), Total("baseline"), Total("align"), Total("orphan"), Total("collide"), Total("headline"), Total("pill"), Total("scrollbar"), Total("rawid"));
 }
 }  // namespace art

@@ -476,6 +476,8 @@ inline Geometry HomeGeometry(const Theme& t) {
 // Activity panel below kActivityTop, the back arrow, the console button.
 constexpr Rect kPageActivity{ 52, 1990, 976, 360 };
 constexpr Rect kPageConsole{ 700, 2238, 280, 64 };
+// Left edge of the menu scroll bar (DrawScrollBar: screen width - margin 40 - 8).
+constexpr int kScrollBarLeft = 1080 - 40 - 8;
 
 // A slab theme whose home console is a full-width bar outside the panel
 // (Brutalist) keeps that look on sub pages: the Activity slab runs edge to

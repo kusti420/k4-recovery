@@ -12,9 +12,7 @@ def scene(b, kv, geo, selected, page):
     tf, sf = b.font('Noto Serif', 112, True), b.font('Noto Serif', 40)
     sub = 'Galaxy A52s 5G — a52sxq'
     if page:
-        d.text((176, 196), 'Recovery', font=b.font('Noto Serif', 80, True), fill=ink)
-        d.text((178, 306), sub, font=b.font('Noto Serif', 34), fill=mute)
-        d.rectangle([60, 386, 1020, 389], fill=ink)
+        # Sub pages: the engine draws the page name (page_title = name) and the rule.
         return img
     d.text((60, 176), 'Recovery', font=tf, fill=ink)
     d.text((62, 318), sub, font=sf, fill=mute)

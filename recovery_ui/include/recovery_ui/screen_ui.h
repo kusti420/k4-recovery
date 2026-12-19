@@ -102,6 +102,8 @@ class DrawInterface {
                             const std::string& /* item */, bool /* selected */) const {
     return false;
   }
+  // The menu scrolls (a scroll bar at the right edge): rows keep clear of it.
+  virtual void RowsScroll(bool /* scrolls */) const {}
 };
 
 // Interface for classes that maintain the menu selection and display.
@@ -325,6 +327,7 @@ class MenuDrawFunctions : public DrawInterface {
                     bool selected) const override {
     return wrappee_.DrawItemText(x, y, w, h, item, selected);
   }
+  void RowsScroll(bool scrolls) const override { wrappee_.RowsScroll(scrolls); }
   int DrawTextLine(int x, int y, const std::string& line, bool bold) const override;
   int DrawTextLines(int x, int y, const std::vector<std::string>& lines) const override;
   int DrawWrappedTextLines(int x, int y, const std::vector<std::string>& lines) const override;
@@ -563,6 +566,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
   bool DrawItemText(int x, int y, int w, int h, const std::string& item,
                     bool selected) const override;
+  void RowsScroll(bool scrolls) const override { rows_scroll_ = scrolls; }
+  mutable bool rows_scroll_ = false;
   void MenuText(int x, int y, const std::string& text, bool bold) const;
   struct Activity {
     std::string label, detail;

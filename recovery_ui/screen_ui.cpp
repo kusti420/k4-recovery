@@ -222,6 +222,10 @@ int TextMenu::DrawItems(int x, int y, int screen_width, bool long_press) const {
   offset += horizontal_rule_height + 4;
 
   int item_container_offset = offset; // store it for drawing scrollbar on most top
+  {
+    std::string unused;
+    draw_funcs_.RowsScroll(ItemsOverflow(&unused));
+  }
 
   // A finger drag shifts the rows by offset_px_; a row cut by either edge of the
   // menu area is skipped (minui cannot clip), the next one shows up whole.
@@ -1107,6 +1111,18 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     GRFont* loaded = nullptr;
     if (gr_init_font("custom_display", &loaded) == 0) mid.reset(loaded);
     if (mid && (mid->char_width < 8 || mid->char_height < 16)) mid.reset();
+    // Its proportional body type for rows and Activity text (optional): the
+    // advances come from the glyph ink, regular and bold rows of the atlas.
+    loaded = nullptr;
+    if (gr_init_font("custom_body", &loaded) == 0) body.reset(loaded);
+    if (body && (body->char_width < 8 || body->char_height < 16)) body.reset();
+    if (body) {
+      const GRSurface* tex = body->texture;
+      for (int r = 0; r < 2; ++r)
+        theme::InkSpans(tex->data() + r * body->char_height * tex->row_bytes, static_cast<int>(tex->row_bytes),
+                        body->char_width, body->char_height, &body_left[r], &body_adv[r],
+                        std::max(3, body->char_height / 12));
+    }
   }
   if (theme_font_) {
     res_free_surface(theme_font_->texture);
@@ -1254,6 +1270,12 @@ bool ApplyTheme(const std::string& name) {
   return g_themed_ui->ApplyTheme(id, true);
 }
 std::string CurrentTheme() { return g_themed_ui ? g_themed_ui->CurrentTheme() : "default"; }
+std::string ThemeName(const std::string& id) {
+  if (g_themed_ui)
+    for (const auto& t : g_themed_ui->ThemeList())
+      if (t.first == id) return id == "default" ? "Default" : t.second;
+  return id;
+}
 
 // Settings -> Theme. Moving the highlight previews the theme at once; the
 // previewed row tapped again, or power/enter, keeps it. The top row, back or

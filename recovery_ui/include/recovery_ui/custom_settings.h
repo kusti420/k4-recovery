@@ -17,6 +17,8 @@
 std::vector<std::string> ThemeList() __attribute__((weak));
 bool ApplyTheme(const std::string& name) __attribute__((weak));
 std::string CurrentTheme() __attribute__((weak));
+// The display name of a theme id (theme.conf name; "Default" for the default).
+std::string ThemeName(const std::string& id) __attribute__((weak));
 
 namespace custom_settings {
 
@@ -71,6 +73,11 @@ struct Settings {
 };
 
 inline std::string ShownTheme() { return CurrentTheme ? CurrentTheme() : "Default"; }
+// What the Theme row shows: the theme's name, never its id.
+inline std::string ThemeLabel(const std::string& id) {
+  if (id.empty() || id == "default" || id == "Default") return "Default";
+  return ThemeName ? ThemeName(id) : id;
+}
 
 // The Theme row opens the previewing theme picker (ShowThemePicker), the same
 // page as before in Advanced; the row only shows what is stored.
@@ -259,7 +266,7 @@ inline std::vector<std::string> Rows(const Settings& s, bool /* running */) {
       Label("Brightness", BrightText(s.brightness)),
       Label("Dim screen", DimText(s.dim)),
       Label("Vibrate on touch", s.vibrate ? "On" : "Off"),
-      Label("Theme", s.theme),
+      Label("Theme", ThemeLabel(s.theme)),
       Label("ADB", adb),
       Label("After sideload", s.sideload_reboot ? "Reboot" : "Stay"),
       Label("Awake installing", s.install_awake ? "On" : "Off"),

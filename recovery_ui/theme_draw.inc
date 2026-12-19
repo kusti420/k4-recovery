@@ -657,8 +657,12 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         TText(r.x + r.w - 40 - 7 * cw, r.y + (110 - ch) / 2, Lower(adb), false);
         y = r.y + 140;
       } else {
-        // Lines stay inside the panel and left of a console button in it.
-        const int bottom = r.y + r.h - 10;
+        // Lines stay inside the panel and left of a console button in it. On
+        // sub pages the button row holds no text at all: lines end above it
+        // and the "$ jobs" prompt goes, so the state, detail and adb lines fit.
+        const bool page_pill = !act_home_ && inner_console;
+        const int bottom = page_pill ? theme::kPageConsole.y - 8 : r.y + r.h - 10;
+        if (page_pill) y = r.y + 10;
         auto room = [&](int yy) {
           return r.w - 2 * ix - (inner_console && yy + ch > r.y + r.h - 120 ? 320 : 0);
         };
@@ -668,7 +672,7 @@ void ScreenRecoveryUI::DrawActivityThemed() {
           TText(r.x + ix, y, Fit(text, room(y), cw), bold);
           y += line_h;
         };
-        line(t.text, "$ jobs", false);
+        if (!page_pill) line(t.text, "$ jobs", false);
         line(a.state ? t.ink : t.mute, a.state ? "[1]+ " + Lower(a.label) : "(no jobs running)", a.state != 0);
         if (a.show_percent || a.pulse) {
           const int n = std::clamp((room(y) / std::max(1, cw)) - 7, 8, 24), lit = a.pulse ? 0 : n * a.percent / 100;
@@ -680,7 +684,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
       }
       // Tail of the recovery log, dimmer.
       ReadConsole(std::max(12, (r.w - 2 * ix) / std::max(1, cw)), line_h);
-      const int rows = std::max(0, (r.y + r.h - 20 - y) / line_h);
+      const int tail_bottom = !act_home_ && inner_console && r.h <= 900 ? theme::kPageConsole.y - 8 : r.y + r.h - 20;
+      const int rows = std::max(0, (tail_bottom - y) / line_h);
       const int total = static_cast<int>(console_lines_.size());
       Col(t.mute);
       for (int i = std::max(0, total - rows); i < total; ++i, y += line_h) TText(r.x + ix + (console_lines_[i].first ? 0 : 2 * cw), y, console_lines_[i].text, false);
@@ -1008,7 +1013,8 @@ void ScreenRecoveryUI::DrawRowTextThemed(int x, int y, int w, int h, const std::
   else if (t.row_marker == theme::RowMarker::Chevron) marker = ">";
   else if (t.row_marker == theme::RowMarker::Index && idx >= 0)
     marker = (idx + 1 < 10 ? "0" : "") + std::to_string(idx + 1);
-  const int right = (t.row_style == theme::RowStyle::List ? 1080 - 40 : x + w - 40);
+  // Full-bleed rows end left of the scroll bar (theme::kScrollBarLeft) when the menu scrolls.
+  const int right = t.row_style == theme::RowStyle::List ? (rows_scroll_ ? theme::kScrollBarLeft - 24 : 1080 - 40) : x + w - 40;
   const int mw = BW(marker);
   if (!marker.empty()) {
     Col(theme::Readable(selected ? t.ink : t.mute, ground));
