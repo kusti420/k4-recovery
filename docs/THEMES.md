@@ -149,7 +149,6 @@ exactly what you can tap.
 | `radial` | eight circles around a hub | the hub | own button at the bottom |
 | `timeline` | nodes on a vertical rail | below the rail | own row |
 | `sheets` | two inset groups of four rows | grouped panel | own row |
-| `statusbar-activity` | 2-column grid | strip under the status bar | own row |
 | `split-console` | 4-column chips at the top | the lower half: a live console | own row |
 | `terminal` | numbered command lines | log tail | own row |
 | `hud` | 2-column grid | large framed panel | own button |
@@ -358,7 +357,7 @@ THEMES_OUT=/tmp/out tests/custom/run.sh
 Look at `/tmp/out/deep-blue/*.png`, then push the folder to
 `/cache/recovery/themes/deep-blue/` and pick it.
 
-## The 18 bundled themes
+## The 17 bundled themes
 
 | id | layout / Activity / install | made from |
 |---|---|---|
@@ -368,13 +367,11 @@ Look at `/tmp/out/deep-blue/*.png`, then push the folder to
 | `retro-crt` | terminal / slab / big | scene `crt` |
 | `timeline-stepper` | timeline / card / steps | font + title |
 | `dashboard-gauges` | 4-column grid / ring / ring | font + title |
-| `single-column-list` | single-list / statusbar / ring | font |
 | `card-stack` | card-stack / card / ring | scene `stack` |
 | `minimal-mono` | single-list / statusbar / big | font + title |
 | `dot-matrix` | grid / slab / big with dots | dot font + title |
 | `ios-sheets` | sheets / card / sheet | font + title |
 | `bottom-sheet-activity` | 3-column grid / sheet / ring | font + title |
-| `statusbar-activity` | statusbar-activity / statusbar / ring | font + title |
 | `split-console` | split-console / console-tail / ring | font + title |
 | `radial-menu` | radial / ring / ring | scene `art.py` (ring_arc, ring_digits) |
 | `e-ink-paper` | single-list / card / steps (light) | scene `art.py` |

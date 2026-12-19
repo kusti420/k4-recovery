@@ -434,9 +434,10 @@ int main(int argc, char** argv) {
     assert(t.errors.size() == 3);
   }
   // A phone whose /cache/recovery/theme names a theme that was dropped
-  // (glassmorphism, neon-synthwave) boots the default, as screen_ui.cpp does:
+  // (glassmorphism, neon-synthwave, and the timing tower
+  // and magazine themes removed 2026-12-19) boots the default, as screen_ui.cpp does:
   // the load fails and leaves the UI as it was, then the default loads.
-  for (const char* gone : { "glassmorphism", "neon-synthwave" }) {
+  for (const char* gone : { "glassmorphism", "neon-synthwave", "statusbar-activity", "single-column-list" }) {
     assert(LoadThemeHost(ui, "themes/terminal-cli", "terminal-cli"));
     assert(!LoadThemeHost(ui, std::string("themes/") + gone, gone));
     assert(ui.theme_.id == "terminal-cli");
