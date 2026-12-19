@@ -309,6 +309,15 @@ class MenuDrawFunctions : public DrawInterface {
 
 // Implementation of RecoveryUI appropriate for devices with a screen
 // (shows an icon + a progress bar, text logging, menu, etc.)
+// One drawn console row: a wrapped piece of a log line and how it is shown.
+struct ConsoleRow {
+  enum : uint8_t { kPlain, kNoise, kWarn, kError, kStep };
+  std::string text;
+  uint8_t kind = kPlain;
+  bool first = true;  // first row of its log line; later rows are indented
+  int repeat = 1;     // identical consecutive lines collapsed into this one
+};
+
 class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
  public:
   ScreenRecoveryUI();
@@ -540,7 +549,9 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::string console_title_ = "CONSOLE";
   int console_scroll_ = 0, console_rows_ = 1;
   double console_read_at_ = 0;
-  std::vector<std::string> console_lines_;
+  std::vector<ConsoleRow> console_lines_;
+  int console_line_h_ = 36;
+  int console_pill_x_ = 0, console_pill_y_ = 0, console_pill_w_ = 0, console_pill_h_ = 0;
   std::string console_log_ = "/tmp/recovery.log";
   std::string sys_root_;
   mutable UIElement last_color_ = UIElement::MENU;

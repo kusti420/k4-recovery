@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include "../../recovery_ui/custom_home.h"
 namespace android::base {
 std::map<std::string, std::string> props{{"sys.usb.state", "adb"}};
@@ -46,6 +48,14 @@ struct Menu {
   bool IsDashboard(){return dashboard;}
   void SetMenuHeight(int h){assert(h>0);}
   int selection(){return 0;}
+};
+// One drawn console row: a wrapped piece of a log line and how it is shown.
+struct ConsoleRow {
+  enum : uint8_t { kPlain, kNoise, kWarn, kError, kStep };
+  std::string text;
+  uint8_t kind = kPlain;
+  bool first = true;  // first row of its log line; later rows are indented
+  int repeat = 1;     // identical consecutive lines collapsed into this one
 };
 struct ScreenRecoveryUI {
   bool show_text = true, fastbootd_logo_enabled_=false,charging_=false;
@@ -112,7 +122,9 @@ struct ScreenRecoveryUI {
   std::string console_title_ = "CONSOLE";
   int console_scroll_ = 0, console_rows_ = 1;
   double console_read_at_ = 0;
-  std::vector<std::string> console_lines_;
+  std::vector<ConsoleRow> console_lines_;
+  int console_line_h_ = 36;
+  int console_pill_x_ = 0, console_pill_y_ = 0, console_pill_w_ = 0, console_pill_h_ = 0;
   std::string console_log_ = "/tmp/recovery.log";
   std::string sys_root_ = "tests/custom/fakeroot/ready";
 };

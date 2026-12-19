@@ -1764,6 +1764,18 @@ void ScreenRecoveryUI::ShowConsole(const std::string& path) {
           (p.x() >= kBackX && p.x() <= kBackX + kBackSize && p.y() >= kBackY &&
            p.y() <= kBackY + kBackSize))
         break;
+      bool jump;
+      {
+        std::lock_guard<std::mutex> lg(updateMutex);
+        jump = console_pill_w_ && p.x() >= console_pill_x_ && p.x() <= console_pill_x_ + console_pill_w_ &&
+               p.y() >= console_pill_y_ - 20 && p.y() <= console_pill_y_ + console_pill_h_ + 20;
+        if (jump) {
+          fling_v_ = 0;
+          console_px_ = 0;  // back to following new output
+          update_screen_locked();
+        }
+      }
+      if (jump) continue;
       if (p.y() >= kPageTop && p.y() < kActivityTop) delta = p.y() < (kPageTop + kActivityTop) / 2 ? page : -page;
     } else {
       const int key = evt.key();
@@ -1776,7 +1788,7 @@ void ScreenRecoveryUI::ShowConsole(const std::string& path) {
     if (delta) {
       std::lock_guard<std::mutex> lg(updateMutex);
       fling_v_ = 0;
-      console_px_ += delta * (char_height_ + 4);  // DrawConsole clamps
+      console_px_ += delta * console_line_h_;  // DrawConsole clamps
       update_screen_locked();
     }
   }

@@ -17,6 +17,8 @@ struct Page {
   int progress = -1;  // graphics mode: -1 none
   std::string root = "tests/custom/fakeroot/ready";
   bool console = false, encrypted = false;
+  std::string log_file = "tests/custom/fakeroot/console.log";
+  double scroll_px = 0;
 };
 
 void text(ScreenRecoveryUI& ui, int x, int y, const std::string& s, int r, int g, int b) {
@@ -33,9 +35,12 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   ui.DrawBackdrop();
   if (p.console) {
     ui.console_open_ = true;
-    ui.console_log_ = "tests/custom/fakeroot/console.log";
+    ui.console_log_ = p.log_file;
     ui.console_read_at_ = 0;
+    ui.console_size_ = -1;
+    ui.console_lines_.clear();
     ui.console_scroll_ = 0;
+    ui.console_px_ = p.scroll_px;
     ui.DrawPageHeader(true, false);
     ui.DrawConsole();
     ui.progressBarType = ScreenRecoveryUI::EMPTY;
@@ -78,6 +83,31 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   ui.DrawActivity();
 }
 
+// Console parsing: timestamps gone, prefixes become kinds, repeats collapse,
+// wrapped rows keep the kind and carry a hanging indent.
+void console_rules() {
+  std::vector<ConsoleRow> r;
+  ParseConsole("[   12.345678] I:Reading fstab\n[    0.731] W:low battery\nE:boom\n"
+               "about to run program x\nabout to run program x\nabout to run program x\n"
+               "Kernel check: Switching to 5.4 is unsafe.\nInstalling update...\n"
+               "E:" + std::string(70, 'a') + " tail\nOne UI 9.0One UI 9.0\n", 30, r);
+  std::vector<ConsoleRow> f;  // first rows only
+  for (auto& row : r) {
+    if (row.first) f.push_back(row);
+    else assert(row.kind == f.back().kind && row.text.size() <= 28);
+  }
+  assert(f.size() == 8);
+  assert(f[0].text == "Reading fstab" && f[0].kind == ConsoleRow::kNoise);
+  assert(f[1].text == "low battery" && f[1].kind == ConsoleRow::kWarn);
+  assert(f[2].text == "boom" && f[2].kind == ConsoleRow::kError);
+  assert(f[3].kind == ConsoleRow::kNoise && f[3].repeat == 3);
+  assert(f[4].kind == ConsoleRow::kStep);
+  assert(f[5].kind == ConsoleRow::kStep && f[5].text == "Installing update...");
+  assert(f[6].kind == ConsoleRow::kError && f[6].text.size() <= 26);
+  assert(f[7].text == "One UI 9.0");
+  for (auto& row : r) assert(row.text.find('[') == std::string::npos);
+}
+
 int main(int argc, char** argv) {
   assert(argc > 1);
   Surface buffer(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
@@ -109,6 +139,14 @@ int main(int argc, char** argv) {
       {"logs", {}, {}, {"[    0.000] Starting recovery", "[    0.120] locale is [en-US]", "[    1.402] mounted /metadata", "...", "Left: prev | Center: close | Right: next  42%"}},
       {"error", {}, {}, {"E:Error in /sideload/package.zip (status 1)", "Installation aborted."}},
   };
+  Page flash{"console-flash"};
+  flash.console = true;
+  flash.log_file = "tests/custom/fakeroot/flash.log";
+  pages.push_back(flash);
+  flash.name = "console-scrolled";
+  flash.scroll_px = 9 * 46 + 17;
+  pages.push_back(flash);
+  console_rules();
   for (auto& p : pages) {
     draw(ui, p);
     cairo_surface_flush(buffer.get());

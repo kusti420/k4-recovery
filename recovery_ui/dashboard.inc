@@ -524,12 +524,110 @@ ScreenRecoveryUI::Startup ScreenRecoveryUI::StartupState() const {
   return s;
 }
 
-// Live console: tail of the recovery log, refreshed twice a second, wrapped to
-// the card width. console_scroll_ counts lines up from the newest.
+// Console rows. One logical log line becomes one or more rows wrapped to |cols|,
+// continuation rows indented (hanging indent). Kinds: see ConsoleRow.
+static bool StartsWith(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
+static bool HasNoCase(const std::string& s, const char* needle) {
+  const size_t n = strlen(needle);
+  for (size_t i = 0; i + n <= s.size(); ++i) {
+    size_t j = 0;
+    while (j < n && tolower(static_cast<unsigned char>(s[i + j])) == needle[j]) ++j;
+    if (j == n) return true;
+  }
+  return false;
+}
+// Kernel style "[   12.345678] " at the start of a line.
+static size_t TimestampEnd(const std::string& s) {
+  size_t i = 0;
+  while (i < s.size() && s[i] == ' ') ++i;
+  if (i >= s.size() || s[i] != '[') return 0;
+  size_t j = i + 1, digits = 0;
+  while (j < s.size() && s[j] == ' ') ++j;
+  while (j < s.size() && (isdigit(static_cast<unsigned char>(s[j])) || s[j] == '.')) ++j, ++digits;
+  if (!digits || j >= s.size() || s[j] != ']') return 0;
+  ++j;
+  while (j < s.size() && s[j] == ' ') ++j;
+  return j;
+}
+static int ConsoleKind(std::string& line) {
+  int kind = ConsoleRow::kPlain;
+  if (StartsWith(line, "E:")) kind = ConsoleRow::kError, line.erase(0, 2);
+  else if (StartsWith(line, "W:")) kind = ConsoleRow::kWarn, line.erase(0, 2);
+  else if (StartsWith(line, "I:")) kind = ConsoleRow::kNoise, line.erase(0, 2);
+  if (kind != ConsoleRow::kPlain) return kind;
+  static const char* const kSteps[] = { "Kernel check:", "Installing", "Verifying", "Patching",
+                                        "Flashing", "Extracting", "Finding update", "Opening update",
+                                        "Formatting", "Wiping", "Install completed", "Mounted ", "- " };
+  for (const char* p : kSteps)
+    if (StartsWith(line, p)) return ConsoleRow::kStep;
+  if (HasNoCase(line, "error") || HasNoCase(line, "failed") || HasNoCase(line, "aborted") ||
+      HasNoCase(line, "stopped this update"))
+    return ConsoleRow::kError;
+  if (HasNoCase(line, "warning") || HasNoCase(line, "unsafe") || HasNoCase(line, "skipping"))
+    return ConsoleRow::kWarn;
+  static const char* const kNoise[] = { "about to run program", "run_program:", "SELinux:", "  ",
+                                        "Using drm", "Unhandled flag", "=========", "*****" };
+  for (const char* p : kNoise)
+    if (StartsWith(line, p) || HasNoCase(line, p)) return ConsoleRow::kNoise;
+  return ConsoleRow::kPlain;
+}
+static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleRow>& out) {
+  out.clear();
+  cols = std::max(cols, 12);
+  const int indent = 2;
+  std::string prev;
+  size_t prev_first = 0;
+  size_t pos = 0;
+  while (pos < tail.size()) {
+    size_t nl = tail.find('\n', pos);
+    std::string line = tail.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+    pos = nl == std::string::npos ? tail.size() : nl + 1;
+    for (char& c : line)
+      if (c == '\t' || c == '\r' || static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) c = ' ';
+    line.erase(0, TimestampEnd(line));
+    while (!line.empty() && line.back() == ' ') line.pop_back();
+    if (line.empty()) continue;
+    // ui_print in some installers writes each message twice on one line.
+    if (line.size() >= 16 && line.size() % 2 == 0 &&
+        line.compare(0, line.size() / 2, line, line.size() / 2, std::string::npos) == 0)
+      line.resize(line.size() / 2);
+    if (line == prev && !out.empty()) {
+      out[prev_first].repeat++;
+      continue;
+    }
+    prev = line;
+    std::string body = line;
+    const uint8_t kind = static_cast<uint8_t>(ConsoleKind(body));
+    while (!body.empty() && body.front() == ' ' && kind != ConsoleRow::kNoise) body.erase(0, 1);
+    if (body.empty()) continue;
+    prev_first = out.size();
+    bool first = true;
+    while (!body.empty()) {
+      // First row keeps room for a "x99" repeat count; break at a space when one is near.
+      int width = first ? cols - 4 : cols - indent;
+      size_t take = std::min<size_t>(width, body.size());
+      if (take < body.size()) {
+        size_t sp = body.rfind(' ', take);
+        if (sp != std::string::npos && sp > take * 2 / 3) take = sp + 1;
+      }
+      out.push_back({ body.substr(0, take), kind, first, 1 });
+      body.erase(0, take);
+      while (!body.empty() && body.front() == ' ') body.erase(0, 1);
+      first = false;
+    }
+  }
+}
+
+// Live console: tail of the recovery log, re-read when it grows, wrapped to the
+// card width. console_px_ counts pixels scrolled back from the newest row: 0
+// follows new output, anything else holds the view still while lines arrive.
 void ScreenRecoveryUI::DrawConsole() {
   using namespace style;
   const double t = now();
-  const int cols = std::max(10, 960 / std::max(1, char_width_));
+  constexpr int kTextX = 64, kTextR = 1028;
+  const int cols = std::max(10, (kTextR - kTextX) / std::max(1, char_width_));
+  const int line_h = std::max(1, char_height_ + 14);
+  console_line_h_ = line_h;
   struct stat log_st {};
   const bool log_ok = stat(console_log_.c_str(), &log_st) == 0;
   if (t >= console_read_at_ && (!log_ok || log_st.st_size != console_size_ || console_lines_.empty())) {
@@ -547,64 +645,84 @@ void ScreenRecoveryUI::DrawConsole() {
       close(fd);
       if (from > 0) tail.erase(0, tail.find('\n') + 1);
     }
-    console_lines_.clear();
-    size_t pos = 0;
-    while (pos < tail.size()) {
-      size_t nl = tail.find('\n', pos);
-      std::string line = tail.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
-      pos = nl == std::string::npos ? tail.size() : nl + 1;
-      for (char& c : line) if (c == '\t' || static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) c = ' ';
-      do {
-        console_lines_.push_back(line.substr(0, cols));
-        line.erase(0, std::min<size_t>(cols, line.size()));
-      } while (!line.empty());
-    }
-    if (console_lines_.empty()) console_lines_.push_back("(the recovery log is empty)");
+    const size_t before = console_lines_.size();
+    ParseConsole(tail, cols, console_lines_);
+    if (console_lines_.empty()) console_lines_.push_back({ "(the recovery log is empty)", ConsoleRow::kNoise, true, 1 });
+    // Scrolled up: keep the same rows on screen while new ones arrive below.
+    if (console_px_ > 0 && before && console_lines_.size() > before)
+      console_px_ += static_cast<double>(console_lines_.size() - before) * line_h;
   }
   const int top = kPageTop, bottom = kActivityTop - 30;
   DrawCard(24, top - 10, 1032, bottom - top + 10, 0);
   RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
-  Dot(64, top + 25, 8, kGood, 100 + Breath(t) * 155 / 255);
+  Dot(64, top + 25, 8, console_px_ > 0 ? kIdle : kGood, 100 + Breath(t) * 155 / 255);
   Color(kAccentSoft);
   DrawTextLine(86, top + 8, console_title_, true);
   gr_color(150, 140, 138, 255);
-  const std::string hint = "Vol: scroll  Power: close";
+  const std::string hint = console_px_ > 0 ? "Paused" : "Following";
   DrawTextLine(1030 - static_cast<int>(hint.size()) * char_width_, top + 8, hint, false);
-  const int line_h = std::max(1, char_height_ + 4);
-  const int rows = std::max(1, (bottom - top - 100) / line_h);
+  const int area_top = top + 84, area_bottom = bottom - 24;
+  const int rows = std::max(1, (area_bottom - area_top) / line_h);
   const int total = static_cast<int>(console_lines_.size());
   console_rows_ = rows;
-  // console_px_ counts pixels scrolled back from the newest line; a finger drag
-  // moves it 1:1, so lines shift by the part of a row it is past a whole one.
+  // A finger drag moves console_px_ 1:1, so rows shift by the part of a row it is
+  // past a whole one. Newest row at the bottom.
   const double max_px = std::max(0, total - rows) * line_h;
   console_px_ = std::clamp(console_px_, 0.0, max_px);
   console_scroll_ = static_cast<int>(console_px_) / line_h;
   const int sub = static_cast<int>(console_px_) - console_scroll_ * line_h;
   const int first = total - rows - console_scroll_;
+  const int base = total < rows ? area_top : area_bottom - rows * line_h;
   for (int i = sub ? -1 : 0; i < rows; ++i) {
-    if (first + i < 0 || first + i >= total) continue;
-    const int ly = top + 80 + i * line_h + sub;
-    if (ly < top + 64 || ly + line_h > bottom - 20) continue;
-    const std::string& line = console_lines_[first + i];
-    if (line.find("E:") != std::string::npos || line.find("rror") != std::string::npos)
-      gr_color(255, 120, 110, 255);
-    else if (line.find("W:") != std::string::npos || line.find("arn") != std::string::npos)
-      gr_color(255, 200, 110, 255);
-    else
-      gr_color(206, 200, 198, 255);
-    DrawTextLine(48, ly, line, false);
+    const int idx = first + i;
+    if (idx < 0 || idx >= total) continue;
+    const int ly = base + i * line_h + sub;
+    if (ly < area_top || ly + line_h > area_bottom + 1) continue;
+    const ConsoleRow& row = console_lines_[idx];
+    // Opaque left marker per kind; continuation rows carry a thin one.
+    Rgb mark{ 0, 0, 0 }, ink{ 206, 200, 198 };
+    bool bold = false;
+    switch (row.kind) {
+      case ConsoleRow::kError: mark = kBad; ink = { 255, 88, 88 }; break;
+      case ConsoleRow::kWarn: mark = { 240, 170, 40 }; ink = { 255, 200, 110 }; break;
+      case ConsoleRow::kStep: mark = kAccent; ink = kAccentSoft; bold = true; break;
+      case ConsoleRow::kNoise: ink = { 128, 120, 120 }; break;
+      default: break;
+    }
+    if (mark.r || mark.g || mark.b) {
+      Color(mark);
+      gr_fill(40, ly + 4, row.first ? 46 : 43, ly + line_h - 4);
+    }
+    Color(ink);
+    const int indent = row.first ? 0 : 2 * char_width_;
+    DrawTextLine(kTextX + indent, ly + 7, row.text, bold);
+    if (row.repeat > 1) {
+      const std::string n = "x" + std::to_string(std::min(row.repeat, 999));
+      const int w = static_cast<int>(n.size()) * char_width_ + 16;
+      RoundRect(kTextR - w, ly + 4, w, line_h - 8, (line_h - 8) / 2, { 62, 54, 54 }, { 62, 54, 54 });
+      gr_color(190, 182, 180, 255);
+      DrawTextLine(kTextR - w + 8, ly + 7, n, false);
+    }
   }
   // Scroll thumb.
   if (total > rows) {
-    const int track = bottom - top - 110;
+    const int track = area_bottom - area_top;
     const int h = std::max(40, track * rows / total);
-    const int y = top + 80 + (track - h) * (total - rows - console_scroll_) / std::max(1, total - rows);
-    RoundRect(1036, top + 80, 8, track, 4, { 50, 44, 44 }, { 50, 44, 44 });
+    const int y = area_top + (track - h) * (total - rows - console_scroll_) / std::max(1, total - rows);
+    RoundRect(1036, area_top, 8, track, 4, { 50, 44, 44 }, { 50, 44, 44 });
     RoundRect(1036, y, 8, h, 4, kAccent, kAccent);
   }
+  // Scrolled up: a "jump to latest" pill; ShowConsole maps a tap on it to the bottom.
+  console_pill_w_ = 0;
   if (console_scroll_ > 0) {
-    Color(kAccentSoft);
-    const std::string more = "v " + std::to_string(console_scroll_) + " newer lines";
-    DrawTextLine(540 - static_cast<int>(more.size()) * char_width_ / 2, bottom - 54, more, true);
+    const std::string more = "v  Jump to latest (" + std::to_string(console_scroll_) + ")";
+    const int w = static_cast<int>(more.size()) * char_width_ + 56, h = 76;
+    console_pill_x_ = 540 - w / 2;
+    console_pill_y_ = area_bottom - h - 16;
+    console_pill_w_ = w;
+    console_pill_h_ = h;
+    RoundRect(console_pill_x_, console_pill_y_, w, h, h / 2, kAccent, { 210, 48, 6 });
+    gr_color(255, 255, 255, 255);
+    DrawTextLine(console_pill_x_ + 28, console_pill_y_ + (h - char_height_) / 2, more, true);
   }
 }
