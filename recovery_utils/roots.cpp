@@ -458,6 +458,12 @@ int setup_install_mounts() {
       continue;
     }
 
+    // A decrypted /data stays mounted: ROM packages need it (E3010), and it
+    // could not be mounted again without unlocking its keys.
+    if (entry.mount_point == "/data") {
+      continue;
+    }
+
     if (entry.mount_point == "/tmp" || entry.mount_point == "/cache") {
       if (ensure_path_mounted(entry.mount_point) != 0) {
         LOG(ERROR) << "Failed to mount " << entry.mount_point;
