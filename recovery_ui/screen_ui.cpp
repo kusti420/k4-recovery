@@ -237,7 +237,11 @@ int TextMenu::DrawItems(int x, int y, int screen_width, bool long_press) const {
     draw_funcs_.DrawHighlightBar(padding + x, y + offset, screen_width - (padding + x) * 2, bar_height);
 
     draw_funcs_.SetColor(selected ? UIElement::MENU_SEL_FG : UIElement::MENU);
-    offset += draw_funcs_.DrawTextLine(padding * 2 + x, y + offset, TextItem(i), false /* bold */);
+    if (draw_funcs_.DrawItemText(padding + x, y + offset, screen_width - (padding + x) * 2, bar_height,
+                                 TextItem(i), selected))
+      offset += bar_height;
+    else
+      offset += draw_funcs_.DrawTextLine(padding * 2 + x, y + offset, TextItem(i), false /* bold */);
     offset += spacing;
   }
   offset = std::max(offset, area_top - y + static_cast<int>(MenuEnd() - MenuStart()) * pitch);
@@ -818,6 +822,10 @@ void ScreenRecoveryUI::DrawFill(int x, int y, int w, int h) const {
 
 void ScreenRecoveryUI::DrawTextIcon(int x, int y, const GRSurface* surface) const {
   gr_texticon(x, y, surface);
+}
+
+void ScreenRecoveryUI::MenuText(int x, int y, const std::string& text, bool bold) const {
+  gr_text(gr_menu_font(), x, y, text.c_str(), bold);
 }
 
 int ScreenRecoveryUI::DrawTextLine(int x, int y, const std::string& line, bool bold) const {

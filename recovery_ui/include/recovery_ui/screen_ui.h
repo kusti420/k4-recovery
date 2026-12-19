@@ -88,6 +88,12 @@ class DrawInterface {
   virtual int MenuItemPadding() const = 0;
   virtual int MenuItemSpacing() const = 0;
   virtual int MenuItemHeight() const = 0;
+  // Draws the text of a menu item inside its highlight bar (x, y, w, h), fitted to
+  // it. Returns false to fall back to a plain DrawTextLine.
+  virtual bool DrawItemText(int /* x */, int /* y */, int /* w */, int /* h */,
+                            const std::string& /* item */, bool /* selected */) const {
+    return false;
+  }
 };
 
 // Interface for classes that maintain the menu selection and display.
@@ -299,6 +305,10 @@ class MenuDrawFunctions : public DrawInterface {
   int MenuItemHeight() const override {
     return wrappee_.MenuItemHeight();
   };
+  bool DrawItemText(int x, int y, int w, int h, const std::string& item,
+                    bool selected) const override {
+    return wrappee_.DrawItemText(x, y, w, h, item, selected);
+  }
   int DrawTextLine(int x, int y, const std::string& line, bool bold) const override;
   int DrawTextLines(int x, int y, const std::vector<std::string>& lines) const override;
   int DrawWrappedTextLines(int x, int y, const std::vector<std::string>& lines) const override;
@@ -523,6 +533,10 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   mutable Startup startup_cache_;
   mutable double startup_next_ = 0;
   void DrawConsole();
+  void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
+  bool DrawItemText(int x, int y, int w, int h, const std::string& item,
+                    bool selected) const override;
+  void MenuText(int x, int y, const std::string& text, bool bold) const;
   struct Activity {
     std::string label, detail;
     int percent = 0, state = 0;  // state: 0 idle, 1 working, 2 done, 3 error

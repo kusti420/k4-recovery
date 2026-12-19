@@ -75,7 +75,24 @@ struct ScreenRecoveryUI {
   Surface fish_=load("res-xxhdpi/images/custom_fish.png");
   Surface back_icon_=load("res-xxhdpi/images/ic_back.png");
   Surface back_icon_sel_=load("res-xxhdpi/images/ic_back_sel.png");
-  void DrawTextLine(int x,int y,std::string text,bool bold){
+  // Text spans drawn this frame, for the fit test: left, top, right (fixed advance).
+  struct Span { int x, y, r; std::string text; };
+  std::vector<Span> spans;
+  int menu_char_width_=27, menu_char_height_=48;
+  void MenuText(int x,int y,const std::string& text,bool bold) const {
+    spans_note(x, y, x + static_cast<int>(text.size()) * menu_char_width_, text);
+    cairo_select_font_face(ctx,"monospace",CAIRO_FONT_SLANT_NORMAL,bold?CAIRO_FONT_WEIGHT_BOLD:CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(ctx,44);
+    cairo_move_to(ctx,x,y+40);
+    cairo_show_text(ctx,text.c_str());
+  }
+  void spans_note(int x,int y,int r,const std::string& t) const {
+    const_cast<ScreenRecoveryUI*>(this)->spans.push_back({x,y,r,t});
+  }
+  void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
+  bool DrawItemText(int x, int y, int w, int h, const std::string& item, bool selected) const;
+  void DrawTextLine(int x,int y,std::string text,bool bold) const {
+    spans_note(x, y, x + static_cast<int>(text.size()) * char_width_, text);
     cairo_select_font_face(ctx,"monospace",CAIRO_FONT_SLANT_NORMAL,bold?CAIRO_FONT_WEIGHT_BOLD:CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(ctx,32);
     cairo_move_to(ctx,x,y+31);

@@ -1,6 +1,7 @@
 // Render every sub page shape with the shared header, cards and Activity panel.
 // The menu loop mirrors TextMenu::DrawItems: same pitch, same highlight boxes,
 // so the rows drawn here are the rows SelectMenu hits.
+#include <cstdio>
 #include <string>
 #include <vector>
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
@@ -26,7 +27,13 @@ void text(ScreenRecoveryUI& ui, int x, int y, const std::string& s, int r, int g
   ui.DrawTextLine(x, y, s, false);
 }
 
+// Cards text must stay inside: left, top, right, bottom.
+struct Box { int l, t, r, b; };
+std::vector<Box> cards;
+
 void draw(ScreenRecoveryUI& ui, const Page& p) {
+  ui.spans.clear();
+  cards = {{0, 0, 1080, 2400}, {24, kPageTop - 10, 1056, kActivityTop - 30}, {52, 1990, 1028, 2350}};
   gr_color(0, 0, 0, 255);
   cairo_paint(ctx);
   ui.sys_root_ = p.root;
@@ -52,7 +59,13 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   ui.DrawPageHeader(menu, menu && p.selection == -1);
   int y = kPageTop, x = 24;
   if (!menu && p.progress < 0) ui.DrawCard(0, y - 16, 1080, kActivityTop - y + 16, 0);
-  for (auto& h : p.headers) { text(ui, x, y + kPad / 2, h, 0xff, 0x71, 0x4a); y += kCharH + kPad; }
+  // Headers wrap like DrawWrappedTextLines: (width - 2x) / char width columns.
+  const size_t hcols = (1080 - x * 2) / ui.char_width_;
+  for (auto& h : p.headers)
+    for (size_t at = 0; at < h.size(); at += hcols) {
+      text(ui, x, y + kPad / 2, h.substr(at, hcols), 0xff, 0x71, 0x4a);
+      y += kCharH + kPad;
+    }
   if (menu) {
     const int start = y + 12;
     y += 12;
@@ -63,19 +76,24 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
       ui.DrawCard(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, kind);
       // Touch row from SelectMenu for the card centre must be this item.
       assert((y + kItemH / 2 - start) / (kItemH + kSpacing) == static_cast<int>(i));
-      if (sel) text(ui, kPad * 2 + x, y + kPad, p.items[i], 255, 255, 255);
-      else text(ui, kPad * 2 + x, y + kPad, p.items[i], 0xd8, 0xd8, 0xd8);
+      ui.DrawMenuRow(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, p.items[i], sel);
+      cards.push_back({kPad + x, y, 1080 - (kPad + x), y + kItemH});
       y += kItemH + kSpacing;
     }
     assert(y <= kActivityTop);
   }
   int ty = kActivityTop - kCharH;
-  for (auto it = p.log.rbegin(); it != p.log.rend() && ty >= y; ++it, ty -= kCharH)
+  // The text buffer wraps at print time to text_cols_ (screen width / char width).
+  std::vector<std::string> rows;
+  const size_t tcols = 1080 / ui.char_width_ - 1;
+  for (auto& l : p.log)
+    for (size_t at = 0; at < l.size(); at += tcols) rows.push_back(l.substr(at, tcols));
+  for (auto it = rows.rbegin(); it != rows.rend() && ty >= y; ++it, ty -= kCharH)
     text(ui, 0, ty, *it, 196, 196, 196);
   if (p.progress >= 0) {
     ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
     ui.progress = p.progress / 100.f;
-    ui.last_step_ = "Installing system (2.1 / 6.0 GiB)";
+    ui.last_step_ = "Installing system (2.1 / 6.0 GiB) from K4_UN1CA_9.3.229-9367febc_20261218_a52sxq-sign.zip";
     ui.DrawInstallHero();
   } else {
     ui.progressBarType = ScreenRecoveryUI::EMPTY;
@@ -139,6 +157,15 @@ int main(int argc, char** argv) {
       {"logs", {}, {}, {"[    0.000] Starting recovery", "[    0.120] locale is [en-US]", "[    1.402] mounted /metadata", "...", "Left: prev | Center: close | Right: next  42%"}},
       {"error", {}, {}, {"E:Error in /sideload/package.zip (status 1)", "Installation aborted."}},
   };
+  const std::string zip = "K4_UN1CA_9.3.229-9367febc_20261218_a52sxq-sign.zip";
+  pages.push_back({"worst-files", {"Choose a package to install:", "/sdcard/Download/very/deep/folder/for/testing/long/paths"},
+                   {"../", "a-folder-with-a-really-long-name-for-testing/", zip, "magisk-v28.1-release-arm64-v8a.zip"}, {}, 2});
+  pages.push_back({"worst-mount", {"Mount / unmount  -  3 of 9 mounted", "E:Failed to mount /mnt/media_rw/3A1B-0F21: Invalid argument (errno 22)"},
+                   {"[ON]  System          /mnt/system", "[  ]  SD card         /mnt/media_rw/3A1B-0F21",
+                    "[ON]  SanDisk Extreme Pro 256GB/mnt/media_rw/ABCD-1234-EF56-7890", "[  ]  EFS (read-only) /mnt/efs"}, {}, 1});
+  pages.push_back({"worst-confirm", {"Signature verification failed for " + zip, "Install anyway?"},
+                   {"No", "Yes - install " + zip}, {}, 1});
+  pages.push_back({"worst-error", {}, {}, {"E:Error in /data/" + zip + " (status 1): Kernel check stopped this update.", "Installation aborted."}});
   Page flash{"console-flash"};
   flash.console = true;
   flash.log_file = "tests/custom/fakeroot/flash.log";
@@ -147,8 +174,20 @@ int main(int argc, char** argv) {
   flash.scroll_px = 9 * 46 + 17;
   pages.push_back(flash);
   console_rules();
+  int overflow = 0;
   for (auto& p : pages) {
     draw(ui, p);
+    // No text may run past the right edge of the innermost card it starts in.
+    for (auto& s : ui.spans) {
+      const Box* in = nullptr;
+      for (auto& c : cards)
+        if (s.x >= c.l && s.x < c.r && s.y >= c.t && s.y < c.b && (!in || c.r - c.l <= in->r - in->l)) in = &c;
+      const int limit = in ? in->r - 8 : 1080 - 16;
+      if (s.r > limit) {
+        fprintf(stderr, "%s: text past its card by %d px: \"%s\"\n", p.name, s.r - limit, s.text.c_str());
+        ++overflow;
+      }
+    }
     cairo_surface_flush(buffer.get());
     auto data = cairo_image_surface_get_data(buffer.get());
     for (int y = 32; y < 88; y++)
@@ -159,5 +198,6 @@ int main(int argc, char** argv) {
     std::string out = std::string(argv[1]) + "/" + p.name + ".png";
     assert(!cairo_surface_write_to_png(buffer.get(), out.c_str()));
   }
+  assert(!overflow);
   cairo_destroy(ctx);
 }

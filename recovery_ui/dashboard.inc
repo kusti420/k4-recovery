@@ -9,6 +9,8 @@ static constexpr int kConsoleX = 700, kConsoleY = 2238, kConsoleW = 280, kConsol
 inline bool InConsoleButton(int x, int y) {
   return x >= kConsoleX && x <= kConsoleX + kConsoleW && y >= kConsoleY && y <= kConsoleY + kConsoleH;
 }
+static std::string FitMiddle(const std::string& s, int cols);
+static std::string FitEnd(const std::string& s, int cols);
 bool ScreenRecoveryUI::HasDashboard() const {
   return show_text && !fastbootd_logo_enabled_ && menu_ && menu_->IsDashboard() &&
          ScreenWidth() == 1080 && ScreenHeight() == 2400 && tiles_ && title_ && fish_;
@@ -375,7 +377,7 @@ void ScreenRecoveryUI::DrawActivity() {
 
   // Label big and white, percent right-aligned, detail dimmer below the bar.
   gr_color(255, 255, 255, 255);
-  DrawTextLine(100, 2112, a.label, true);
+  DrawTextLine(100, 2112, FitEnd(a.label, ((a.show_percent ? 860 : 980) - 100) / std::max(1, char_width_)), true);
   if (a.show_percent) {
     const std::string pct = std::to_string(a.percent) + "%";
     Color(a.state == 2 ? kGood : kAccentSoft);
@@ -725,4 +727,63 @@ void ScreenRecoveryUI::DrawConsole() {
     gr_color(255, 255, 255, 255);
     DrawTextLine(console_pill_x_ + 28, console_pill_y_ + (h - char_height_) / 2, more, true);
   }
+}
+
+// Shortens |s| to |cols| characters with "..." in the middle, so a file name keeps
+// its start and its version/extension end. The fonts are ASCII only.
+static std::string FitMiddle(const std::string& s, int cols) {
+  if (cols <= 0) return {};
+  if (static_cast<int>(s.size()) <= cols) return s;
+  if (cols <= 3) return s.substr(0, cols);
+  const int tail = (cols - 3) / 2, head = cols - 3 - tail;
+  return s.substr(0, head) + "..." + s.substr(s.size() - tail);
+}
+static std::string FitEnd(const std::string& s, int cols) {
+  if (cols <= 0) return {};
+  if (static_cast<int>(s.size()) <= cols) return s;
+  if (cols <= 3) return s.substr(0, cols);
+  return s.substr(0, cols - 3) + "...";
+}
+
+// Text of one menu row inside its card (x, y, w, h); the card itself is drawn by
+// DrawHighlightBar. Mount rows ("[ON]  name  /mount/point") get two lines and an
+// on/off pill; every other row is one line shortened to fit.
+void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const {
+  using namespace style;
+  const int cw = std::max(1, menu_char_width_), ch = menu_char_height_;
+  const int pad = 40;
+  const bool mount_on = item.rfind("[ON]  ", 0) == 0, mount_off = item.rfind("[  ]  ", 0) == 0;
+  if (mount_on || mount_off) {
+    std::string rest = item.substr(6), name, point;
+    const size_t slash = rest.find('/');
+    name = rest.substr(0, slash);
+    if (slash != std::string::npos) point = rest.substr(slash);
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    const int pill_w = 112, pill_h = 52, pill_x = x + w - pad + 8 - pill_w, pill_y = y + (h - pill_h) / 2;
+    const Rgb pill = mount_on ? Rgb{ 0, 120, 78 } : Rgb{ 58, 56, 62 };
+    RoundRect(pill_x, pill_y, pill_w, pill_h, pill_h / 2, pill, pill);
+    const char* label = mount_on ? "ON" : "OFF";
+    if (mount_on) gr_color(255, 255, 255, 255);
+    else gr_color(170, 166, 172, 255);
+    DrawTextLine(pill_x + (pill_w - static_cast<int>(strlen(label)) * char_width_) / 2,
+                 pill_y + (pill_h - char_height_) / 2, label, true);
+    const int text_w = pill_x - 24 - (x + pad);
+    const int top = y + (h - (ch + 6 + char_height_)) / 2;
+    gr_color(255, 255, 255, 255);
+    if (!selected) gr_color(0xe8, 0xe4, 0xe2, 255);
+    MenuText(x + pad, top, FitEnd(name, text_w / cw), true);
+    gr_color(150, 142, 140, 255);
+    DrawTextLine(x + pad, top + ch + 6, FitMiddle(point, text_w / std::max(1, char_width_)), false);
+    return;
+  }
+  if (selected) gr_color(255, 255, 255, 255);
+  else gr_color(0xd8, 0xd8, 0xd8, 255);
+  MenuText(x + pad, y + (h - ch) / 2, FitMiddle(item, (w - 2 * pad) / cw), false);
+}
+
+bool ScreenRecoveryUI::DrawItemText(int x, int y, int w, int h, const std::string& item,
+                                    bool selected) const {
+  if (!Styled()) return false;
+  DrawMenuRow(x, y, w, h, item, selected);
+  return true;
 }
