@@ -46,7 +46,7 @@ prebuilt_etc {
     name: "recovery-theme-industrial-hud",
     recovery: true,
     sub_dir: "recovery-themes/industrial-hud",
-    srcs: ["industrial-hud/big.png", "industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/page.png", "industrial-hud/theme.conf"],
+    srcs: ["industrial-hud/big.png", "industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/mid.png", "industrial-hud/page.png", "industrial-hud/theme.conf"],
 }
 
 prebuilt_etc {
@@ -64,6 +64,13 @@ prebuilt_etc {
 }
 
 prebuilt_etc {
+    name: "recovery-theme-memeui",
+    recovery: true,
+    sub_dir: "recovery-themes/memeui",
+    srcs: ["memeui/font.png", "memeui/home.png", "memeui/home_sel.png", "memeui/mid.png", "memeui/page.png", "memeui/theme.conf"],
+}
+
+prebuilt_etc {
     name: "recovery-theme-minimal-mono",
     recovery: true,
     sub_dir: "recovery-themes/minimal-mono",
@@ -74,7 +81,7 @@ prebuilt_etc {
     name: "recovery-theme-oneui-native",
     recovery: true,
     sub_dir: "recovery-themes/oneui-native",
-    srcs: ["oneui-native/font.png", "oneui-native/home.png", "oneui-native/home_sel.png", "oneui-native/mid.png", "oneui-native/page.png", "oneui-native/theme.conf", "oneui-native/title.png"],
+    srcs: ["oneui-native/font.png", "oneui-native/home.png", "oneui-native/home_sel.png", "oneui-native/mid.png", "oneui-native/page.png", "oneui-native/theme.conf"],
 }
 
 prebuilt_etc {
@@ -138,6 +145,7 @@ phony {
         "recovery-theme-industrial-hud",
         "recovery-theme-ios-sheets",
         "recovery-theme-material-you-pills",
+        "recovery-theme-memeui",
         "recovery-theme-minimal-mono",
         "recovery-theme-oneui-native",
         "recovery-theme-radial-menu",

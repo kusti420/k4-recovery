@@ -5,8 +5,8 @@ theme has the same actions, reachable by touch and by keys, the same Activity
 information (state, percent, current step, ADB, console), and keeps the camera
 hole clear.
 
-There are 19 themes. **Default** is the original design. It is built in and
-needs no files. The other 18 are in `themes/<id>/`.
+There are 20 themes. **Default** is the original design. It is built in and
+needs no files. The other 19 are in `themes/<id>/`.
 
 ## Pick a theme on the phone
 
@@ -373,10 +373,11 @@ Look at `/tmp/out/deep-blue/*.png`, then push the folder to
 | `bottom-sheet-activity` | 3-column grid / sheet / ring | font + title |
 | `statusbar-activity` | statusbar-activity / statusbar / ring | font + title |
 | `split-console` | split-console / console-tail / ring | font + title |
-| `radial-menu` | radial / ring / ring | font + title |
-| `e-ink-paper` | single-list / card / big (light) | font + title |
-| `industrial-hud` | hud / slab / big | scene `hud` |
-| `oneui-native` | grid / card / ring | font + title |
+| `radial-menu` | radial / ring / ring | scene `art.py` (ring_arc, ring_digits) |
+| `e-ink-paper` | single-list / card / steps (light) | scene `art.py` |
+| `industrial-hud` | hud / slab / big | scene `art.py` (hazard, bar_segments) |
+| `oneui-native` | single-list / card / ring | scene `art.py`: One UI 9 grouped cards, palette from SecSettings |
+| `memeui` | 4-column grid / card / ring | scene `art.py`: big rounded header, gradient icon tiles, "definitely not MIUI" |
 
 ## Art checks (tests/custom/art_check.h, run by tests/custom/themes.cpp)
 
