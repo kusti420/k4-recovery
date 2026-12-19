@@ -805,7 +805,7 @@ static void ShortenHexRuns(std::string& line) {
     size_t j = i;
     while (j < line.size() && isxdigit(static_cast<unsigned char>(line[j]))) ++j;
     if (j - i >= kLong) {
-      const std::string note = "[" + std::to_string((j - i) / 2) + " bytes of hex: in the log file]";
+      const std::string note = "(" + std::to_string((j - i) / 2) + " bytes of hex: in the log file)";
       line.replace(i, j - i, note);
       i += note.size();
     } else {
