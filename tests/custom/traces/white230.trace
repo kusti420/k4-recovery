@@ -1,0 +1,113 @@
+# trace v1: reconstructed from the log's ui_print and blockimg lines plus the package's updater-script
+# package K4_UN1CA_9.3.230-4254a232_20261219_a52sxq-sign.zip; times in seconds from the first event
+0.0000 mark install_start
+0.0005 side Clear
+0.0010 side Receiving 0 1 package.zip
+1.0109 ui Print Supported API: 3
+1.0343 ui Print Finding update package...
+1.0850 ui SetBackground INSTALLING_UPDATE
+1.0860 ui SetProgressType DETERMINATE
+1.0870 ui ShowProgress 0.25 60
+1.1590 ui Print Verifying update package...
+2.4990 pkg SetProgress 0.0250
+2.4995 side Receiving 25 1000 package.zip
+3.9139 pkg SetProgress 0.0500
+3.9144 side Receiving 50 1000 package.zip
+5.3289 pkg SetProgress 0.0750
+5.3294 side Receiving 75 1000 package.zip
+6.7438 pkg SetProgress 0.1000
+6.7443 side Receiving 100 1000 package.zip
+8.1587 pkg SetProgress 0.1250
+8.1592 side Receiving 125 1000 package.zip
+9.5737 pkg SetProgress 0.1500
+9.5742 side Receiving 150 1000 package.zip
+10.9886 pkg SetProgress 0.1750
+10.9891 side Receiving 175 1000 package.zip
+12.4035 pkg SetProgress 0.2000
+12.4040 side Receiving 200 1000 package.zip
+13.8185 pkg SetProgress 0.2250
+13.8190 side Receiving 225 1000 package.zip
+15.2334 pkg SetProgress 0.2500
+15.2339 side Receiving 250 1000 package.zip
+16.6483 pkg SetProgress 0.2750
+16.6488 side Receiving 275 1000 package.zip
+18.0633 pkg SetProgress 0.3000
+18.0638 side Receiving 300 1000 package.zip
+19.4782 pkg SetProgress 0.3250
+19.4787 side Receiving 325 1000 package.zip
+20.8932 pkg SetProgress 0.3500
+20.8937 side Receiving 350 1000 package.zip
+22.3081 pkg SetProgress 0.3750
+22.3086 side Receiving 375 1000 package.zip
+23.7230 pkg SetProgress 0.4000
+23.7235 side Receiving 400 1000 package.zip
+25.1380 pkg SetProgress 0.4250
+25.1385 side Receiving 425 1000 package.zip
+26.5529 pkg SetProgress 0.4500
+26.5534 side Receiving 450 1000 package.zip
+27.9678 pkg SetProgress 0.4750
+27.9683 side Receiving 475 1000 package.zip
+29.3828 pkg SetProgress 0.5000
+29.3833 side Receiving 500 1000 package.zip
+30.7977 pkg SetProgress 0.5250
+30.7982 side Receiving 525 1000 package.zip
+32.2127 pkg SetProgress 0.5500
+32.2132 side Receiving 550 1000 package.zip
+33.6276 pkg SetProgress 0.5750
+33.6281 side Receiving 575 1000 package.zip
+35.0425 pkg SetProgress 0.6000
+35.0430 side Receiving 600 1000 package.zip
+36.4575 pkg SetProgress 0.6250
+36.4580 side Receiving 625 1000 package.zip
+37.8724 pkg SetProgress 0.6500
+37.8729 side Receiving 650 1000 package.zip
+39.2873 pkg SetProgress 0.6750
+39.2878 side Receiving 675 1000 package.zip
+40.7023 pkg SetProgress 0.7000
+40.7028 side Receiving 700 1000 package.zip
+42.1172 pkg SetProgress 0.7250
+42.1177 side Receiving 725 1000 package.zip
+43.5321 pkg SetProgress 0.7500
+43.5326 side Receiving 750 1000 package.zip
+44.9471 pkg SetProgress 0.7750
+44.9476 side Receiving 775 1000 package.zip
+46.3620 pkg SetProgress 0.8000
+46.3625 side Receiving 800 1000 package.zip
+47.7770 pkg SetProgress 0.8250
+47.7775 side Receiving 825 1000 package.zip
+49.1919 pkg SetProgress 0.8500
+49.1924 side Receiving 850 1000 package.zip
+50.6068 pkg SetProgress 0.8750
+50.6073 side Receiving 875 1000 package.zip
+52.0218 pkg SetProgress 0.9000
+52.0223 side Receiving 900 1000 package.zip
+53.4367 pkg SetProgress 0.9250
+53.4372 side Receiving 925 1000 package.zip
+54.8516 pkg SetProgress 0.9500
+54.8521 side Receiving 950 1000 package.zip
+56.2666 pkg SetProgress 0.9750
+56.2671 side Receiving 975 1000 package.zip
+57.6815 pkg SetProgress 1.0000
+57.6820 side Receiving 1000 1000 package.zip
+57.7028 ui Print Installing update...
+57.7028 mark updater_start
+60.7931 upd ui_print Starting AROMA-Next-Installer version 26.12
+60.7931 upd ui_print      2013 amarullz | 2026 Miustone
+84.6517 upd ui_print
+84.6517 upd ui_print ERROR: your stock firmware is too old. Your bootloader is A528BXXS2DWB5, this ROM needs A528BXXU5FWK4 (Android 14) or newer.
+84.6517 upd ui_print Nothing was changed on your phone.
+84.6518 upd ui_print Keep your current bootloader bit. A higher bit may prevent rollback.
+84.6518 upd ui_print Save the recovery log and check for a ROM compatible with your current firmware.
+84.6518 upd ui_print
+84.6518 upd ui_print script aborted: E3003: This package requires Android 14 firmware.
+84.9428 upd ui_print ERROR:   recovery: Error in /sideload/package.zip (status 1)
+84.9923 upd ui_print
+85.0323 upd progress 0.6 0
+85.0323 upd progress 0.1 0
+85.0323 upd progress 0.1 0
+85.0323 upd progress 0.1 0
+85.0323 upd progress 0.1 10
+85.0323 upd set_progress 1
+85.0423 side Failed 0 0 package.zip
+85.0433 mark install_end
+91.0423 mark hold

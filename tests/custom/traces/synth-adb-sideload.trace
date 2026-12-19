@@ -1,0 +1,36 @@
+# trace v1: SYNTHETIC (the order adb_install.cpp, fuse_sideload.cpp and install.cpp run in): menu
+# ADB sideload, package arrives and installs, success, the command loop resets the progress bar.
+0.0000 side Waiting 0 0 package
+0.0100 ui SetProgressType EMPTY
+0.0200 ui SetBackground NO_COMMAND
+4.0000 side Receiving 0 4939212390 package.zip
+4.0100 side Clear
+4.0200 ui Print Supported API: 3
+4.0300 ui Print Finding update package...
+4.0400 ui SetBackground INSTALLING_UPDATE
+4.0500 ui SetProgressType DETERMINATE
+4.0600 ui ShowProgress 0.25 60
+4.0700 side Receiving 4939212 4939212390 package.zip
+8.0000 pkg SetProgress 0.25
+8.0100 side Receiving 1234803097 4939212390 package.zip
+12.000 pkg SetProgress 0.5
+12.010 side Receiving 2469606195 4939212390 package.zip
+16.000 pkg SetProgress 0.75
+16.010 side Receiving 3704409292 4939212390 package.zip
+20.000 pkg SetProgress 1
+20.010 side Receiving 4939212390 4939212390 package.zip
+20.100 ui Print Installing update...
+20.200 upd ui_print Patching system image unconditionally...
+20.210 upd progress 0.6 0
+24.000 upd set_progress 0.5
+28.000 upd set_progress 1
+28.100 upd ui_print Patching vendor image unconditionally...
+28.110 upd progress 0.3 0
+29.000 upd set_progress 1
+29.100 upd progress 0.1 10
+29.500 upd set_progress 1
+29.600 upd ui_print Done.
+29.700 side Done 0 0 package.zip
+29.800 ui SetProgressType EMPTY
+29.810 ui SetBackground NO_COMMAND
+36.000 mark hold

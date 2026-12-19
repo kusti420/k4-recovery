@@ -613,6 +613,12 @@ static InstallResult TryUpdateBinary(Package* package, bool* wipe_cache,
 
     // Get rid of the leading and trailing space and/or newline.
     std::string args = space == std::string::npos ? "" : android::base::Trim(line.substr(space));
+    // Every command that moves the screen, with its time in the log: a real
+    // install can then be replayed on the host (tests/custom/traces/extract.py).
+    if (command == "progress" || command == "set_progress" || command == "wipe_cache" ||
+        command == "clear_display") {
+      LOG(INFO) << "ui-trace: " << command << (args.empty() ? "" : " ") << args;
+    }
 
     if (command == "progress") {
       std::vector<std::string> tokens = android::base::Split(args, " ");

@@ -1,0 +1,270 @@
+// Replay real installs through the real Activity and arbiter code (owner,
+// 2026-12-19: four flicker reports while every check was green, because no host
+// test ever fed a real installer's progress stream).
+//
+// A trace (tests/custom/traces/*.trace, made by extract.py from a recovery log)
+// lists the recovery's own steps and the update-binary's command stream with
+// their timing. The progress, background and print bodies are copied out of
+// screen_ui.cpp at build time (screen_progress.sh), the progress file and
+// sideload status are written as the phone writes them, and the clock is the
+// simulated frame clock (24 fps): ComputeActivity, the PanelArbiter and the
+// timed advance of ProgressThreadLoop run every frame. Every visible attribute
+// goes through the oscillation check (oscillation.h); in each theme the install
+// page is rendered whenever what it shows may have changed, and the Activity
+// panel's and the hero's colours are checked the same way.
+//
+//   replay [--quiet] TRACE... -- THEME...
+// Exit 1 on any oscillation. REPLAY_DEBUG=1 prints every Activity change.
+#include <cstdarg>
+#include <fstream>
+#include <sstream>
+#include "theme_host.h"
+#include "oscillation.h"
+
+namespace android::base {
+inline void StringAppendV(std::string* dst, const char* fmt, va_list ap) {
+  char buf[4096];
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  *dst += buf;
+}
+inline std::vector<std::string> Split(const std::string& s, const std::string& delims) {
+  std::vector<std::string> out;
+  size_t b = 0;
+  for (size_t i = 0; i <= s.size(); ++i)
+    if (i == s.size() || delims.find(s[i]) != std::string::npos) out.push_back(s.substr(b, i - b)), b = i + 1;
+  return out;
+}
+inline std::string Trim(const std::string& s) {
+  const size_t b = s.find_first_not_of(" \t\r\n"), e = s.find_last_not_of(" \t\r\n");
+  return b == std::string::npos ? "" : s.substr(b, e - b + 1);
+}
+}  // namespace android::base
+
+struct ReplayUI : ScreenRecoveryUI {
+  enum { INSTALLING_UPDATE = 20, NO_COMMAND, NONE };
+  struct { void Release() {} } page_hold_;
+  Surface progress_bar_empty_ = load("res-xxhdpi/images/progress_empty.png");
+  double progressScopeTime = 0, progressScopeDuration = 0;
+  bool text_shown = false;  // ShowText: the LOG page instead of the install page
+  void update_progress_locked() {}
+  void update_screen_locked() {}
+#include "screen_progress.inc"
+  void Print(const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    PrintV(fmt, false, ap);
+    va_end(ap);
+  }
+};
+
+// Which operation the panel shows, from what it shows: an A->B->A across two
+// different operations (a wipe, then a push) is two things happening, not a
+// flicker; inside one operation it is.
+static std::string Family(const ScreenRecoveryUI::Activity& a) {
+  if (a.state == 3) return "error";
+  if (a.label.rfind("Push", 0) == 0 || a.label.rfind("ADB push", 0) == 0) return "push";
+  if (a.label.rfind("Receiving", 0) == 0 || a.label.rfind("Waiting for adb", 0) == 0) return "sideload";
+  if (a.state == 0 || a.label == "Ready") return "rest";
+  return "task";
+}
+
+struct Event { double t; std::string src, cmd, args; };
+
+static std::vector<Event> LoadTrace(const std::string& path) {
+  std::ifstream f(path);
+  std::vector<Event> out;
+  std::string line;
+  while (std::getline(f, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    std::istringstream in(line);
+    Event e;
+    in >> e.t >> e.src >> e.cmd;
+    std::getline(in, e.args);
+    if (!e.args.empty() && e.args[0] == ' ') e.args.erase(0, 1);
+    out.push_back(e);
+  }
+  return out;
+}
+
+static int Icon(const std::string& s) {
+  if (s == "INSTALLING_UPDATE") return ReplayUI::INSTALLING_UPDATE;
+  if (s == "ERASING") return ScreenRecoveryUI::ERASING;
+  if (s == "ERROR") return ScreenRecoveryUI::ERROR;
+  if (s == "NO_COMMAND") return ReplayUI::NO_COMMAND;
+  return ReplayUI::NONE;
+}
+static int Type(const std::string& s) {
+  return s == "DETERMINATE" ? ScreenRecoveryUI::DETERMINATE
+         : s == "INDETERMINATE" ? ScreenRecoveryUI::INDETERMINATE : ScreenRecoveryUI::EMPTY;
+}
+
+static void Apply(ReplayUI& ui, const Event& e) {
+  if (e.src == "ui") {
+    if (e.cmd == "SetBackground") ui.SetBackground(Icon(e.args));
+    else if (e.cmd == "SetProgressType") ui.SetProgressType(Type(e.args));
+    else if (e.cmd == "ShowProgress") { float a = 0, b = 0; sscanf(e.args.c_str(), "%f %f", &a, &b); ui.ShowProgress(a, b); }
+    else if (e.cmd == "SetProgress") ui.SetProgress(std::stof(e.args));
+    else if (e.cmd == "Print") ui.Print("%s\n", e.args.c_str());
+    else if (e.cmd == "ShowText") ui.text_shown = e.args == "1";
+  } else if (e.src == "pkg" && e.cmd == "SetProgress") {
+    ui.SetProgress(std::stof(e.args));
+  } else if (e.src == "upd") {  // install.cpp's pipe loop
+    if (e.cmd == "progress") {
+      double fraction = 0;
+      int seconds = 0;
+      sscanf(e.args.c_str(), "%lf %d", &fraction, &seconds);
+      ui.ShowProgress(fraction * (1 - ReplayUI::VERIFICATION_PROGRESS_FRACTION), seconds);
+    } else if (e.cmd == "set_progress") {
+      ui.SetProgress(std::stod(e.args));
+    } else if (e.cmd == "ui_print") {
+      ui.Print("%s\n", e.args.c_str());
+    } else if (e.cmd == "clear_display") {
+      ui.SetBackground(ReplayUI::NONE);
+    }
+  } else if (e.src == "side" && e.cmd == "Clear") {  // install.cpp: a new install drops an old result
+    std::string line;
+    if (FILE* f = fopen(ui.sideload_path_.c_str(), "r")) {
+      char b[384] = {};
+      if (fgets(b, sizeof(b), f)) line = b;
+      fclose(f);
+    }
+    const auto old = sideload_status::Parse(line, wall_now());
+    if (old.state == "Done" || old.state == "Failed") sideload_status::Clear(ui.sideload_path_.c_str());
+  } else if (e.src == "side") {
+    std::istringstream in(e.args);
+    sideload_status::Status s;
+    s.state = e.cmd;
+    in >> s.done >> s.total >> s.name;
+    sideload_status::Write(s, ui.sideload_path_.c_str(), wall_now());
+  } else if (e.src == "file") {  // e.g. "file harness.progress <line>": a progress file the panel reads
+    const std::string& name = e.cmd, &body = e.args;
+    const std::string path = ui.tmp_dir_ + "/" + name;
+    if (body == "-") unlink(path.c_str());
+    else if (FILE* f = fopen(path.c_str(), "w")) fprintf(f, "%ld %s\n", static_cast<long>(wall_now()), body.c_str()), fclose(f);
+  }
+}
+
+// The colour a region shows most, coarse (3 bits a channel):
+// what a person sees as "the slab is white" or "orange", not the text on it.
+static std::string Colours(cairo_surface_t* s, theme::Rect r) {
+  cairo_surface_flush(s);
+  const unsigned char* d = cairo_image_surface_get_data(s);
+  const int stride = cairo_image_surface_get_stride(s);
+  std::map<int, long> n;
+  const int x1 = std::min(1080, r.x + r.w), y1 = std::min(2400, r.y + r.h);
+  for (int y = std::max(0, r.y); y < y1; y += 2)
+    for (int x = std::max(0, r.x); x < x1; x += 2) {
+      const unsigned char* p = d + y * stride + x * 4;
+      ++n[(p[2] >> 5) << 6 | (p[1] >> 5) << 3 | (p[0] >> 5)];
+    }
+  std::vector<std::pair<long, int>> v;
+  long total = 0;
+  for (auto& [c, k] : n) v.push_back({ -k, c }), total += k;
+  std::sort(v.begin(), v.end());
+  // The colour covering most of it: the body, not the glyphs or a growing fill
+  // (a second colour crossing a share threshold read as a flip).
+  (void)total;
+  return v.empty() ? "" : std::to_string(v[0].second);
+}
+
+int main(int argc, char** argv) {
+  std::vector<std::string> traces, themes;
+  bool quiet = false, after = false;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--quiet") quiet = true;
+    else if (a == "--") after = true;
+    else (after ? themes : traces).push_back(a);
+  }
+  if (traces.empty()) { fprintf(stderr, "usage: replay TRACE... -- THEME...\n"); return 2; }
+  if (themes.empty()) themes.push_back("");  // state only, no rendering
+  char tmpl[] = "/tmp/replay.XXXXXX";
+  if (!mkdtemp(tmpl)) { perror("mkdtemp"); return 1; }
+  const std::string dir = tmpl;
+  Surface buf(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
+  long total_hits = 0, frames = 0, renders = 0;
+  for (const auto& path : traces) {
+    const auto events = LoadTrace(path);
+    if (events.empty()) { fprintf(stderr, "%s: empty trace\n", path.c_str()); return 1; }
+    const std::string name = path.substr(path.find_last_of('/') + 1);
+    for (const auto& id : themes) {
+      ReplayUI ui;
+      ui.tmp_dir_ = dir;
+      ui.sideload_path_ = dir + "/sideload.progress";
+      unlink(ui.sideload_path_.c_str());
+      unlink((dir + "/harness.progress").c_str());
+      unlink((dir + "/adb.progress").c_str());
+      ui.progressBarType = ScreenRecoveryUI::EMPTY, ui.progress = 0, ui.progressScopeStart = 0, ui.progressScopeSize = 0;
+      ui.home.dashboard = false, ui.console_open_ = false;
+      ui.console_log_ = "tests/custom/fakeroot/console.log";
+      if (!id.empty()) {
+        if (!LoadThemeHost(ui, "themes/" + id, id)) { fprintf(stderr, "%s: theme does not load\n", id.c_str()); return 1; }
+        if (ui.RainOn()) FreezeRain(ui);
+      }
+      oscillation::Check check;
+      size_t next = 0;
+      const double end = events.back().t;
+      std::string drawn;
+      for (frame = 0; now() <= end + 0.5; ++frame) {
+        const double t = now();
+        while (next < events.size() && events[next].t <= t) Apply(ui, events[next++]);
+        ui.TimedAdvance();
+        const auto a = ui.ComputeActivity();
+        ++frames;
+        using K = oscillation::Kind;
+        const std::string el = "activity[" + Family(a) + "].";
+        check.Feed("activity.operation", Family(a), t, K::kText);
+        check.Feed(el + "state", std::to_string(a.state), t);
+        check.Feed(el + "label", a.label, t);
+        check.Feed(el + "show_percent", a.show_percent ? "1" : "0", t);
+        check.Feed(el + "pulse", a.pulse ? "1" : "0", t);
+        check.Feed(el + "detail", a.detail, t, K::kText);
+        check.Feed("page", ui.text_shown ? "log" : "install", t);
+        if (a.show_percent) check.Feed(el + "percent", std::to_string(a.percent), t, K::kNumber);
+        if (getenv("REPLAY_DEBUG") && id == themes[0]) {
+          static std::string last;
+          const std::string now_s = std::to_string(a.state) + " " + a.label + " | " + a.detail + " " +
+                                    (a.show_percent ? std::to_string(a.percent) + "%" : "");
+          if (now_s != last) printf("%8.3f %s\n", t, now_s.c_str()), last = now_s;
+        }
+        if (id.empty()) continue;
+        // What the install page shows depends on these: render when one moves.
+        const int percent = ui.progressBarType == ScreenRecoveryUI::DETERMINATE
+                                ? std::clamp(static_cast<int>((ui.progressScopeStart + ui.progress * ui.progressScopeSize) * 100), 0, 100)
+                                : -1;
+        const std::string key = std::to_string(a.state) + a.label + "|" + std::to_string(percent) + "|" +
+                                std::to_string(ui.progressBarType) + "|" + std::to_string(ui.current_icon_) + "|" +
+                                ui.last_step_;
+        if (key == drawn) continue;
+        drawn = key;
+        if (ctx) cairo_destroy(ctx);
+        ctx = cairo_create(buf.get());
+        gr_color(0, 0, 0, 255);
+        cairo_paint(ctx);
+        ui.anim_poll_at_ = 0;
+        ui.DrawBackdrop();
+        ui.page_name_ = "Install";
+        ui.DrawPageHeader(false, false);
+        ui.DrawInstallHero();
+        ui.DrawActivity();
+        ++renders;
+        const theme::Rect act = ui.theme_.is_default() ? theme::Rect{ 40, kActivityTop, 1000, 2400 - kActivityTop - 40 } : ui.act_rect_;
+        const theme::Rect hero{ ui.hero_cx_ - ui.hero_r_ - 60, ui.hero_cy_ - ui.hero_r_ - 60, 2 * ui.hero_r_ + 120, 2 * ui.hero_r_ + 120 };
+        check.Feed(el + "colour", Colours(buf.get(), act), t);
+        check.Feed("hero[" + Family(a) + "].colour", Colours(buf.get(), hero), t);
+      }
+      const std::string where = name + (id.empty() ? "" : " [" + id + "]");
+      const size_t n = quiet ? check.hits().size() : check.Report(where);
+      if (n && quiet) printf("HITS %s %zu\n", where.c_str(), n);
+      total_hits += n;
+    }
+  }
+  unlink((dir + "/sideload.progress").c_str());
+  unlink((dir + "/harness.progress").c_str());
+  unlink((dir + "/adb.progress").c_str());
+  rmdir(dir.c_str());
+  if (ctx) cairo_destroy(ctx);
+  printf("replay: %zu traces x %zu themes, %ld frames, %ld renders, %ld oscillations\n", traces.size(), themes.size(),
+         frames, renders, total_hits);
+  return total_hits ? 1 : 0;
+}
