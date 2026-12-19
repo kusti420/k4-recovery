@@ -192,6 +192,12 @@ struct ScreenRecoveryUI {
   void DrawInstallThemed();
   void ReadConsole(int cols, int line_h);
   Surface home_img_, home_sel_img_, page_img_, title_img_, theme_font_;
+  Surface big_font_;
+  int big_font_w_ = 0, big_font_h_ = 0;
+  std::vector<int> big_left_, big_adv_;
+  int BigW(const std::string& s, int cell) const;
+  int BigH(int cell) const;
+  void BigT(int x, int y, const std::string& s, int cell, bool dots) const;
   bool console_open_ = false;
   double console_px_ = 0;
   std::string console_title_ = "CONSOLE";

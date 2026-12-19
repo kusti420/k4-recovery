@@ -76,14 +76,14 @@ def save(img, path):
 
 # ---- Font atlas: minui format, 96 glyphs (0x20..0x7f) per row, regular row
 # then bold row, 8-bit grey.
-def build_font(kv, out):
-    family, size = kv['art.font'], int(kv.get('art.font_size', '40'))
-    dots = kv.get('art.font_style') == 'dots'
+def build_font(kv, out, key='art.font', name='font.png'):
+    family, size = kv[key], int(kv.get(key + '_size', '40'))
+    dots = kv.get(key + '_style') == 'dots'
     reg, bold = font(family, size * 3 // 4), font(family, size * 3 // 4, True)
     mono = abs(reg.getlength('i') - reg.getlength('M')) < 1
     # minui fonts are fixed-width: proportional faces get a cell near their
     # average letter, wide letters are squeezed a little.
-    cw = int(kv.get('art.font_cell', '0')) or math.ceil(reg.getlength('M') if mono else reg.getlength('n') * 1.08)
+    cw = int(kv.get(key + '_cell', '0')) or math.ceil(reg.getlength('M') if mono else reg.getlength('n') * 1.08)
     atlas = Image.new('L', (cw * 96, size * 2), 0)
     d = ImageDraw.Draw(atlas)
     for row, f in enumerate((reg, bold)):
@@ -109,7 +109,7 @@ def build_font(kv, out):
                 if src.getpixel((min(x + step // 2, src.width - 1), min(y + step // 2, src.height - 1))) > 110:
                     r = step * 0.42
                     d.ellipse([x + step / 2 - r, y + step / 2 - r, x + step / 2 + r, y + step / 2 + r], fill=255)
-    atlas.save(out / 'font.png', optimize=True)
+    atlas.save(out / name, optimize=True)
 
 
 # ---- Title strip: big type on the theme background.
@@ -121,6 +121,11 @@ def draw_title(img, kv, x0, y0, width, align=None):
     color = rgb(kv.get('art.title_color', kv.get('ink', '#ffffff')))
     align = align or kv.get('art.title_align', 'left')
     tw = f.getlength(text)
+    if tw > width - 100:
+        # Never clip: a title wider than its strip shrinks to fit.
+        size = int(size * (width - 100) / tw)
+        f = font(kv.get('art.title_font', 'Inter'), size, kv.get('art.title_weight', 'bold') == 'bold')
+        tw = f.getlength(text)
     x = x0 + 60 if align == 'left' else x0 + (width - tw) / 2
     y = y0 + int(kv.get('art.title_y', '40'))
     if kv.get('art.title_effect') == 'glow':
@@ -135,7 +140,7 @@ def draw_title(img, kv, x0, y0, width, align=None):
         fs = font(kv.get('art.subtitle_font', kv.get('art.title_font', 'Inter')), int(kv.get('art.subtitle_size', '38')))
         sw = fs.getlength(sub)
         sx = x0 + 60 if align == 'left' else x0 + (width - sw) / 2
-        d.text((sx, y + size * 1.05), sub, font=fs, fill=rgb(kv.get('art.subtitle_color', kv.get('mute', '#888888'))))
+        d.text((sx, y + size * float(kv.get('art.subtitle_gap', '1.05'))), sub, font=fs, fill=rgb(kv.get('art.subtitle_color', kv.get('mute', '#888888'))))
 
 
 def build_title(kv, out):
@@ -336,6 +341,10 @@ def build(theme_id):
     if 'art.font' in kv:
         build_font(kv, out)
         made.append('font.png')
+    if 'art.big_font' in kv:
+        # Big type for percentages and slab words (theme key big_font).
+        build_font(kv, out, 'art.big_font', 'big.png')
+        made.append('big.png')
     if 'art.title' in kv and 'art.scene' not in kv:
         build_title(kv, out)
         made.append('title.png')

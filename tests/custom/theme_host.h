@@ -24,7 +24,8 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
     t.id = id;
     t.dir = dir;
   }
-  ui.home_img_ = ui.home_sel_img_ = ui.page_img_ = ui.title_img_ = ui.theme_font_ = nullptr;
+  ui.home_img_ = ui.home_sel_img_ = ui.page_img_ = ui.title_img_ = ui.theme_font_ = ui.big_font_ = nullptr;
+  ui.big_font_w_ = ui.big_font_h_ = 0;
   if (!t.title_image.empty()) {
     ui.title_img_ = LoadPng(dir + "/" + t.title_image);
     if (!ui.title_img_ || cairo_image_surface_get_width(ui.title_img_.get()) > 1080 ||
@@ -43,8 +44,8 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
       return false;
     }
   }
-  if (!t.font.empty()) {
-    Surface png = LoadPng(dir + "/" + t.font);
+  auto atlas = [&](const std::string& file, Surface* out, int* cw, int* ch) {
+    Surface png = LoadPng(dir + "/" + file);
     if (!png) return false;
     const int w = cairo_image_surface_get_width(png.get()), h = cairo_image_surface_get_height(png.get());
     Surface a8(cairo_image_surface_create(CAIRO_FORMAT_A8, w, h), cairo_surface_destroy);
@@ -55,10 +56,20 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
     for (int y = 0; y < h; ++y)
       for (int x = 0; x < w; ++x) dst[y * ds + x] = src[y * ss + x * 4 + 1];
     cairo_surface_mark_dirty(a8.get());
-    ui.theme_font_ = a8;
-    ui.theme_font_w_ = w / 96;
-    ui.theme_font_h_ = h / 2;
+    *out = a8;
+    *cw = w / 96;
+    *ch = h / 2;
+    return true;
+  };
+  if (!t.font.empty() && !atlas(t.font, &ui.theme_font_, &ui.theme_font_w_, &ui.theme_font_h_)) return false;
+  if (!t.big_font.empty() &&
+      (!atlas(t.big_font, &ui.big_font_, &ui.big_font_w_, &ui.big_font_h_) || ui.big_font_w_ * 8 > 1000)) {
+    fprintf(stderr, "%s: bad big font\n", id.c_str());
+    return false;
   }
+  if (ui.big_font_)
+    theme::InkSpans(cairo_image_surface_get_data(ui.big_font_.get()), cairo_image_surface_get_stride(ui.big_font_.get()),
+                    ui.big_font_w_, ui.big_font_h_, &ui.big_left_, &ui.big_adv_);
   ui.theme_ = t;
   ui.geo_ = theme::HomeGeometry(t);
   ui.steps_.clear();

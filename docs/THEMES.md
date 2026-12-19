@@ -115,6 +115,7 @@ from your palette, not taken from the default theme.
 |---|---|
 | `font` | file name of a bitmap font in the theme folder |
 | `title_image` | file name of a title strip, at most 1080x250 |
+| `big_font` | optional minui atlas for big type (percent, slab word, install page), spaced by each glyph's ink; glyph width at most 125 |
 
 The font is used for the home screen, the Activity panel, the install page and
 the console header. Menu rows on sub pages keep the recovery's menu font, so
@@ -238,6 +239,7 @@ It also rewrites `themes/Android.bp`.
 | key | output |
 |---|---|
 | `art.font`, `art.font_size` | `font.png`: atlas of the named family (looked up with `fc-match`), the given cell height in px |
+| `art.big_font`, `art.big_font_size`, `art.big_font_cell` | `big.png`: the same for the `big_font` key |
 | `art.font_style = dots` | the atlas redrawn as LED dots |
 | `art.font_cell` | force the glyph width |
 | `art.title`, `art.title_size`, `art.title_font`, `art.title_weight` (`bold` or `regular`), `art.title_color`, `art.title_align` (`left` or `center`), `art.title_y`, `art.title_effect = glow` | `title.png`, a 1080x240 strip on `bg` |
