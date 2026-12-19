@@ -12,6 +12,14 @@
 #ifndef CUSTOM_FILES_HOST_TEST
 #include "recovery_ui/device.h"
 #include "recovery_ui/custom_file_ops.h"
+#else
+namespace file_ops {  // host stand-in; the real page is tested in file_ops.cpp
+struct Page {
+  template <typename D> explicit Page(D*) {}
+  std::string FolderMenu(int, const std::string&) { return "folder"; }
+  std::string EntryMenu(int, const std::string&, const std::string&) { return "entry"; }
+};
+}  // namespace file_ops
 #endif
 
 namespace custom_files {
