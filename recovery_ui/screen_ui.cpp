@@ -15,6 +15,8 @@
  */
 
 #include "recovery_ui/screen_ui.h"
+#include "recovery_ui/key_nav.h"
+#include "recovery_ui/ui_strings.h"
 #include "custom_home.h"
 #include "menu_rows.h"
 
@@ -1272,6 +1274,9 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     }
   }
 
+  // Key-only users get one hint line above the Activity panel (key_nav.h).
+  const bool key_hint = menu_ && key_nav::ShowKeyHint(Styled(), menu_->IsMain());
+  const int menu_bottom = key_hint ? bottom - char_height_ - 24 : bottom;
   if (menu_) {
     int x = margin_width_ + kMenuIndent;
     if (!title_lines_.empty()) {
@@ -1280,9 +1285,12 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     }
     y += menu_->DrawHeader(x, y);
     menu_start_y_ = y + 12; // Skip horizontal rule and some margin
-    menu_->SetMenuHeight(std::max(MenuItemHeight(), bottom - menu_start_y_));
+    menu_->SetMenuHeight(std::max(MenuItemHeight(), menu_bottom - menu_start_y_));
     y += menu_->DrawItems(x, y, ScreenWidth(), IsLongPress());
-    if (!help_message.empty()) {
+    if (key_hint) {
+      SetColor(UIElement::INFO);
+      DrawTextLine(x, menu_bottom + 8, ui_strings::kKeyHint, false);
+    } else if (!help_message.empty()) {
       y -= MenuItemSpacing();
       y += 12; // Skip horizontal rule and some margin
       SetColor(UIElement::INFO);
@@ -1295,7 +1303,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   SetColor(UIElement::LOG);
   int row = text_row_;
   size_t count = 0;
-  for (int ty = bottom - margin_height_ - char_height_; ty >= y && count < text_rows_;
+  for (int ty = menu_bottom - margin_height_ - char_height_; ty >= y && count < text_rows_;
        ty -= char_height_, ++count) {
     DrawTextLine(margin_width_, ty, text_[row], false);
     --row;

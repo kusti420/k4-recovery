@@ -2,6 +2,7 @@
 // The menu loop mirrors TextMenu::DrawItems: same pitch, same highlight boxes,
 // so the rows drawn here are the rows SelectMenu hits.
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
@@ -85,7 +86,11 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
       cards.push_back({kPad + x, y, 1080 - (kPad + x), y + kItemH});
       y += kItemH + kSpacing;
     }
-    assert(y <= kActivityTop);
+    // The key hint line (key_nav.h) sits under the last row, above the panel.
+    const int hint_top = kActivityTop - ui.char_height_ - 24;
+    assert(y <= hint_top);
+    text(ui, x, hint_top + 8, ui_strings::kKeyHint, 0x9a, 0x9a, 0x9a);
+    assert(x + static_cast<int>(strlen(ui_strings::kKeyHint)) * ui.char_width_ <= 1056);
   }
   int ty = kActivityTop - kCharH;
   // The text buffer wraps at print time to text_cols_ (screen width / char width).
