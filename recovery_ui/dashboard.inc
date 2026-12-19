@@ -626,7 +626,7 @@ static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleR
 void ScreenRecoveryUI::DrawConsoleCard() const {
   const int top = kPageTop, bottom = kActivityTop - 30;
   DrawCard(24, top - 10, 1032, bottom - top + 10, 0);
-  RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
+  style::RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
 }
 
 // What the cached console background shows: status bar, title, Activity panel.
