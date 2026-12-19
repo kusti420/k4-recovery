@@ -9,6 +9,8 @@ for test in home manual image backup files; do
   echo "PASS $test"
 done
 python3 tests/custom/transfer.py
+bash tests/custom/init_rc.sh
+echo "PASS init.rc touch reprobe does not block init"
 g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/render.cpp -o "$work/render" $(pkg-config --cflags --libs cairo)
 "$work/render" "$work/home.png"
 echo "PASS dashboard rendering and camera clearance"
