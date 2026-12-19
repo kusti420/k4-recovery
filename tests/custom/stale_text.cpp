@@ -107,7 +107,7 @@ static void SideloadStartEnd(ScreenRecoveryUI& ui, const std::string& root) {
   ui.sideload_path_ = root + "/sideload.progress";
   sideload_status::Status s;
   s.state = "Waiting";
-  sideload_status::Write(s, ui.sideload_path_.c_str());
+  sideload_status::Write(s, ui.sideload_path_.c_str(), wall_now());
   auto a = Settled(ui);
   expect(a.label.find("Waiting") != std::string::npos, "sideload", "label while waiting: " + a.label);
   sideload_status::Clear(ui.sideload_path_.c_str());  // ApplyFromAdb on cancel

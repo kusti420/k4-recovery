@@ -107,3 +107,8 @@ if grep -n 'read_activity("/tmp/' recovery_ui/dashboard.inc; then
 if grep -n '= "/tmp/' tests/custom/mock_ui.h; then
   echo "FAIL mock_ui.h reads a file from the host /tmp (other runs write there)" >&2; exit 1; fi
 echo "PASS progress files read below tmp_dir_, mock files private"
+# Host tests run on a simulated wall clock (wall_now in mock_ui.h): a status
+# line stamped with the real clock reads as stale or from the future.
+if grep -n 'sideload_status::Write(' tests/custom/*.cpp | grep -v 'wall_now()'; then
+  echo "FAIL a host test writes sideload status with the real clock (pass wall_now())" >&2; exit 1; fi
+echo "PASS host tests stamp status lines with the simulated clock"
