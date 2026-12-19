@@ -226,7 +226,8 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
     return false;
   }
   out->clear();
-  size_t pos = 0;
+  // All input goes to finish(): the Samsung TA rejects GCM decrypt data in update().
+  size_t pos = input.size();
   while (pos < input.size()) {
     uint32_t used = 0;
     std::string chunk = input.substr(pos);
@@ -244,7 +245,8 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
     }
     pos += used;
   }
-  r = g_km->finish(handle, {}, {}, {}, HardwareAuthToken(), VerificationToken(),
+  r = g_km->finish(handle, {}, hidl_vec<uint8_t>(input.begin(), input.end()), {}, HardwareAuthToken(),
+                   VerificationToken(),
                    [&](ErrorCode e, const hidl_vec<KeyParameter>&, const hidl_vec<uint8_t>& o) {
                      err = e;
                      out->append(o.begin(), o.end());
@@ -569,12 +571,16 @@ static int UnlockUser0Ce() {
     say("error: keystore2 database unreadable");
     return 3;
   }
-  int64_t keyid = -1;
+  int64_t keyid = 0;
+  bool found = false;
   for (auto& r : sql.Table("keyentry")) {
     if (r.size() < 5 || r[4].type != 2) continue;
-    if (android::base::EndsWith(r[4].s, "synthetic_password_" + handle) && r[3].i == 103) keyid = r[0].i;
+    if (r[4].s == "synthetic_password_" + handle && r[2].i == 2 && r[3].i == 103) {
+      keyid = r[0].i;
+      found = true;
+    }
   }
-  if (keyid < 0) {
+  if (!found) {
     for (auto& r : sql.Table("keyentry"))
       if (r.size() >= 5 && r[4].s.find("synthetic") != std::string::npos)
         say("info: keyentry id " + std::to_string(r[0].i) + " domain " + std::to_string(r[2].i) +
@@ -583,10 +589,10 @@ static int UnlockUser0Ce() {
     return 3;
   }
   std::string kmblob;
-  int64_t best = -1;
+  int64_t best = INT64_MIN;
   for (auto& r : sql.Table("blobentry")) {
     // id, subcomponent_type (0 = key blob), keyentryid, blob
-    if (r.size() >= 4 && r[1].i == 0 && r[2].i == keyid && r[3].type == 2 && r[0].i > best) {
+    if (r.size() >= 4 && r[1].i == 0 && r[2].i == keyid && r[3].type == 2 && r[0].i >= best) {
       best = r[0].i;
       kmblob = r[3].s;
     }
