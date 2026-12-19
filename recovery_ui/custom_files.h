@@ -11,6 +11,15 @@
 #include <vector>
 #ifndef CUSTOM_FILES_HOST_TEST
 #include "recovery_ui/device.h"
+#include "recovery_ui/custom_file_ops.h"
+#else
+namespace file_ops {  // host stand-in; the real page is tested in file_ops.cpp
+struct Page {
+  template <typename D> explicit Page(D*) {}
+  std::string FolderMenu(int, const std::string&) { return "folder"; }
+  std::string EntryMenu(int, const std::string&, const std::string&) { return "entry"; }
+};
+}  // namespace file_ops
 #endif
 
 namespace custom_files {
@@ -138,6 +147,7 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
                     entries.end());
     std::vector<std::string> items{ stack.size() == 1 ? "Close" : ".." };
     if (source >= 0) items.push_back(move ? "Move here" : "Copy here");
+    else items.push_back("Folder actions");
     size_t first_place = items.size();
     for (const auto& p : places) items.push_back("> " + p.label);
     size_t offset = items.size();
@@ -165,6 +175,10 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
       paths.assign(1, Slash(p.path));
       continue;
     }
+    if (index < offset && source < 0) {
+      status = file_ops::Page(device).FolderMenu(fd, paths.back());
+      continue;
+    }
     if (index < offset) {
       std::string op = move ? "Move" : "Copy";
       if (choose({ op + " " + file, "To " + paths.back() }, { "Cancel", op }) != 1) continue;
@@ -186,7 +200,8 @@ inline void Browse(Device* device, int source = -1, const std::string& file = ""
       paths.push_back(paths.back() + e.name + "/");
       continue;
     }
-    auto action = choose({ paths.back(), e.name }, { "Cancel", "Copy", "Move", "Delete" });
+    auto action = choose({ paths.back(), e.name }, { "Cancel", "Copy", "Move", "Delete", "Rename or details" });
+    if (action == 4) status = file_ops::Page(device).EntryMenu(fd, paths.back(), e.name);
     if (action == 1 || action == 2) Browse(device, fd, e.name, action == 2, root, places);
     if (action == 3 &&
         choose({ "Delete file?", paths.back(), e.name }, { "Cancel", "Delete" }) == 1) {

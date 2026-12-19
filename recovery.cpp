@@ -65,6 +65,9 @@
 #include "recovery_ui/install_ux.h"
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
+#include "recovery_ui/custom_backup_set.h"
+#include "recovery_ui/custom_install_queue.h"
+#include "recovery_ui/custom_terminal.h"
 #include "recovery_ui/custom_settings_page.h"
 #include "recovery_ui/mount_status.h"
 #include "recovery_ui/ui_strings.h"
@@ -417,6 +420,8 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
       items.push_back("Choose from " + vol->mLabel);
       ++vol;
     }
+    const size_t item_queue = items.size();
+    items.push_back("Install queue (several zips)");
 
     int chosen = ui->ShowMenu(
       headers, items, 0, false,
@@ -442,6 +447,8 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
         *reboot_action = Device::REBOOT;
         status = INSTALL_REBOOT;
       }
+    } else if (static_cast<size_t>(chosen) == item_queue) {
+      status = install_queue::QueuePage(device);
     } else if (chosen == item_local) {
       status = InstallLocal(device);
     } else if (chosen == item_virtiofs && non_storage_items == 3) {
@@ -713,13 +720,16 @@ change_menu:
     switch (chosen_action) {
       case Device::BACKUP_IMAGE:
       case Device::RESTORE_IMAGE:
-        CustomBackup(device, chosen_action == Device::RESTORE_IMAGE);
+        CustomBackupSet(device, chosen_action == Device::RESTORE_IMAGE);
         break;
       case Device::BROWSE_FILES:
         BrowseFiles(device);
         break;
       case Device::SETTINGS:
         custom_settings::SettingsPage(device);
+        break;
+      case Device::TERMINAL:
+        terminal::TerminalPage(device);
         break;
       case Device::MENU_REBOOT:
       case Device::MENU_BASE:

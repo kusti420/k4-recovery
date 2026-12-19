@@ -54,6 +54,7 @@ static std::vector<menu_action_t> g_reboot_actions{
 static std::vector<std::string> g_advanced_header{ "Advanced" };
 static std::vector<menu_action_t> g_advanced_actions{
   { "Settings", Device::SETTINGS },
+  { "Terminal", Device::TERMINAL },
   { "Enter fastboot", Device::ENTER_FASTBOOT },
   { "Activity logs", Device::VIEW_RECOVERY_LOGS },
   { "Enable ADB", Device::ENABLE_ADB },
