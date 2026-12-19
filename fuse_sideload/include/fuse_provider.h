@@ -48,6 +48,13 @@ class FuseDataProvider {
 
   virtual void Close() {}
 
+  // The package arrives from somewhere else (adb sideload): the fuse server
+  // reports how much has arrived to the screen (sideload_status). A local file
+  // or block map does not: the install itself owns the Activity panel, and a
+  // second writer of the status file made it flip at the end of an install from
+  // storage ("Receiving" from the updater's reads against install.cpp's "Done").
+  virtual bool ReportsReceiving() const { return false; }
+
  protected:
   FuseDataProvider() = default;
 

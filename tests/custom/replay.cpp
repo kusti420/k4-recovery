@@ -137,9 +137,10 @@ static void Apply(ReplayUI& ui, const Event& e) {
     sideload_status::Status s;
     s.state = e.cmd;
     in >> s.done >> s.total >> s.name;
-    sideload_status::Write(s, ui.sideload_path_.c_str(), wall_now());
-    // install.cpp writes the result and ends the operation together.
+    // A recorded result (older recoveries wrote it into the status file):
+    // install.cpp now only ends the operation.
     if (s.state == "Done" || s.state == "Failed") ui.op_.End(s.state == "Done", s.state, now());
+    else sideload_status::Write(s, ui.sideload_path_.c_str(), wall_now());
   } else if (e.src == "op") {  // BeginOperation / EndOperation (wipe_data.cpp, wipe_device.cpp, flash, backup)
     if (e.cmd == "Begin") ui.op_.Begin(e.args == "wipe" ? operation::Kind::kWipe : e.args == "install" ? operation::Kind::kInstall : operation::Kind::kTask, e.args, now());
     else if (e.cmd == "End") ui.op_.End(e.args == "1", e.args, now());

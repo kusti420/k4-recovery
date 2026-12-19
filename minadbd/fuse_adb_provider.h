@@ -23,6 +23,7 @@
 // This class reads data from adb server.
 class FuseAdbDataProvider : public FuseDataProvider {
  public:
+  bool ReportsReceiving() const override { return true; }  // the only status writer while receiving
   FuseAdbDataProvider(int fd, uint64_t file_size, uint32_t block_size)
       : FuseDataProvider(file_size, block_size), fd_(fd) {}
 

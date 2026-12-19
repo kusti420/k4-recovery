@@ -303,6 +303,7 @@ static int handle_release(void* /* data */, fuse_data* /* fd */, const fuse_in_h
 // Tell the recovery screen how much of the package has arrived: on every whole
 // percent, at least once a second while data flows, and at the end.
 static void report_received(fuse_data* fd, bool force) {
+  if (!fd->provider->ReportsReceiving()) return;  // a local package: the install reports (fuse_provider.h)
   const time_t now = time(nullptr);
   const int percent = fd->file_size ? static_cast<int>(fd->received * 100 / fd->file_size) : 0;
   if (!force && percent == fd->reported_percent && now == fd->reported) return;

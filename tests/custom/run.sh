@@ -145,3 +145,17 @@ if "$work/replay" --quiet tests/custom/traces/plant-*.trace -- default >"$work/p
    ! grep -q '^HITS ' "$work/plant.out"; then
   echo "FAIL replay: the planted flip trace is not caught (oscillation check blind)" >&2; exit 1; fi
 echo "PASS replayed installs: no visible attribute flips back and forth (planted flip caught)"
+# An install from storage: once the result is up the panel never goes back to a
+# running state before the reboot. 52de877b's fuse server wrote "Receiving" for a
+# local package on every read, after install.cpp's "Done" too: two writers of one
+# status file, the slab flipped white/orange at the end (the owner's report). The
+# planted trace has that writer and must leave Done; the storage trace must not.
+leaves_done() { REPLAY_DEBUG=1 "$work/replay" "$1" -- brutalist-type 2>&1 |
+  awk '$2 == 2 && /Install complete/ {done = 1} done && /^ *[0-9]/ && $2 == 1 {bad = 1} END {exit bad ? 0 : 1}'; }
+if leaves_done tests/custom/traces/storage-tail.trace || ! leaves_done tests/custom/traces/plant-fuse-tail.trace; then
+  echo "FAIL storage install: the panel leaves Done before the reboot (or the check cannot see it)" >&2; exit 1; fi
+grep -q 'if (!fd->provider->ReportsReceiving()) return;' fuse_sideload/fuse_sideload.cpp &&
+  [ "$(grep -l 'ReportsReceiving() const override { return true; }' fuse_sideload/include/*.h minadbd/*.h)" = minadbd/fuse_adb_provider.h ] &&
+  ! grep -q 'sideload_status::Write' install/install.cpp || {
+  echo "FAIL sideload status: a second writer (a local fuse package, or install.cpp's result)" >&2; exit 1; }
+echo "PASS storage install: Done stays until the reboot; the sideload status file has one writer at a time"

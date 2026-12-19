@@ -778,16 +778,11 @@ InstallResult InstallPackage(Package* package, const std::string_view package_id
   std::chrono::duration<double> duration = std::chrono::system_clock::now() - start;
   int time_total = static_cast<int>(duration.count());
 
-  {
-    // The screen keeps the outcome (and the first error line it printed).
-    sideload_status::Status done;
-    done.state = result == INSTALL_SUCCESS ? "Done" : "Failed";
-    const std::string id(package_id);
-    done.name = id.substr(id.find_last_of('/') + 1);
-    done.message = result == INSTALL_SUCCESS ? "" : "status " + std::to_string(result);
-    sideload_status::Write(done);
-    ui->EndOperation(result == INSTALL_SUCCESS, result == INSTALL_SUCCESS ? "Install complete" : done.message);
-  }
+  // The screen keeps the outcome through the operation (operation.h), not the
+  // sideload status file: that file has one writer at a time (adb_install.cpp,
+  // then minadbd's fuse server while it receives), never this one at the same time.
+  ui->EndOperation(result == INSTALL_SUCCESS,
+                   result == INSTALL_SUCCESS ? "Install complete" : "status " + std::to_string(result));
 
   bool has_cache = volume_for_mount_point("/cache") != nullptr;
   // Skip logging the uncrypt_status on devices without /cache.
