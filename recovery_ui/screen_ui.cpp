@@ -907,8 +907,13 @@ static void TimedFlip() {
   ++g_fs.flips;
 }
 static void ReportFrame(double draw_s) {
+  // A window covers continuous motion only: a pause of 200 ms starts a new one.
+  static double last = 0;
+  const double t = now();
+  if (t - last > 0.2) g_fs = FrameStats{};
+  last = t;
   g_fs.draw += draw_s;
-  if (g_fs.frames++ == 0) g_fs.t0 = now();
+  if (g_fs.frames++ == 0) g_fs.t0 = t;
   if (g_fs.frames < 30) return;
   const double span = now() - g_fs.t0;
   LOG(VERBOSE) << android::base::StringPrintf(
