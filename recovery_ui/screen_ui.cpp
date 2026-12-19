@@ -1018,7 +1018,8 @@ struct FontFree {
 bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   theme::Theme t;
   std::unique_ptr<GRSurface> home, sel, page, title;
-  std::unique_ptr<GRFont, FontFree> font, big, mid, name;
+  std::unique_ptr<GRFont, FontFree> font, big, mid, name, body;
+  std::vector<int> body_left[2], body_adv[2];
   if (!id.empty() && id != "default") {
     const std::string dir = ThemeDir(id);
     std::string text;
@@ -1078,6 +1079,19 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
         return false;
       }
     }
+    if (!t.body_font.empty()) {
+      // Proportional body text: the atlas plus its advance widths, at the
+      // body font's own height (layout uses the theme font's line height).
+      GRFont* loaded = nullptr;
+      if (gr_init_font((dir + "/" + t.body_font).c_str(), &loaded) == 0) body.reset(loaded);
+      std::string metrics, base = t.body_font.substr(0, t.body_font.rfind('.'));
+      if (!body || body->char_width < 8 || body->char_height < 16 ||
+          (font && body->char_height != font->char_height) || !ReadSmall(dir + "/" + base + ".metrics", &metrics) ||
+          !theme::ParseMetrics(metrics, body->char_width, body_left, body_adv)) {
+        LOG(ERROR) << "Theme " << id << ": bad body font " << t.body_font;
+        return false;
+      }
+    }
     if (!t.name_font.empty()) {
       GRFont* loaded = nullptr;
       if (gr_init_font((dir + "/" + t.name_font).c_str(), &loaded) == 0) name.reset(loaded);
@@ -1122,6 +1136,14 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     const GRSurface* tex = mid_font_->texture;
     theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), mid_font_w_, mid_font_h_, &mid_left_, &mid_adv_);
   }
+  if (body_font_) {
+    res_free_surface(body_font_->texture);
+    free(body_font_);
+  }
+  body_font_w_ = body ? body->char_width : 0;
+  body_font_h_ = body ? body->char_height : 0;
+  body_font_ = body.release();
+  for (int r = 0; r < 2; ++r) body_left_[r] = body_left[r], body_adv_[r] = body_adv[r];
   if (name_font_) {
     res_free_surface(name_font_->texture);
     free(name_font_);

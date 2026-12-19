@@ -64,14 +64,14 @@ int ScreenRecoveryUI::BigW(const std::string& s, int cell) const {
 }
 // Mid-size display type: the mid_font atlas, proportional; falls back to bold TText.
 int ScreenRecoveryUI::MidW(const std::string& s) const {
-  if (!mid_font_w_) return static_cast<int>(s.size()) * TCW();
+  if (!mid_font_w_) return BW(s, true);
   int w = 0;
   for (char c : s) w += c >= ' ' && c < 127 ? mid_adv_[c - ' '] : mid_font_w_;
   return w;
 }
 void ScreenRecoveryUI::MidT(int x, int y, const std::string& s) const {
   if (!mid_font_w_) {
-    TText(x, y, s, true);
+    BText(x, y, s, true);
     return;
   }
   auto* self = const_cast<ScreenRecoveryUI*>(this);
@@ -91,14 +91,14 @@ void ScreenRecoveryUI::MidT(int x, int y, const std::string& s) const {
   std::swap(self->theme_font_h_, self->mid_font_h_);
 }
 int ScreenRecoveryUI::NameW(const std::string& s) const {
-  if (!name_font_w_) return static_cast<int>(s.size()) * TCW();
+  if (!name_font_w_) return BW(s, true);
   int w = 0;
   for (char c : s) w += c >= ' ' && c < 127 ? name_adv_[c - ' '] : name_font_w_;
   return w;
 }
 void ScreenRecoveryUI::NameT(int x, int y, const std::string& s) const {
   if (!name_font_w_) {
-    TText(x, y, s, true);
+    BText(x, y, s, true);
     return;
   }
   auto* self = const_cast<ScreenRecoveryUI*>(this);
@@ -182,7 +182,45 @@ static std::string Upper(std::string s) {
 int ScreenRecoveryUI::TCW() const { return theme_font_w_ ? theme_font_w_ : char_width_; }
 int ScreenRecoveryUI::TCH() const { return theme_font_h_ ? theme_font_h_ : char_height_; }
 void ScreenRecoveryUI::TCenter(int cx, int y, const std::string& s, bool bold) const {
-  TText(std::max(0, cx - static_cast<int>(s.size()) * TCW() / 2), y, s, bold);
+  BText(std::max(0, cx - BW(s, bold) / 2), y, s, bold);
+}
+
+// ---- Body text: proportional when the theme has body_font, measured with
+// the baked advances; else the theme's fixed font. Console and installer
+// output keep the fixed fonts (TText, DrawMonoLine).
+int ScreenRecoveryUI::BW(const std::string& s, bool bold) const {
+  if (!body_font_w_) return static_cast<int>(s.size()) * TCW();
+  const auto& adv = body_adv_[bold ? 1 : 0];
+  int w = 0;
+  for (char c : s) w += c >= ' ' && c < 127 ? adv[c - ' '] : body_font_w_;
+  return w;
+}
+void ScreenRecoveryUI::BText(int x, int y, const std::string& s, bool bold) const {
+  if (!body_font_w_) return TText(x, y, s, bold);
+  auto* self = const_cast<ScreenRecoveryUI*>(this);
+  std::swap(self->theme_font_, self->body_font_);
+  std::swap(self->theme_font_w_, self->body_font_w_);
+  std::swap(self->theme_font_h_, self->body_font_h_);
+  const int row = bold ? 1 : 0, x0 = x;
+  TextRun(true, x, y, x, 0, s);
+  for (char c : s) {
+    if (c < ' ' || c >= 127) continue;
+    if (c != ' ') TText(x - body_left_[row][c - ' '], y, std::string(1, c), bold);
+    x += body_adv_[row][c - ' '];
+  }
+  TextRun(false, x0, y, x, theme_font_h_, s);
+  std::swap(self->theme_font_, self->body_font_);
+  std::swap(self->theme_font_w_, self->body_font_w_);
+  std::swap(self->theme_font_h_, self->body_font_h_);
+}
+// Shortened with "..." to px of body text (either weight fits).
+std::string ScreenRecoveryUI::BFit(const std::string& s, int px, int) const {
+  auto w = [&](const std::string& x) { return std::max(BW(x, false), BW(x, true)); };
+  if (w(s) <= px) return s;
+  std::string t = s;
+  while (!t.empty() && w(t + "...") > px) t.pop_back();
+  while (!t.empty() && t.back() == ' ') t.pop_back();
+  return t.empty() ? std::string() : t + "...";
 }
 
 // Opaque repaint of a patch of the current page behind live parts.
@@ -290,7 +328,7 @@ void ScreenRecoveryUI::DrawPageHeaderThemed(bool back, bool back_selected) {
       } else {
         const int cols = std::max(1, room / std::max(1, TCW()));
         const int n = static_cast<int>(name.size() + cols - 1) / cols;
-        for (int i = 0; i < n; ++i) TText(x, 273 - n * (TCH() + 4) / 2 + i * (TCH() + 4), name.substr(i * cols, cols), true);
+        for (int i = 0; i < n; ++i) BText(x, 273 - n * (TCH() + 4) / 2 + i * (TCH() + 4), name.substr(i * cols, cols), true);
       }
     }
     Col(t.rim);
@@ -298,10 +336,10 @@ void ScreenRecoveryUI::DrawPageHeaderThemed(bool back, bool back_selected) {
   } else if (!page_img_) {
     const int x = back ? kBackX + kBackSize + 40 : 60;
     Col(t.ink);
-    TText(x, 200, t.title_text, true);
+    BText(x, 200, t.title_text, true);
     if (!t.subtitle_text.empty()) {
       Col(t.mute);
-      TText(x, 200 + TCH() + 16, Fit(t.subtitle_text, 1040 - x, TCW()), false);
+      BText(x, 200 + TCH() + 16, BFit(t.subtitle_text, 1040 - x, TCW()), false);
     }
     Col(t.rim);
     gr_fill(52, 396, 1028, 398);
@@ -345,7 +383,7 @@ void ScreenRecoveryUI::DrawHomeItem(int i, const Rect& r, bool selected) {
       Dot(cx, cy, R, selected ? t.accent : t.rim);
       Dot(cx, cy, R - 4, selected ? t.sel : t.surface);
       Col(t.ink);
-      TCenter(cx, cy - TCH() / 2, Fit(label, r.w - 20, TCW()), selected);
+      TCenter(cx, cy - TCH() / 2, BFit(label, r.w - 20, TCW()), selected);
       return;
     }
     case theme::Layout::Terminal: {
@@ -354,7 +392,7 @@ void ScreenRecoveryUI::DrawHomeItem(int i, const Rect& r, bool selected) {
         gr_fill(r.x, r.y, r.x + r.w, r.y + r.h);
       }
       Col(selected ? t.ink : t.text);
-      TText(r.x + 30, r.y + (r.h - TCH()) / 2, Lower("[" + std::to_string(i + 1) + "] " + label), selected);
+      BText(r.x + 30, r.y + (r.h - TCH()) / 2, Lower("[" + std::to_string(i + 1) + "] " + label), selected);
       return;
     }
     case theme::Layout::Timeline: {
@@ -363,13 +401,13 @@ void ScreenRecoveryUI::DrawHomeItem(int i, const Rect& r, bool selected) {
       Dot(r.x + 60, r.y + r.h / 2, 24, selected ? t.accent : t.rim);
       Dot(r.x + 60, r.y + r.h / 2, 18, selected ? t.accent : t.bg);
       Col(selected ? t.ink : t.text);
-      TText(r.x + 120, r.y + (r.h - TCH()) / 2, label, selected);
+      BText(r.x + 120, r.y + (r.h - TCH()) / 2, label, selected);
       return;
     }
     default:
       DrawCardThemed(r.x, r.y, r.w, r.h, selected ? 1 : 0);
       Col(selected ? t.ink : t.text);
-      TText(r.x + 40, r.y + (r.h - TCH()) / 2, Fit(label, r.w - 60, TCW()), selected);
+      BText(r.x + 40, r.y + (r.h - TCH()) / 2, BFit(label, r.w - 60, TCW()), selected);
       return;
   }
 }
@@ -388,10 +426,10 @@ void ScreenRecoveryUI::DrawDashboardThemed() {
                 std::min<int>(gr_get_height(title_img_.get()), geo_.title.h), 0, geo_.title.y);
   } else if (!home_img_) {
     Col(theme_.ink);
-    TText(60, geo_.title.y + 54, theme_.title_text, true);
+    BText(60, geo_.title.y + 54, theme_.title_text, true);
     if (!theme_.subtitle_text.empty()) {
       Col(theme_.mute);
-      TText(60, geo_.title.y + 54 + TCH() + 16, Fit(theme_.subtitle_text, 980, TCW()), false);
+      BText(60, geo_.title.y + 54 + TCH() + 16, BFit(theme_.subtitle_text, 980, TCW()), false);
     }
   }
   DrawStatusBar();
@@ -451,21 +489,21 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         y += 20;
       } else {
         Col(t.accent2);
-        TText(r.x + 48, y, "ACTIVITY", true);
+        BText(r.x + 48, y, "ACTIVITY", true);
         y += ch + 24;
       }
       Col(a.usb ? t.ok : t.mute);
-      TText(r.x + r.w - 48 - static_cast<int>(adb.size()) * cw, r.y + 34 + (act_style_ == theme::Activity::Sheet ? 20 : 0), adb, true);
-      const int adb_w = act_style_ == theme::Activity::Sheet ? static_cast<int>(adb.size() + 2) * cw : 0;
+      BText(r.x + r.w - 48 - BW(adb), r.y + 34 + (act_style_ == theme::Activity::Sheet ? 20 : 0), adb, true);
+      const int adb_w = act_style_ == theme::Activity::Sheet ? BW(adb + "  ") : 0;
       Col(ink);
-      TText(r.x + 48, y, Fit(a.label, r.w - 96 - adb_w - static_cast<int>(pct.size() + 1) * cw, cw), true);
+      BText(r.x + 48, y, BFit(a.label, r.w - 96 - adb_w - BW(pct + " "), cw), true);
       if (!pct.empty()) {
         Col(a.state == 2 ? t.ok : t.accent2);
-        TText(r.x + r.w - 48 - adb_w - static_cast<int>(pct.size()) * cw, y, pct, true);
+        BText(r.x + r.w - 48 - adb_w - BW(pct), y, pct, true);
       }
       live_bar_ = { r.x + 48, y + ch + 24, r.w - 96, 22 };
       Col(mute);
-      TText(r.x + 48, live_bar_.y + 50, Fit(a.detail, r.w - 96 - (inner_console ? 300 : 0), cw), false);
+      BText(r.x + 48, live_bar_.y + 50, BFit(a.detail, r.w - 96 - (inner_console ? 300 : 0), cw), false);
       break;
     }
     case theme::Activity::Slab: {
@@ -481,7 +519,7 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         if (!pct.empty()) MidT(r.x + r.w - 40 - MidW(pct), y - 6, pct);
         y += mid_font_h_ - 2;
         Col(mute);
-        TText(r.x + 40, y, done ? "Complete" : ShortStep(a.detail, w, cw), false);
+        BText(r.x + 40, y, done ? "Complete" : ShortStep(a.detail, w, cw), false);
         live_bar_ = { r.x + 40, y + ch + 22, w, 16 };
         Col(ink);
         MidT(r.x + 40, r.y + r.h - mid_font_h_ - 18, Upper(adb));
@@ -516,7 +554,7 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         }
         if (!a.state) {
           Col(mute);
-          TText(r.x + 40, y, Fit(a.detail, w, cw), false);
+          BText(r.x + 40, y, BFit(a.detail, w, cw), false);
           y += ch + 16;
         }
         live_bar_ = { r.x + 40, y + 12, w, 20 };
@@ -532,12 +570,12 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         y += BigH(cell) + 50;
       }
       Col(ink);
-      TText(r.x + 40, y, Fit(Upper(a.label), r.w - 80, cw), true);
+      BText(r.x + 40, y, BFit(Upper(a.label), r.w - 80, cw), true);
       Col(mute);
-      TText(r.x + 40, y + ch + 14, Fit(a.detail, r.w - 80, cw), false);
+      BText(r.x + 40, y + ch + 14, BFit(a.detail, r.w - 80, cw), false);
       live_bar_ = { r.x + 40, y + 2 * ch + 40, r.w - 80 - (inner_console && r.h < 480 ? 320 : 0), 20 };
       Col(ink);
-      TText(r.x + 40, std::min(r.y + r.h - ch - 30, live_bar_.y + 50), adb, true);
+      BText(r.x + 40, std::min(r.y + r.h - ch - 30, live_bar_.y + 50), adb, true);
       break;
     }
     case theme::Activity::Statusbar: {
@@ -549,8 +587,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         gr_fill(r.x, r.y + r.h - 10, r.x + r.w * a.percent / 100, r.y + r.h);
       }
       Col(t.ink);
-      TText(r.x + 40, r.y + 28, Fit((pct.empty() ? "" : pct + "  -  ") + a.label, r.w - 80, cw), true);
-      TText(r.x + 40, std::min(r.y + 28 + ch + 16, r.y + r.h - 10 - 8 - ch), Fit(adb + "  -  " + a.detail, r.w - 80, cw), false);
+      BText(r.x + 40, r.y + 28, BFit((pct.empty() ? "" : pct + "  -  ") + a.label, r.w - 80, cw), true);
+      BText(r.x + 40, std::min(r.y + 28 + ch + 16, r.y + r.h - 10 - 8 - ch), BFit(adb + "  -  " + a.detail, r.w - 80, cw), false);
       break;
     }
     case theme::Activity::ConsoleTail: {
@@ -614,17 +652,17 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         DrawSurface(home_sel_img_.get(), r.x, r.y, r.w, r.h, r.x, r.y);
       } else if (!pct.empty() && DrawDigits(cx, cy - 24, pct)) {
         Col(t.mute);
-        TCenter(cx, cy + t.ring_digits.h / 2 - 8, Fit(Lower(a.label), 2 * R - 80, cw), false);
+        TCenter(cx, cy + t.ring_digits.h / 2 - 8, BFit(Lower(a.label), 2 * R - 80, cw), false);
       } else if (!pct.empty()) {
         const int cell = std::max(4, R / 14);
         BigT(cx - BigW(pct, cell) / 2, cy - BigH(cell) / 2, pct, cell, false);
       } else {
-        TCenter(cx, cy - ch / 2, Fit(a.label, 2 * R - 80, cw), true);
+        TCenter(cx, cy - ch / 2, BFit(a.label, 2 * R - 80, cw), true);
       }
       // Step and ADB below the ring (or below the whole radial menu).
       const int below = t.layout == theme::Layout::Radial ? 1640 : r.y + r.h + 30;
       Col(t.text);
-      TCenter(540, below, Fit(a.state ? a.label + "  -  " + a.detail : a.detail, 1000, cw), false);
+      TCenter(540, below, BFit(a.state ? a.label + "  -  " + a.detail : a.detail, 1000, cw), false);
       Col(a.usb ? t.ok : t.mute);
       TCenter(540, below + ch + 20, adb, true);
       break;
@@ -644,8 +682,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     Col(theme::Readable(on_body && !console_open_ ? t.bg : t.ink, pill, 3.0));
     // The label fits inside the pill with 16 px each side, or gets shorter.
     std::string label = ">_ Console";
-    if (static_cast<int>(label.size()) * cw > c.w - 32) label = "Console";
-    if (static_cast<int>(label.size()) * cw > c.w - 32) label = ">_";
+    if (BW(label) > c.w - 32) label = "Console";
+    if (BW(label) > c.w - 32) label = ">_";
     TCenter(c.x + c.w / 2, c.y + (c.h - ch) / 2, label, true);
   }
 }
@@ -766,7 +804,7 @@ void ScreenRecoveryUI::DrawInstallThemed() {
       }
       DrawHeroRing();
       Col(t.text);
-      TCenter(540, hero_cy_ + hero_r_ + 100, Fit(step, 960, cw), false);
+      TCenter(540, hero_cy_ + hero_r_ + 100, BFit(step, 960, cw), false);
       Col(t.mute);
       TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
       break;
@@ -783,12 +821,12 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         Dot(x, y, 28, now_step && error ? t.danger : t.accent);
         Dot(x, y, 20, now_step ? t.bg : t.accent);
         Col(now_step ? t.ink : t.mute);
-        TText(x + 70, y - ch / 2, Fit(steps_[i], 1080 - x - 130, cw), now_step);
+        BText(x + 70, y - ch / 2, BFit(steps_[i], 1080 - x - 130, cw), now_step);
         if (now_step) {
           RoundRect(x + 70, y + ch, 800, 18, 9, t.track, t.track);
           if (determinate && percent) RoundRect(x + 70, y + ch, std::max(18, 800 * percent / 100), 18, 9, t.accent, t.accent);
           Col(t.mute);
-          TText(x + 70, y + ch + 40, error ? "Failed" : determinate ? std::to_string(percent) + "% overall" : "Working", false);
+          BText(x + 70, y + ch + 40, error ? "Failed" : determinate ? std::to_string(percent) + "% overall" : "Working", false);
         }
       }
       break;
@@ -890,10 +928,10 @@ void ScreenRecoveryUI::DrawRowTextThemed(int x, int y, int w, int h, const std::
   else if (t.row_marker == theme::RowMarker::Index && idx >= 0)
     marker = (idx + 1 < 10 ? "0" : "") + std::to_string(idx + 1);
   const int right = (t.row_style == theme::RowStyle::List ? 1080 - 40 : x + w - 40);
-  const int mw = static_cast<int>(marker.size()) * TCW();
+  const int mw = BW(marker);
   if (!marker.empty()) {
     Col(theme::Readable(selected ? t.ink : t.mute, ground));
-    TText(right - mw, y + (h - TCH()) / 2, marker, false);
+    BText(right - mw, y + (h - TCH()) / 2, marker, false);
   }
   // File and path names keep their case.
   const bool name_like = title.find('.') != std::string::npos || (!title.empty() && (title[0] == '/' || title.back() == '/'));
@@ -903,7 +941,7 @@ void ScreenRecoveryUI::DrawRowTextThemed(int x, int y, int w, int h, const std::
   if (t.row_display && mid_font_w_ && MidW(text) <= room && mid_font_h_ <= h - 8) {
     MidT(x + pad, y + (h - mid_font_h_) / 2, text);
   } else {
-    TText(x + pad, y + (h - TCH()) / 2, Fit(text, room, TCW()), selected);
+    BText(x + pad, y + (h - TCH()) / 2, BFit(text, room, TCW()), selected);
   }
 }
 
@@ -931,7 +969,7 @@ int ScreenRecoveryUI::DrawPageHeadings(int x, int y, const std::vector<std::stri
         const size_t sp = h.rfind(' ', at + n);
         if (sp != std::string::npos && sp > at) n = sp - at;
       }
-      TText(x, y + dy, h.substr(at, n), ask);
+      BText(x, y + dy, h.substr(at, n), ask);
       dy += TCH() + 8;
       at += n;
       while (at < h.size() && h[at] == ' ') ++at;

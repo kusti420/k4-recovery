@@ -121,7 +121,8 @@ inline std::vector<Hit> Check(cairo_surface_t* bare, const std::vector<ScreenRec
       if (apart && dy > 0 && dy < 8) out.push_back({ "baseline", a.text + " / " + c.text, InkBox(c) });
       // Columns: text stacked in one column starts at the same x.
       const int dx = std::abs(a.x - c.x);
-      if (!apart && dx > 0 && dx < 8 && std::abs(a.y - c.y) < 4 * a.h)
+      // Right-aligned stacks (index markers, values) share their right edge.
+      if (!apart && dx > 0 && dx < 8 && a.r != c.r && std::abs(a.y - c.y) < 4 * a.h)
         out.push_back({ "grid", "column " + a.text + " / " + c.text, InkBox(c) });
     }
   // A wrapped line may not start with punctuation alone (an orphan ")." row).
