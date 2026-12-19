@@ -184,6 +184,7 @@ struct ScreenRecoveryUI {
   struct Ring { int cx = 0, cy = 0, r = 0; } ring_;
   int hero_cx_ = 540, hero_cy_ = 1080, hero_r_ = 300;
   int theme_font_w_ = 0, theme_font_h_ = 0, console_cols_ = 0;
+  double last_motion_t_ = 0;
   std::vector<std::string> steps_;
   int TCW() const;
   int TCH() const;
