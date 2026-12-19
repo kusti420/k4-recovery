@@ -345,6 +345,10 @@ def build(theme_id):
         # Big type for percentages and slab words (theme key big_font).
         build_font(kv, out, 'art.big_font', 'big.png')
         made.append('big.png')
+    if 'art.mid_font' in kv:
+        # Display type for slab lines and page names (theme key mid_font).
+        build_font(kv, out, 'art.mid_font', 'mid.png')
+        made.append('mid.png')
     if 'art.title' in kv and 'art.scene' not in kv:
         build_title(kv, out)
         made.append('title.png')

@@ -24,8 +24,8 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
     t.id = id;
     t.dir = dir;
   }
-  ui.home_img_ = ui.home_sel_img_ = ui.page_img_ = ui.title_img_ = ui.theme_font_ = ui.big_font_ = nullptr;
-  ui.big_font_w_ = ui.big_font_h_ = 0;
+  ui.home_img_ = ui.home_sel_img_ = ui.page_img_ = ui.title_img_ = ui.theme_font_ = ui.big_font_ = ui.mid_font_ = nullptr;
+  ui.big_font_w_ = ui.big_font_h_ = ui.mid_font_w_ = ui.mid_font_h_ = 0;
   if (!t.title_image.empty()) {
     ui.title_img_ = LoadPng(dir + "/" + t.title_image);
     if (!ui.title_img_ || cairo_image_surface_get_width(ui.title_img_.get()) > 1080 ||
@@ -70,6 +70,13 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
   if (ui.big_font_)
     theme::InkSpans(cairo_image_surface_get_data(ui.big_font_.get()), cairo_image_surface_get_stride(ui.big_font_.get()),
                     ui.big_font_w_, ui.big_font_h_, &ui.big_left_, &ui.big_adv_);
+  if (!t.mid_font.empty() && !atlas(t.mid_font, &ui.mid_font_, &ui.mid_font_w_, &ui.mid_font_h_)) {
+    fprintf(stderr, "%s: bad mid font\n", id.c_str());
+    return false;
+  }
+  if (ui.mid_font_)
+    theme::InkSpans(cairo_image_surface_get_data(ui.mid_font_.get()), cairo_image_surface_get_stride(ui.mid_font_.get()),
+                    ui.mid_font_w_, ui.mid_font_h_, &ui.mid_left_, &ui.mid_adv_);
   ui.theme_ = t;
   ui.geo_ = theme::HomeGeometry(t);
   ui.steps_.clear();

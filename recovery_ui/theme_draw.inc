@@ -62,6 +62,31 @@ int ScreenRecoveryUI::BigW(const std::string& s, int cell) const {
   for (char c : s) w += c >= ' ' && c < 127 ? big_adv_[c - ' '] : big_font_w_;
   return w;
 }
+// Mid-size display type: the mid_font atlas, proportional; falls back to bold TText.
+int ScreenRecoveryUI::MidW(const std::string& s) const {
+  if (!mid_font_w_) return static_cast<int>(s.size()) * TCW();
+  int w = 0;
+  for (char c : s) w += c >= ' ' && c < 127 ? mid_adv_[c - ' '] : mid_font_w_;
+  return w;
+}
+void ScreenRecoveryUI::MidT(int x, int y, const std::string& s) const {
+  if (!mid_font_w_) {
+    TText(x, y, s, true);
+    return;
+  }
+  auto* self = const_cast<ScreenRecoveryUI*>(this);
+  std::swap(self->theme_font_, self->mid_font_);
+  std::swap(self->theme_font_w_, self->mid_font_w_);
+  std::swap(self->theme_font_h_, self->mid_font_h_);
+  for (char c : s) {
+    if (c < ' ' || c >= 127) continue;
+    TText(x - mid_left_[c - ' '], y, std::string(1, c), false);
+    x += mid_adv_[c - ' '];
+  }
+  std::swap(self->theme_font_, self->mid_font_);
+  std::swap(self->theme_font_w_, self->mid_font_w_);
+  std::swap(self->theme_font_h_, self->mid_font_h_);
+}
 int ScreenRecoveryUI::BigH(int cell) const { return big_font_w_ ? big_font_h_ : cell * 7; }
 void ScreenRecoveryUI::BigT(int x, int y, const std::string& s, int cell, bool dots) const {
   if (!big_font_w_) {
@@ -361,6 +386,57 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     case theme::Activity::Slab: {
       if (!baked || a.state) Patch(r.x, r.y, r.x + r.w, r.y + r.h, body);
       int y = r.y + 30;
+      if (r.h < 480 && mid_font_w_ && big_font_w_) {
+        // Short poster slab (sub pages): state and percent in display type,
+        // the step on one line, the bar, the USB line beside the console button.
+        const int w = r.w - 80;
+        Col(ink);
+        MidT(r.x + 40, y - 6, Upper(a.label));
+        if (!pct.empty()) MidT(r.x + r.w - 40 - MidW(pct), y - 6, pct);
+        y += mid_font_h_ - 2;
+        Col(mute);
+        TText(r.x + 40, y, Fit(a.detail, w, cw), false);
+        live_bar_ = { r.x + 40, y + ch + 22, w, 16 };
+        Col(ink);
+        MidT(r.x + 40, r.y + r.h - mid_font_h_ - 18, Upper(adb));
+        break;
+      }
+      if (r.h >= 480 && mid_font_w_ && big_font_w_) {
+        // Poster slab (big_font + mid_font): the word or percent, the step in
+        // display type (two lines at most), the bar, then the USB line in display type.
+        const std::string big = !pct.empty() ? pct : Upper(a.label) + ".";
+        Col(a.state ? ink : t.mute);
+        BigT(r.x + 40, y, big, 1, false);
+        y += BigH(1) + 8;
+        const int w = r.w - 80;
+        std::string line = a.state ? Upper(a.detail.empty() ? a.label : a.detail) : "";
+        Col(ink);
+        for (int n = 0; n < 2 && !line.empty(); ++n) {
+          size_t cut = line.size();
+          while (cut > 0 && MidW(line.substr(0, cut)) > w) {
+            const size_t sp = line.rfind(' ', cut - 1);
+            cut = sp == std::string::npos || sp == 0 ? cut - 1 : sp;
+          }
+          if (n == 1 && cut < line.size()) {
+            while (cut > 0 && MidW(line.substr(0, cut) + "...") > w) --cut;
+            MidT(r.x + 40, y, line.substr(0, cut) + "...");
+            line.clear();
+          } else {
+            MidT(r.x + 40, y, line.substr(0, cut));
+            line = cut < line.size() ? line.substr(line[cut] == ' ' ? cut + 1 : cut) : "";
+          }
+          y += mid_font_h_ - 4;
+        }
+        if (!a.state) {
+          Col(mute);
+          TText(r.x + 40, y, Fit(a.detail, w, cw), false);
+          y += ch + 16;
+        }
+        live_bar_ = { r.x + 40, y + 12, w, 20 };
+        Col(ink);
+        MidT(r.x + 40, std::min(r.y + r.h - mid_font_h_ - 20, live_bar_.y + 48), Upper(adb));
+        break;
+      }
       if (r.h >= 480) {
         const std::string big = !pct.empty() ? pct : Upper(a.label).substr(0, 8);
         const int cell = std::max(4, std::min(26, (r.w - 80) / std::max(1, BigWidth(big, 1))));

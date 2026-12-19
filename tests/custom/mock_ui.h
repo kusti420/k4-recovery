@@ -200,6 +200,11 @@ struct ScreenRecoveryUI {
   int BigW(const std::string& s, int cell) const;
   int BigH(int cell) const;
   void BigT(int x, int y, const std::string& s, int cell, bool dots) const;
+  Surface mid_font_;
+  int mid_font_w_ = 0, mid_font_h_ = 0;
+  std::vector<int> mid_left_, mid_adv_;
+  int MidW(const std::string& s) const;
+  void MidT(int x, int y, const std::string& s) const;
   bool console_open_ = false;
   double console_px_ = 0;
   std::string console_title_ = "CONSOLE";

@@ -601,6 +601,12 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   int BigW(const std::string& s, int cell) const;
   int BigH(int cell) const;
   void BigT(int x, int y, const std::string& s, int cell, bool dots) const;
+  // Optional mid-size display type (theme key mid_font) for slab lines and page names.
+  GRFont* mid_font_ = nullptr;
+  int mid_font_w_ = 0, mid_font_h_ = 0;
+  std::vector<int> mid_left_, mid_adv_;
+  int MidW(const std::string& s) const;
+  void MidT(int x, int y, const std::string& s) const;
   bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);
 

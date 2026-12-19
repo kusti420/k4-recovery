@@ -67,7 +67,7 @@ struct Theme {
   // Text drawn by the engine when the theme has no title sprite.
   std::string title_text = "Recovery", subtitle_text;
   // Optional assets, paths relative to dir.
-  std::string home_image, home_sel_image, page_image, title_image, font, big_font, tiles;
+  std::string home_image, home_sel_image, page_image, title_image, font, big_font, mid_font, tiles;
   // Layout parameters (0 = preset default).
   int cols = 0, top = 0, item_h = 0, gap = -1, margin = -1;
   Rect activity_rect, console_rect;
@@ -174,7 +174,7 @@ inline bool Parse(const std::string& text, Theme* t) {
   std::map<std::string, std::string*> assets{ { "home_image", &t->home_image },
                                               { "home_sel_image", &t->home_sel_image },
                                               { "page_image", &t->page_image }, { "font", &t->font },
-                                              { "big_font", &t->big_font },
+                                              { "big_font", &t->big_font }, { "mid_font", &t->mid_font },
                                               { "title_image", &t->title_image } };
   // Unset sub page card colours derive from the palette, not the default theme.
   if (!kv.count("sel") && kv.count("surface")) {
