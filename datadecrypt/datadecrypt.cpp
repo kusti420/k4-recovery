@@ -121,10 +121,21 @@ static void LoadSystemProps() {
 // qseecomd and Keymaster
 static pid_t g_qsee = -1;
 
+static bool QseeRunning() {
+  std::unique_ptr<DIR, int (*)(DIR*)> d(opendir("/proc"), closedir);
+  while (dirent* e = d ? readdir(d.get()) : nullptr) {
+    std::string comm;
+    if (android::base::ReadFileToString(std::string("/proc/") + e->d_name + "/comm", &comm) &&
+        android::base::Trim(comm) == "qseecomd")
+      return true;
+  }
+  return false;
+}
+
 static bool StartQsee() {
-  if (android::base::GetProperty("vendor.sys.listeners.registered", "") == "true" ||
-      android::base::GetProperty("sys.listeners.registered", "") == "true")
-    return true;
+  // The TA needs the listeners (RPMB, secure storage) of a running qseecomd.
+  if (QseeRunning()) return true;
+  android::base::SetProperty("vendor.sys.listeners.registered", "false");
   chmod("/dev/qseecom", 0660);
   // The ramdisk copy is not executable (copied file); run it from tmpfs.
   std::string bin;
