@@ -1,5 +1,6 @@
 // Included by screen_ui.cpp. Drawing and input share the same 1080 x 2400 layout.
 // All methods run under updateMutex.
+#include "custom_settings.h"
 static constexpr int kActivityTop = 1970;
 // Sub pages: content starts below the header; back arrow box.
 static constexpr int kPageTop = 420;
@@ -26,7 +27,8 @@ void ScreenRecoveryUI::DrawStatusBar() {
   tm local{};
   localtime_r(&t, &local);
   char clock[8]{};
-  strftime(clock, sizeof(clock), "%H:%M", &local);
+  strftime(clock, sizeof(clock), custom_settings::Current().clock24 ? "%H:%M" : "%I:%M", &local);
+  if (!custom_settings::Current().clock24 && clock[0] == '0') clock[0] = ' ';
   gr_color(255, 255, 255, 255);
   DrawTextLine(75, 58, clock, true);
   DrawTextLine(790, 58, std::to_string(batt_capacity_) + (charging_ ? "%+" : "%"), true);
