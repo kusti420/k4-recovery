@@ -380,6 +380,8 @@ class RecoveryUI {
   std::mutex event_queue_mutex;
   std::condition_variable event_queue_cond;
   bool key_interrupted_;
+  bool poked_ = false;  // a drag happened: activity without a queued event
+  void PokeScreensaver();
   InputEvent event_queue[256];
   int event_queue_len;
 
