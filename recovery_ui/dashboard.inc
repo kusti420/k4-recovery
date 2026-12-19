@@ -554,11 +554,11 @@ void ScreenRecoveryUI::DrawHeroRing() {
   Dot(cx, cy, R + 60, th.hero_disc);
   Dot(cx, cy, R - 40, th.hero_inner);
   if (th.ring_arc) {
-    const int n = 240, lit = n * percent / 100, head = static_cast<int64_t>(t * 120) % n;
+    const int n = 150, lit = n * percent / 100, head = static_cast<int64_t>(t * 75) % n;  // 12.6 px pitch, 32 px dots: still one arc
     for (int i = 0; i < n; ++i) {
       const double a = -M_PI / 2 + 2 * M_PI * i / n;
       const int bx = cx + static_cast<int>(R * std::cos(a)), by = cy + static_cast<int>(R * std::sin(a));
-      const bool on = determinate ? i < lit : !error && (head - i + n) % n < 50;
+      const bool on = determinate ? i < lit : !error && (head - i + n) % n < 31;
       Dot(bx, by, 16, on ? tint : off);
     }
     const std::string sub = error ? "failed" : percent >= 100 ? "finishing" : current_icon_ == ERASING ? "wiping" : "installing";

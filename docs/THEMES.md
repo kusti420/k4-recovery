@@ -5,8 +5,8 @@ theme has the same actions, reachable by touch and by keys, the same Activity
 information (state, percent, current step, ADB, console), and keeps the camera
 hole clear.
 
-There are 19 themes. **Default** is the original design. It is built in and
-needs no files. The other 18 are in `themes/<id>/`.
+There are 20 themes. **Default** is the original design. It is built in and
+needs no files. The other 19 are in `themes/<id>/`.
 
 ## Pick a theme on the phone
 
@@ -108,9 +108,11 @@ from your palette, not taken from the default theme.
 | `highlight` | thin light line on card tops (default theme) | on |
 | `fish` | the animated fish in the status bar | on |
 | `big_dots` | the big percent on the install page is made of round dots | off |
+| `activity_image` | the Activity panel body comes from the backdrop image, for baked looks | off |
 | `ring_arc` | `ring` Activity and the install ring draw a continuous arc instead of beads; while idle the hub is copied from `home_sel_image` | off |
+| `hazard` | a hazard stripe in accent above the big word of a working poster `slab` | off |
+| `bar_segments` | the Activity progress bar as this many opaque blocks (0 = solid, max 40) | 0 |
 | `ring_digits` | `x,y,w,h` in `home_sel_image` holding 11 equal cells `0123456789%`: the big percent in the ring, on the ring's colour | none |
-| `activity_image` | the Activity panel body comes from the backdrop image, for glass and other baked looks | off |
 
 ### Typography
 
@@ -249,6 +251,7 @@ It also rewrites `themes/Android.bp`.
 | `art.subtitle`, `art.subtitle_size`, `art.subtitle_font`, `art.subtitle_color` | second line of the title |
 | `art.scene` = `crt`, `brutalist`, `stack` or `hud` | `home.png`, `home_sel.png`, `page.png`, with the actions drawn at the layout's rectangles |
 | `art.label_font`, `art.label_size`, `art.label_weight`, `art.label_case` (`upper` or `lower`) | action labels in a scene |
+| `themes/<id>/art.py` with `scene(b, kv, geo, selected, page)` | the theme's own `home.png`, `home_sel.png`, `page.png` (and no title strip); `b` is the builder module for fonts and helpers |
 
 The builder gets the rectangles from the same C++ table the phone uses (it
 runs `tests/custom/themes.cpp --geometry`), so the images always line up with
@@ -371,10 +374,11 @@ Look at `/tmp/out/deep-blue/*.png`, then push the folder to
 | `bottom-sheet-activity` | 3-column grid / sheet / ring | font + title |
 | `statusbar-activity` | statusbar-activity / statusbar / ring | font + title |
 | `split-console` | split-console / console-tail / ring | font + title |
-| `radial-menu` | radial / ring / ring | font + title |
-| `e-ink-paper` | single-list / card / big (light) | font + title |
-| `industrial-hud` | hud / slab / big | scene `hud` |
-| `oneui-native` | grid / card / ring | font + title |
+| `radial-menu` | radial / ring / ring | scene `art.py` (ring_arc, ring_digits) |
+| `e-ink-paper` | single-list / card / steps (light) | scene `art.py` |
+| `industrial-hud` | hud / slab / big | scene `art.py` (hazard, bar_segments) |
+| `oneui-native` | single-list / card / ring | scene `art.py`: One UI 9 grouped cards, palette from SecSettings |
+| `memeui` | 4-column grid / card / ring | scene `art.py`: big rounded header, gradient icon tiles, "definitely not MIUI" |
 
 ## Art checks (tests/custom/art_check.h, run by tests/custom/themes.cpp)
 

@@ -100,6 +100,8 @@ struct Theme {
   // Ring activity and install ring: a continuous arc instead of beads; idle
   // shows the hub from home_sel_image.
   bool ring_arc = false;
+  bool hazard = false;    // hazard stripe above the big word of a working poster slab
+  int bar_segments = 0;   // Activity progress bar as N blocks (0 = solid, max 40)
   // Rect in home_sel_image with 11 equal cells "0123456789%": big percent.
   Rect ring_digits;
   // Install ring colours: disc, inner disc, unlit bead.
@@ -207,11 +209,13 @@ inline bool Parse(const std::string& text, Theme* t) {
   std::map<std::string, int*> ints{ { "radius", &t->radius }, { "act_radius", &t->act_radius },
                                     { "rim_width", &t->rim_width }, { "cols", &t->cols },
                                     { "top", &t->top }, { "item_h", &t->item_h },
-                                    { "gap", &t->gap }, { "margin", &t->margin } };
+                                    { "gap", &t->gap }, { "margin", &t->margin },
+                                    { "bar_segments", &t->bar_segments } };
   std::map<std::string, bool*> bools{ { "shadow", &t->shadow }, { "glow", &t->glow },
                                       { "fish", &t->fish }, { "highlight", &t->highlight },
                                       { "activity_image", &t->activity_image },
-                                      { "big_dots", &t->big_dots }, { "ring_arc", &t->ring_arc } };
+                                      { "big_dots", &t->big_dots }, { "ring_arc", &t->ring_arc },
+                                      { "hazard", &t->hazard } };
   std::map<std::string, std::string*> assets{ { "home_image", &t->home_image },
                                               { "home_sel_image", &t->home_sel_image },
                                               { "page_image", &t->page_image }, { "font", &t->font },
@@ -257,7 +261,7 @@ inline bool Parse(const std::string& text, Theme* t) {
       if (!ParseColor(v, c->second)) bad(k, v);
     } else if (auto i = ints.find(k); i != ints.end()) {
       if (!ParseInt(v, k == "cols" || k == "top" || k == "item_h" ? 1 : 0,
-                    k == "top" ? 2200 : k == "item_h" ? 800 : k == "cols" ? 4 : 400, i->second))
+                    k == "top" ? 2200 : k == "item_h" ? 800 : k == "cols" ? 4 : k == "bar_segments" ? 40 : 400, i->second))
         bad(k, v);
     } else if (auto b = bools.find(k); b != bools.end()) {
       if (v == "on" || v == "true" || v == "1") *b->second = true;

@@ -406,10 +406,25 @@ def build(theme_id):
         # Page names on sub pages (theme key name_font).
         build_font(kv, out, 'art.name_font', 'name.png')
         made.append('name.png')
-    if 'art.title' in kv and 'art.scene' not in kv:
+    if 'art.title' in kv and 'art.scene' not in kv and not (out / 'art.py').exists():
         build_title(kv, out)
         made.append('title.png')
-    if 'art.scene' in kv:
+    custom = out / 'art.py'
+    if custom.exists():
+        # A theme's own scene: themes/<id>/art.py defines scene(b, kv, geo,
+        # selected, page) -> PIL image; b is this module (fonts, helpers).
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('theme_art_' + theme_id.replace('-', '_'), custom)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        geo = geometry(out / 'theme.conf')
+        me = sys.modules[__name__]
+        for name, sel, page in (('home.png', False, False), ('home_sel.png', True, False), ('page.png', False, True)):
+            img = mod.scene(me, kv, geo, sel, page)
+            ImageDraw.Draw(img).rectangle([0, 0, W, BAND - 1], fill=(0, 0, 0))
+            save(img, out / name)
+            made.append(name)
+    elif 'art.scene' in kv:
         geo = geometry(out / 'theme.conf')
         save(scene(kv, geo, False, False), out / 'home.png')
         save(scene(kv, geo, True, False), out / 'home_sel.png')
