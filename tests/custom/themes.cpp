@@ -377,6 +377,11 @@ int main(int argc, char** argv) {
   const std::string out = argc > 1 ? argv[1] : "";
   setvbuf(stdout, nullptr, _IOLBF, 0);
   if (!out.empty()) mkdir(out.c_str(), 0755);
+  // Boot runs LoadTheme("default") for the default theme too (its headline
+  // type loads there), and after a saved theme that fails to load.
+  for (const char* c : { "", "default" })
+    assert(theme::BootThemes(c) == std::vector<std::string>{ "default" });
+  assert((theme::BootThemes("brutalist-type") == std::vector<std::string>{ "brutalist-type", "default" }));
   buffer = Surface(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
   ctx = cairo_create(buffer.get());
   ScreenRecoveryUI ui;

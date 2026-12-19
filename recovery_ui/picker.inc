@@ -74,6 +74,14 @@ void ScreenRecoveryUI::DrawThemePicker() {
     gr_color(under.r, under.g, under.b, 40 + 215 * k / theme_picker::kFade);
     gr_fill(theme_picker::kCol[0] - 16, y, theme_picker::kCol[1] + theme_picker::kThumbW + 16, y + 4);
   }
+  // The same fade at the top edge, under the hint line: no half tile cut hard.
+  for (int k = 0; k < theme_picker::kFade; k += 4) {
+    const int y = theme_picker::kTop + k;
+    const int g = t.is_default() ? (y - 400) * 255 / 2000 : 0;
+    const theme::Rgb under = t.is_default() ? theme::Rgb{ g * 18 / 255, g * 10 / 255, g * 9 / 255 } : bg;
+    gr_color(under.r, under.g, under.b, 255 - 215 * k / theme_picker::kFade);
+    gr_fill(theme_picker::kCol[0] - 16, y, theme_picker::kCol[1] + theme_picker::kThumbW + 16, y + 4);
+  }
   // Key-only users: the same hint line as every sub page.
   Col(theme::Readable(t.mute, bg, 5.5));
   DrawTextLine(60, kActivityTop - char_height_ - 16, ui_strings::kKeyHint, false);  // ViewBottom's line

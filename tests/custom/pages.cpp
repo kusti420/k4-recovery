@@ -217,7 +217,7 @@ int main(int argc, char** argv) {
       {"console", {}, {}, {}, 0, false, -1, "tests/custom/fakeroot/ready", true},
       {"startup-touch", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/touch"},
       {"startup-decrypt", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/decrypt", false, true},
-      {"advanced", {"Advanced"}, {"Settings", "Enter fastboot", "Activity logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
+      {"advanced", {"Advanced"}, {"Settings", "Terminal", "Enter fastboot", "Activity logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
       {"settings", {"Settings", "ADB is running until the next boot"}, {"Theme             Brutalist", "Clock             24-hour", "Brightness        80%", "ADB               Off", "Vibrate           On"}, {}, 2},
       {"reboot", {"Reboot"}, {"Reboot system now", "Recovery", "Bootloader", "Power off"}},
       {"back-selected", {"Reboot"}, {"Reboot system now", "Recovery"}, {}, -1},

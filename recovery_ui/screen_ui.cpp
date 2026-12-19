@@ -1543,10 +1543,16 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
 
   // Key-only users get one hint line above the Activity panel (key_nav.h).
   const bool key_hint = menu_ && key_nav::ShowKeyHint(Styled(), menu_->IsMain());
-  const int menu_bottom = key_hint ? bottom - char_height_ - 24 : bottom;
+  // Styled pages: the build lines (version, product) are a quiet footer on
+  // Advanced only, never red text under the header.
+  std::string footer;
+  if (Styled() && menu_ && page_name_ == "Advanced")
+    for (const auto& l : title_lines_) footer += (footer.empty() ? "" : "  |  ") + l;
+  const int foot_h = footer.empty() ? 0 : char_height_ + 16;
+  const int menu_bottom = (key_hint ? bottom - char_height_ - 24 : bottom) - foot_h;
   if (menu_) {
     int x = margin_width_ + kMenuIndent;
-    if (!title_lines_.empty()) {
+    if (!title_lines_.empty() && !Styled()) {
       SetColor(UIElement::INFO);
       y += DrawTextLines(x, y, title_lines_);
     }
@@ -1562,8 +1568,16 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
       // Light themes too: the hint takes the theme's mute, lifted to 4.5:1.
       if (!theme_.is_default()) Col(theme::Readable(theme_.mute, theme_.bg));
       // In the theme's proportional body type when it has one.
-      if (body_font_w_) BText(x, menu_bottom + 8, ui_strings::kKeyHint, false);
-      else DrawTextLine(x, menu_bottom + 8, ui_strings::kKeyHint, false);
+      if (body_font_w_) BText(x, menu_bottom + foot_h + 8, ui_strings::kKeyHint, false);
+      else DrawTextLine(x, menu_bottom + foot_h + 8, ui_strings::kKeyHint, false);
+    }
+    if (!footer.empty()) {
+      SetColor(UIElement::INFO);
+      Col(theme::Readable(theme_.is_default() ? theme::Rgb{ 150, 140, 138 } : theme_.mute, theme_.bg));
+      if (body_font_w_) BText(x, menu_bottom + 8, BFit(footer, ScreenWidth() - 2 * x, TCW()), false);
+      else DrawTextLine(x, menu_bottom + 8, footer, false);
+    }
+    if (key_hint) {
     } else if (!help_message.empty()) {
       y -= MenuItemSpacing();
       y += 12; // Skip horizontal rule and some margin
@@ -1839,6 +1853,8 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
       }
 
       if (redraw) update_progress_locked();
+      // A screenshot request on a page that is not redrawing: one full frame.
+      if (shot_poll_.Due(start, [] { return access(shot_request::kRequest, F_OK) == 0; })) update_screen_locked();
       if (timing) ReportFrame(now() - start - (g_fs.flip - flip_before));
       else FlushFrames();
     }
@@ -1995,10 +2011,13 @@ bool ScreenRecoveryUI::Init(const std::string& locale) {
     if (title_ && fish_) tiles_ = sprite("custom_tiles", 474, 360 * 8);
     g_themed_ui = this;
     // The theme chosen in Advanced -> Theme; the default when it cannot load.
+    // The default theme loads too: its display type (sub page headlines) comes
+    // from LoadTheme("default"); skipped, every sub page showed the title sprite.
     std::string choice;
-    if (tiles_ && ReadSmall(kThemeChoice, &choice)) {
-      choice = android::base::Trim(choice);
-      if (!choice.empty() && choice != "default" && !LoadTheme(choice)) LoadTheme("default");
+    if (tiles_) {
+      if (ReadSmall(kThemeChoice, &choice)) choice = android::base::Trim(choice);
+      for (const auto& id : theme::BootThemes(choice))
+        if (LoadTheme(id)) break;
     }
   }
   error_icon_ = LoadBitmap("icon_error");

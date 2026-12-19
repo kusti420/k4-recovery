@@ -29,6 +29,7 @@
 
 #include "ui.h"
 #include "../../page_hold.h"
+#include "recovery_ui/shot_request.h"
 #include "recovery_ui/theme_picker.h"
 #include "../../theme.h"
 #include "credential_pad.h"
@@ -672,6 +673,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::unique_ptr<Menu> picker_home_;      // home items: the preview draws the theme's home
   bool picker_preview_ = false;            // DrawActivity gives way to the bar
   double picker_fling_v_ = 0, picker_fling_px_ = 0;
+  shot_request::Poll shot_poll_;  // progress thread: serve a waiting screenshot request
   std::map<std::string, std::unique_ptr<GRSurface>> thumbs_;  // decoded once per theme
   GRSurfaceT* PickerThumb(const std::string& id);
   std::vector<int> text_left_, text_adv_;

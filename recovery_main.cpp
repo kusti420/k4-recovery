@@ -501,7 +501,9 @@ int main(int argc, char** argv) {
     device->RemoveMenuItemForAction(Device::ENTER_RESCUE);
   }
 
-  if (get_build_type() != "userdebug") {
+  // "Enable ADB" only opens adbd without a key; when init.rc already did
+  // (ro.adb.secure.recovery=0) the row would offer what is on: hidden.
+  if (get_build_type() != "userdebug" || android::base::GetProperty("ro.adb.secure.recovery", "") == "0") {
     device->RemoveMenuItemForAction(Device::ENABLE_ADB);
   }
 

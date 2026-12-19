@@ -118,6 +118,15 @@ struct Theme {
   bool is_default() const { return id == "default"; }
 };
 
+// Boot: the themes LoadTheme tries in order, the first that loads wins. The
+// saved choice first; the default always ends the list, because only
+// LoadTheme("default") loads the default's own display type (sub page
+// headlines). Without it every default sub page showed the title sprite.
+inline std::vector<std::string> BootThemes(const std::string& choice) {
+  if (choice.empty() || choice == "default") return { "default" };
+  return { choice, "default" };
+}
+
 inline bool ParseInt(const std::string& s, int lo, int hi, int* out) {
   if (s.empty()) return false;
   char* end = nullptr;

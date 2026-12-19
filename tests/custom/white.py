@@ -1,11 +1,11 @@
 """Run only with an active white lease, Android booted. No partition access."""
 from pathlib import Path
 import subprocess as sp
-import re, sys, tempfile, hashlib
+import os, re, sys, tempfile, hashlib
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(root/"tools"))
 from harness_push import push
-serial="LAB_SERIAL"
+serial=os.environ.get("ANDROID_SERIAL") or sys.exit("set ANDROID_SERIAL to the leased phone")
 def shell(cmd):
     return sp.check_output(["adb","-H","127.0.0.1","-P","5037","-s",serial,"shell",cmd],text=True,timeout=12).strip()
 assert shell("getprop ro.product.device")=="a52sxq"
