@@ -25,14 +25,14 @@ prebuilt_etc {
     name: "recovery-theme-dashboard-gauges",
     recovery: true,
     sub_dir: "recovery-themes/dashboard-gauges",
-    srcs: ["dashboard-gauges/font.png", "dashboard-gauges/theme.conf", "dashboard-gauges/title.png"],
+    srcs: ["dashboard-gauges/font.png", "dashboard-gauges/home.png", "dashboard-gauges/home_sel.png", "dashboard-gauges/page.png", "dashboard-gauges/theme.conf"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-dot-matrix",
     recovery: true,
     sub_dir: "recovery-themes/dot-matrix",
-    srcs: ["dot-matrix/font.png", "dot-matrix/theme.conf", "dot-matrix/title.png"],
+    srcs: ["dot-matrix/font.png", "dot-matrix/home.png", "dot-matrix/home_sel.png", "dot-matrix/page.png", "dot-matrix/theme.conf"],
 }
 
 prebuilt_etc {
@@ -60,7 +60,7 @@ prebuilt_etc {
     name: "recovery-theme-ios-sheets",
     recovery: true,
     sub_dir: "recovery-themes/ios-sheets",
-    srcs: ["ios-sheets/font.png", "ios-sheets/theme.conf", "ios-sheets/title.png"],
+    srcs: ["ios-sheets/font.png", "ios-sheets/home.png", "ios-sheets/home_sel.png", "ios-sheets/page.png", "ios-sheets/theme.conf"],
 }
 
 prebuilt_etc {
@@ -74,7 +74,7 @@ prebuilt_etc {
     name: "recovery-theme-minimal-mono",
     recovery: true,
     sub_dir: "recovery-themes/minimal-mono",
-    srcs: ["minimal-mono/font.png", "minimal-mono/theme.conf", "minimal-mono/title.png"],
+    srcs: ["minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/page.png", "minimal-mono/theme.conf"],
 }
 
 prebuilt_etc {
@@ -109,7 +109,7 @@ prebuilt_etc {
     name: "recovery-theme-single-column-list",
     recovery: true,
     sub_dir: "recovery-themes/single-column-list",
-    srcs: ["single-column-list/font.png", "single-column-list/theme.conf"],
+    srcs: ["single-column-list/font.png", "single-column-list/home.png", "single-column-list/home_sel.png", "single-column-list/page.png", "single-column-list/theme.conf"],
 }
 
 prebuilt_etc {
