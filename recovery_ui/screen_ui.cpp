@@ -69,10 +69,12 @@ enum DirectRenderManager {
 };
 
 // Return the current time as a double (including fractions of a second).
+// Monotonic: recovery sets the wall clock years forward once it reads the
+// phone's time offset (clock_fix.h), and no animation or timeout may jump.
 static double now() {
-  struct timeval tv;
-  gettimeofday(&tv, nullptr);
-  return tv.tv_sec + tv.tv_usec / 1000000.0;
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return ts.tv_sec + ts.tv_nsec / 1000000000.0;
 }
 // Wall clock seconds for the drawing code (clock text, progress-file ages, the
 // minute redraw). Host tests define it from their frame counter, so a loaded
@@ -1915,7 +1917,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
         // The stock page with the Activity tile: redraw only when what it shows
         // changed, not every half second (each flip is a frame that can flash).
         next_poll = start + 0.5;
-        const long minute = time(nullptr) / 60;
+        const long minute = ClockStamp();
         if (ActivityChanged(ComputeActivity()) || minute != stock_minute) redraw = true;
         stock_minute = minute;
       }

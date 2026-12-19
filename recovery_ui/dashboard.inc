@@ -28,13 +28,22 @@ bool ScreenRecoveryUI::Styled() const {
          title_ && fish_;
 }
 
+// The status bar's minute, or -1 while the clock is hidden (clock_fix.h): a
+// change of either redraws the bar.
+static long ClockStamp() {
+  return custom_settings::ClockKnown(custom_settings::Current().zone) ? static_cast<long>(wall_now() / 60) : -1;
+}
+
 void ScreenRecoveryUI::DrawStatusBar() {
   time_t t = wall_now();
   tm local{};
   localtime_r(&t, &local);
   char clock[12]{};
-  strftime(clock, sizeof(clock), custom_settings::Current().clock24 ? "%H:%M" : "%I:%M %p", &local);
-  if (!custom_settings::Current().clock24 && clock[0] == '0') clock[0] = ' ';
+  // No clock rather than a wrong one: the time or the phone's zone is unknown.
+  if (custom_settings::ClockKnown(custom_settings::Current().zone)) {
+    strftime(clock, sizeof(clock), custom_settings::Current().clock24 ? "%H:%M" : "%I:%M %p", &local);
+    if (!custom_settings::Current().clock24 && clock[0] == '0') clock[0] = ' ';
+  }
   gr_color(255, 255, 255, 255);
   // Slots from theme.h, clear of the rounded corners (theme::StatusSafe).
   constexpr theme::Rect c = theme::kStatusClock, b = theme::kStatusBattery;
@@ -63,7 +72,7 @@ void ScreenRecoveryUI::DrawStatusBar() {
     }
     gr_color(255, 255, 255, 255);
   }
-  drawn_minute_ = t / 60;
+  drawn_minute_ = ClockStamp();
   if (FishOn()) DrawFish();
 }
 
@@ -695,7 +704,7 @@ bool ScreenRecoveryUI::DrawAnimationFrame(bool install_page) {
     // flash. The sources are a few small tmpfs files and one property.
     anim_poll_at_ = t;
     if (ActivityChanged(ComputeActivity())) return false;
-    if (wall_now() / 60 != drawn_minute_) return false;
+    if (ClockStamp() != drawn_minute_) return false;
     if (console_open_ || (!install_page && theme_.activity == theme::Activity::ConsoleTail)) {
       struct stat st {};
       if (stat(console_log_.c_str(), &st) == 0 && st.st_size != console_size_) return false;
@@ -931,8 +940,7 @@ void ScreenRecoveryUI::DrawConsoleCard() const {
 std::string ScreenRecoveryUI::ConsoleBackgroundKey() {
   const Activity a = ComputeActivity();
   activity_ = a;  // the live parts (dot, bar) follow it between full frames
-  time_t t = wall_now();
-  return theme_.id + "|" + std::to_string(t / 60) + "|" + std::to_string(batt_capacity_) + (charging_ ? "+" : "") + "|" + a.label +
+  return theme_.id + "|" + std::to_string(ClockStamp()) + "|" + std::to_string(batt_capacity_) + (charging_ ? "+" : "") + "|" + a.label +
          "|" + a.detail + "|" + std::to_string(a.percent) + "|" + std::to_string(a.state) + "|" +
          (a.show_percent ? "p" : "") + (a.pulse ? "u" : "") + (a.usb ? "a" : "") + "|" + page_name_;
 }

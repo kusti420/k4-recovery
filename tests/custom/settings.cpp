@@ -94,7 +94,7 @@ static void UnitTests(const std::string& dir) {
   const Settings d;
   // Defaults: ADB open, 24 h clock, stock dim time, nothing saved on exit.
   assert(d.install_awake && d.adb && d.clock24 && d.dim == 120 && d.brightness == 0 && d.theme == "Default" &&
-         d.save_log == kLogOff && d.zone == "UTC" && d.joel);
+         d.save_log == kLogOff && d.zone == kPhoneZone && d.joel);
   // Joel: on by default, joel=0 turns the fish off, junk keeps it on.
   assert(!Parse("joel=0\n").joel && Parse("joel=1\n").joel && Parse("joel=fish\n").joel);
   // Missing file gives defaults.
@@ -115,7 +115,7 @@ static void UnitTests(const std::string& dir) {
   // Garbage and out-of-range values keep defaults, known keys still parse, CRLF ok.
   Settings g = Parse("junk\nzone=Mars\nbrightness=55\ndim=-1\nadb=maybe\nsave_log=7\n"
                      "theme=\nclock24=0\r\nvibrate=on\n#dim=30\nbrightness=abc\n");
-  assert(g.zone == "UTC" && g.brightness == 0 && g.dim == 120 && g.adb && g.save_log == kLogOff &&
+  assert(g.zone == kPhoneZone && g.brightness == 0 && g.dim == 120 && g.adb && g.save_log == kLogOff &&
          g.theme == "Default" && !g.clock24 && g.vibrate);
   // Save to an unwritable place fails cleanly.
   assert(!Save(s, dir + "/no/such/dir/settings"));

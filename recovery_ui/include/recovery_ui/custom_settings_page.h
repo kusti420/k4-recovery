@@ -52,6 +52,30 @@ inline void Apply(RecoveryUI* ui, const Settings& s, bool adb = true) {
   if (adb) SetAdb(s.adb);
 }
 
+// The phone's time and zone (clock_fix.h): from /data when it is mounted,
+// else the /cache copy. Called at start and after every /data mount; the draw
+// thread reads the result and TZ, so both change under the draw lock.
+inline RecoveryUI*& ClockUi() { static RecoveryUI* ui = nullptr; return ui; }
+inline void SyncClock(RecoveryUI* ui, const char* why) {
+  if (!ui) return;
+  ClockUi() = ui;
+  clock_fix::Report r;
+  ui->WithDrawLock([&] {
+    r = clock_fix::Sync();
+    setenv("TZ", ZoneTz(Current().zone), 1);
+    tzset();
+  });
+  const auto& k = clock_fix::Known();
+  LOG(INFO) << "Clock (" << why << "): " << (r.time_set ? "set " + std::to_string(r.before) + " -> " +
+                                                std::to_string(r.after) + " from " + r.time_src
+                                          : k.time_ok ? "right (" + k.time_src + ")" : "unknown")
+            << (r.error.empty() ? "" : ", " + r.error) << "; zone "
+            << (k.zone.empty() ? "unknown" : k.zone + (r.zone_src.empty() ? "" : " from " + r.zone_src));
+}
+
+// After a /data mount (any path: automount, Mount page, unlock).
+inline void SyncClock(const char* why) { SyncClock(ClockUi(), why); }
+
 // At start: /cache only, never /data.
 inline void ApplyAtStart(RecoveryUI* ui) {
   Settings s;
@@ -61,6 +85,7 @@ inline void ApplyAtStart(RecoveryUI* ui) {
   Apply(ui, s, false);
   ThemeAtStart(Current());
   if (!s.adb) SetAdb(false);
+  SyncClock(ui, "start");
 }
 
 inline bool Store(const Settings& s) {
