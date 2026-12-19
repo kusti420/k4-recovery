@@ -272,6 +272,10 @@ void ScreenRecoveryUI::DrawPageHeader(bool back, bool back_selected) {
 }
 
 void ScreenRecoveryUI::DrawDashboard() {
+  // Home art reads activity_ before the panel is drawn (the timeline rail):
+  // the state of this frame, never the last one (one buffer showed the rail
+  // lit, the other dark, flipping every live frame).
+  activity_ = ComputeActivity();
   menu_->SetMenuHeight(9 * (MenuItemHeight() + MenuItemSpacing()));
   if (!theme_.is_default()) return DrawDashboardThemed();
   DrawStatusBar();
@@ -445,6 +449,12 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
   }
   a.usb = android::base::GetProperty("sys.usb.state", "").find("adb") != std::string::npos;
   return a;
+}
+
+bool ScreenRecoveryUI::ActivityChanged(const Activity& a) const {
+  const Activity& b = activity_;
+  return a.label != b.label || a.detail != b.detail || a.percent != b.percent || a.state != b.state ||
+         a.pulse != b.pulse || a.usb != b.usb || a.show_percent != b.show_percent;
 }
 
 // The parts of the Activity panel that move: the breathing dot and the bar
@@ -633,6 +643,7 @@ void ScreenRecoveryUI::DrawHeroRing() {
 }
 
 void ScreenRecoveryUI::DrawInstallHero() {
+  activity_ = ComputeActivity();  // as DrawDashboard: this frame's state
   if (!theme_.is_default()) return DrawInstallThemed();
   DrawHeroRing();
   const int cx = 540, below = 1080 + 300;
@@ -664,12 +675,11 @@ bool ScreenRecoveryUI::DrawAnimationFrame(bool install_page) {
   if (picker_) return anim_drew_ = false, true;
   const double t = now();
   if (t >= anim_poll_at_) {
-    anim_poll_at_ = t + 0.5;
-    const Activity a = ComputeActivity();
-    const Activity& b = activity_;
-    if (a.label != b.label || a.detail != b.detail || a.percent != b.percent || a.state != b.state ||
-        a.pulse != b.pulse || a.usb != b.usb || a.show_percent != b.show_percent)
-      return false;
+    // Every live frame: a live part painted from a stale activity_ (a bar at the
+    // old percent, a pulse that stopped) and then the full frame jumping is a
+    // flash. The sources are a few small tmpfs files and one property.
+    anim_poll_at_ = t;
+    if (ActivityChanged(ComputeActivity())) return false;
     if (time(nullptr) / 60 != drawn_minute_) return false;
     if (console_open_ || (!install_page && theme_.activity == theme::Activity::ConsoleTail)) {
       struct stat st {};
@@ -680,7 +690,9 @@ bool ScreenRecoveryUI::DrawAnimationFrame(bool install_page) {
   if (FishOn()) DrawFish(), anim_drew_ = true;
   if (activity_.state == 1) DrawActivityLive(), anim_drew_ = true;
   const bool ring = theme_.install == theme::Install::Ring || theme_.install == theme::Install::Sheet;
-  if (install_page && ring && progressBarType == INDETERMINATE && current_icon_ != ERROR) DrawHeroRing(), anim_drew_ = true;
+  // The full frame runs the comet whenever the bar is not determinate (also
+  // before the first progress call): so do the live frames, or it jumps.
+  if (install_page && ring && progressBarType != DETERMINATE && current_icon_ != ERROR) DrawHeroRing(), anim_drew_ = true;
   return true;
 }
 
@@ -934,7 +946,6 @@ void ScreenRecoveryUI::ReadConsole(int cols, int line_h) {
 // follows new output, anything else holds the view still while lines arrive.
 void ScreenRecoveryUI::DrawConsole() {
   using namespace style;
-  const double t = now();
   constexpr int kTextX = 64, kTextR = 1028;
   const int cols = std::max(10, (kTextR - kTextX) / std::max(1, mono_w_));
   const int line_h = std::max(1, mono_h_ + 14);
@@ -943,7 +954,9 @@ void ScreenRecoveryUI::DrawConsole() {
   const int top = kPageTop, bottom = kActivityTop - 30;
   const bool themed = !theme_.is_default();
   const theme::Theme& th = theme_;
-  Dot(64, top + 25, 8, console_px_ > 0 ? kIdle : kGood, 100 + Breath(t) * 155 / 255);
+  // Steady: the console card is drawn only on full frames, so a breathing dot
+  // showed one phase in each buffer and blinked at the flip rate (fights.cpp).
+  Dot(64, top + 25, 8, console_px_ > 0 ? kIdle : kGood, 200);
   const std::string hint = std::string(console_px_ > 0 ? "Paused" : "Following") + "  Vol/Power";
   Color(kAccentSoft);
   if (themed) Color(th.accent2);

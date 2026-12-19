@@ -190,6 +190,7 @@ struct ScreenRecoveryUI {
     bool show_percent = false, pulse = false, usb = false;
   };
   Activity ComputeActivity();
+  bool ActivityChanged(const Activity& a) const;
   void DrawActivityLive();
   void DrawHeroRing();
   void DrawFish();

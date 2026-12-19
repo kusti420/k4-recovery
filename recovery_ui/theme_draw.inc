@@ -719,8 +719,12 @@ void ScreenRecoveryUI::DrawActivityThemed() {
       break;
     }
   }
+  // Every style the live frames animate is drawn by the full frame the same
+  // way, or the two buffers disagree and the part flashes at the flip rate
+  // (tests/custom/fights.cpp: the console-tail cursor, the status bar pulse).
   if (act_style_ == theme::Activity::Card || act_style_ == theme::Activity::Sheet ||
-      act_style_ == theme::Activity::Slab)
+      act_style_ == theme::Activity::Slab ||
+      ((act_style_ == theme::Activity::ConsoleTail || act_style_ == theme::Activity::Statusbar) && activity_.state == 1))
     DrawActivityLiveThemed();
   // The console button inside the panel, also its touch target.
   if (!act_home_ && theme::PageBar(t)) {
@@ -761,6 +765,15 @@ void ScreenRecoveryUI::DrawRingLive() {
     // Continuous arc: 180 overlapping dots on a track; nothing lit while idle.
     const int n = 180, lit = n * a.percent / 100, head = static_cast<int64_t>(now() * 90) % n;
     const theme::Rgb tint = StateTint(t, a.state == 0 ? 1 : a.state);
+    // Track first, 2 px wider than the dots: their antialiased rims otherwise
+    // keep a red fringe from where the pulse head was in this buffer's last
+    // frame, and the two buffers show different fringes (fights.cpp).
+    for (int i = 0; i < n && (a.state != 0 || a.pulse); i += 2) {
+      const double ang = -M_PI / 2 + 2 * M_PI * i / n;
+      const int px = ring_.cx + static_cast<int>(ring_.r * std::cos(ang)), py = ring_.cy + static_cast<int>(ring_.r * std::sin(ang));
+      if (t.activity_image) Patch(px - 17, py - 17, px + 17, py + 17, t.act);  // the art itself under the track
+      else Dot(px, py, 17, t.hero_off);
+    }
     for (int i = 0; i < n; ++i) {
       const double ang = -M_PI / 2 + 2 * M_PI * i / n;
       const int bx = ring_.cx + static_cast<int>(ring_.r * std::cos(ang));

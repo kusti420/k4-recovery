@@ -1760,48 +1760,43 @@ void ScreenRecoveryUI::BattMonitorThreadLoop() {
   bool is_first_call = true;
 
   while (!batt_monitor_thread_stopped_) {
-    bool redraw = false;
+    // Read the battery without updateMutex (the first read may retry for up to
+    // 5 s at boot, which froze every other screen writer); draw under it.
+    auto charge_status = static_cast<BatteryStatus>(batt_monitor->getChargeStatus());
+    // Treat unknown status as on charger.
+    bool charging = (charge_status != BatteryStatus::DISCHARGING &&
+                     charge_status != BatteryStatus::NOT_CHARGING &&
+                     charge_status != BatteryStatus::FULL);
+    android::BatteryProperty prop;
+    android::base::Timer t;
+    android::status_t status;
+    while (t.duration() < 5s) {
+      status = batt_monitor->getProperty(android::BATTERY_PROP_CAPACITY, &prop);
+      if (status == android::OK || !is_first_call) {
+        break;
+      }
+      LOG(WARNING) << "Trying again for reinitializing battery info";
+      batt_monitor->init(config.get());
+      std::this_thread::sleep_for(100ms);
+    }
+    is_first_call = false;
+    // If we can't read battery percentage, it may be a device without battery. In this
+    // situation, use 100 as a fake battery percentage.
+    if (status != android::OK) {
+      prop.valueInt64 = 100;
+    }
     {
       std::lock_guard<std::mutex> lg(updateMutex);
-
-      auto charge_status = static_cast<BatteryStatus>(batt_monitor->getChargeStatus());
-      // Treat unknown status as on charger.
-      bool charging = (charge_status != BatteryStatus::DISCHARGING &&
-                       charge_status != BatteryStatus::NOT_CHARGING &&
-                       charge_status != BatteryStatus::FULL);
+      bool redraw = false;
       if (charging_ != charging) {
         charging_ = charging;
         redraw = true;
       }
-
-      android::BatteryProperty prop;
-      android::base::Timer t;
-      android::status_t status;
-      while (t.duration() < 5s) {
-        status = batt_monitor->getProperty(android::BATTERY_PROP_CAPACITY, &prop);
-        if (status == android::OK || !is_first_call) {
-          break;
-        }
-
-        LOG(WARNING) << "Trying again for reinitializing battery info";
-        if (redraw) update_screen_locked();
-        batt_monitor->init(config.get());
-        std::this_thread::sleep_for(100ms);
-      }
-      is_first_call = false;
-
-      // If we can't read battery percentage, it may be a device without battery. In this
-      // situation, use 100 as a fake battery percentage.
-      if (status != android::OK) {
-        prop.valueInt64 = 100;
-      }
-
       int32_t batt_capacity = static_cast<int32_t>(prop.valueInt64);
       if (batt_capacity_ != batt_capacity) {
         batt_capacity_ = batt_capacity;
         redraw = true;
       }
-
       if (redraw) update_screen_locked();
     }
     std::this_thread::sleep_for(5s);
@@ -1810,6 +1805,7 @@ void ScreenRecoveryUI::BattMonitorThreadLoop() {
 
 void ScreenRecoveryUI::ProgressThreadLoop() {
   double next_poll = 0;
+  long stock_minute = 0;
   while (!progress_thread_stopped_) {
     const double interval = FishOn() || activity_.state == 1 ? 1.0 / 24 : 1.0 / animation_fps_;
     double start = now();
@@ -1850,8 +1846,12 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
         }
       }
       if (!animated && show_text && tiles_ && !fastbootd_logo_enabled_ && start >= next_poll) {
+        // The stock page with the Activity tile: redraw only when what it shows
+        // changed, not every half second (each flip is a frame that can flash).
         next_poll = start + 0.5;
-        redraw = true;
+        const long minute = time(nullptr) / 60;
+        if (ActivityChanged(ComputeActivity()) || minute != stock_minute) redraw = true;
+        stock_minute = minute;
       }
       // update the installation animation, if active
       // skip this if we have a text overlay (too expensive to update)
@@ -3059,6 +3059,9 @@ int ScreenRecoveryUI::SetSwCallback(int code, int value) {
   /* detect dual display */
   if (!gr_has_multiple_connectors()) { return -1; }
 
+  // The input thread: the progress thread may be drawing, so one lock for the
+  // blank frame, and both buffers owe a full frame afterwards.
+  std::unique_lock<std::mutex> lk(updateMutex);
   /* turn off all screen */
   gr_fb_blank(true, DirectRenderManager::DRM_INNER);
   gr_fb_blank(true, DirectRenderManager::DRM_OUTER);
@@ -3068,6 +3071,7 @@ int ScreenRecoveryUI::SetSwCallback(int code, int value) {
   /* turn on the screen */
   gr_fb_blank(false, value);
   TimedFlip();
+  full_pending_ = 2;
 
   /* set the retation */
   std::string rotation_str;
@@ -3088,6 +3092,7 @@ int ScreenRecoveryUI::SetSwCallback(int code, int value) {
   } else {  // "ROTATION_NONE" or unknown string
     gr_rotate(GRRotation::NONE);
   }
+  lk.unlock();
   Redraw();
 
   return 0;

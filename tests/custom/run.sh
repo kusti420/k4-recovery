@@ -43,6 +43,10 @@ echo "PASS theme picker: gallery, preview, keys only, cancel restores, draw cost
 g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/joel.cpp -o "$work/joel" $(pkg-config --cflags --libs cairo)
 "$work/joel"
 echo "PASS Joel off: no fish, no fish frames"
+g++ -fno-rtti -Irecovery_ui/include -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/fights.cpp -o "$work/fights" $(pkg-config --cflags --libs cairo)
+# FIGHTS_OUT=dir keeps the live/full pair of every fight found.
+"$work/fights" $(cd themes && ls -d */ | tr -d / | grep -v '^$')
+echo "PASS no fights: every live frame on a two-flip-old buffer equals the full frame of that instant"
 python3 -I tests/custom/theme_pngs.py
 echo "PASS theme images load in minui"
 g++ -fno-rtti -Irecovery_ui/include -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/themes.cpp -o "$work/themes" $(pkg-config --cflags --libs cairo)
