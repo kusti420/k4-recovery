@@ -757,9 +757,9 @@ void ScreenRecoveryUI::DrawHighlightBar(int x, int y, int width, int height) con
     // Same box as the stock bar, so touch rows and key paging are unchanged.
     // A selected destructive item (format / wipe / erase) is drawn in red.
     bool danger = false;
-    if (auto* text = dynamic_cast<const TextMenu*>(menu_.get());
-        text && menu_->selection() >= 0 && static_cast<size_t>(menu_->selection()) < text->ItemsCount()) {
-      std::string l = text->TextItem(menu_->selection());
+    if (menu_ && menu_->selection() >= 0 &&
+        static_cast<size_t>(menu_->selection()) < menu_->ItemsCount()) {
+      std::string l = menu_->TextItem(menu_->selection());
       std::transform(l.begin(), l.end(), l.begin(), ::tolower);
       danger = l.find("format") != std::string::npos || l.find("wipe") != std::string::npos ||
                l.find("erase") != std::string::npos;

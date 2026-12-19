@@ -111,6 +111,8 @@ class Menu {
   virtual size_t ItemsCount() const = 0;
   virtual bool IsMain() const = 0;
   virtual bool IsDashboard() const { return false; }
+  // Text of an item, empty for menus without text items (no RTTI on device).
+  virtual std::string TextItem(size_t /* index */) const { return {}; }
   virtual void SetMenuHeight(int height) = 0;
 
  protected:
@@ -170,7 +172,7 @@ class TextMenu : public Menu {
   //                                 /cache/recovery/last_log.2
   //                                 ...
   const std::vector<std::string>& text_headers() const;
-  std::string TextItem(size_t index) const;
+  std::string TextItem(size_t index) const override;
 
   // Checks if the menu items fit vertically on the screen. Returns true and set the
   // |cur_selection_str| if the items exceed the screen limit.
