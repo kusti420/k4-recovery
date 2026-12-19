@@ -7,7 +7,15 @@
 #include <utility>
 #include <vector>
 
+// Theme engine API (screen_ui.cpp); weak so builds without it still link.
+// ApplyTheme("") reloads the stored choice; any other id applies and stores it.
+std::vector<std::string> ThemeList() __attribute__((weak));
+bool ApplyTheme(const std::string& name) __attribute__((weak));
+std::string CurrentTheme() __attribute__((weak));
+
 namespace custom_settings {
+
+
 
 constexpr const char* kFile = "/cache/recovery/settings";
 
@@ -39,6 +47,8 @@ struct Settings {
   int brightness = 0;  // 0 = device default (ro.recovery.ui.brightness_normal_percent)
   int dim = 120;
   bool vibrate = false;
+  // Shown on the Theme row only. The theme lives in /cache/recovery/theme,
+  // owned by the theme engine; it is never read from or written to this file.
   std::string theme = "Default";
   bool adb = true;
   bool sideload_reboot = false;
@@ -47,10 +57,34 @@ struct Settings {
   int save_log = kLogOff;
   bool operator==(const Settings& o) const {
     return zone == o.zone && clock24 == o.clock24 && brightness == o.brightness && dim == o.dim &&
-           vibrate == o.vibrate && theme == o.theme && adb == o.adb &&
+           vibrate == o.vibrate && adb == o.adb &&
            sideload_reboot == o.sideload_reboot && install_awake == o.install_awake && verbose == o.verbose && save_log == o.save_log;
   }
 };
+
+inline std::string ShownTheme() { return CurrentTheme ? CurrentTheme() : "Default"; }
+
+inline std::string NextTheme(const std::string& cur) {
+  if (!ThemeList) return "Default";
+  std::vector<std::string> list = ThemeList();
+  if (list.empty()) return "Default";
+  for (size_t i = 0; i < list.size(); ++i)
+    if (list[i] == cur) return list[(i + 1) % list.size()];
+  return list[0];
+}
+
+// Theme row: step to the next theme and store it through the engine.
+inline void StepTheme(Settings& s) {
+  s.theme = NextTheme(ShownTheme());
+  if (ApplyTheme && s.theme != "Default") ApplyTheme(s.theme);
+  s.theme = ShownTheme();
+}
+
+// At start, once /cache is mounted: load whatever theme was picked last.
+inline void ThemeAtStart(Settings& s) {
+  if (ApplyTheme) ApplyTheme("");
+  s.theme = ShownTheme();
+}
 
 inline const char* ZoneTz(const std::string& name) {
   for (auto& z : kZones)
@@ -96,8 +130,7 @@ inline Settings Parse(const std::string& text) {
     else if (k == "brightness") s.brightness = v == "0" ? 0 : ParseChoice(v, kBrightness, d.brightness);
     else if (k == "dim") s.dim = ParseChoice(v, kDim, d.dim);
     else if (k == "vibrate") s.vibrate = ParseBool(v, d.vibrate);
-    else if (k == "theme") {
-      if (!v.empty() && v.size() < 64 && v.find_first_of("\n=") == std::string::npos) s.theme = v;
+    else if (k == "theme") {  // old files: ignored, see Settings::theme
     } else if (k == "adb") s.adb = ParseBool(v, d.adb);
     else if (k == "sideload_reboot") s.sideload_reboot = ParseBool(v, d.sideload_reboot);
     else if (k == "install_awake") s.install_awake = ParseBool(v, d.install_awake);
@@ -118,7 +151,6 @@ inline std::string Serialize(const Settings& s) {
   out += "brightness=" + std::to_string(s.brightness) + "\n";
   out += "dim=" + std::to_string(s.dim) + "\n";
   out += std::string("vibrate=") + b(s.vibrate) + "\n";
-  out += "theme=" + s.theme + "\n";
   out += std::string("adb=") + b(s.adb) + "\n";
   out += std::string("sideload_reboot=") + b(s.sideload_reboot) + "\n";
   out += std::string("install_awake=") + b(s.install_awake) + "\n";

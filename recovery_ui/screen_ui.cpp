@@ -1091,14 +1091,14 @@ std::vector<std::string> ThemeList() {
     for (const auto& t : g_themed_ui->ThemeList()) ids.push_back(t.first);
   return ids;
 }
-// Settings calls this at start, right after it mounts /cache, with its stored
-// name; "Default" (or nothing) there means "never set in Settings", so the
-// choice from Advanced -> Theme is read again now that /cache is up. Callers
-// must not hold updateMutex.
+// /cache/recovery/theme is the only store. "" reloads it (Settings calls that
+// at start, right after it mounts /cache); any other id is applied and stored.
+// Callers must not hold updateMutex.
 bool ApplyTheme(const std::string& name) {
   if (!g_themed_ui) return false;
   std::string id = name;
-  if (id.empty() || id == "Default" || id == "default") {
+  if (id == "Default") id = "default";
+  if (id.empty()) {
     std::string choice;
     id = ReadSmall(kThemeChoice, &choice) ? android::base::Trim(choice) : "default";
     if (id.empty()) id = "default";

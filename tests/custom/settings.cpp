@@ -10,6 +10,30 @@
 
 using namespace custom_settings;
 
+// Host stand-in for the theme engine, with the same store rule as
+// screen_ui.cpp: /cache/recovery/theme (here g_choice) is the only copy.
+static std::string g_choice, g_current = "default";
+static std::string ReadChoice() {
+  FILE* f = fopen(g_choice.c_str(), "r");
+  if (!f) return "default";
+  char b[64] = {};
+  if (!fgets(b, sizeof(b), f)) b[0] = 0;
+  fclose(f);
+  std::string id(b);
+  while (!id.empty() && (id.back() == '\n' || id.back() == ' ')) id.pop_back();
+  return id.empty() ? "default" : id;
+}
+std::vector<std::string> ThemeList() { return { "default", "retro-crt", "e-ink-paper", "terminal-cli" }; }
+bool ApplyTheme(const std::string& name) {
+  if (name.empty()) { g_current = ReadChoice(); return true; }
+  g_current = name == "Default" ? "default" : name;
+  FILE* f = fopen(g_choice.c_str(), "w");
+  fprintf(f, "%s\n", g_current.c_str());
+  fclose(f);
+  return true;
+}
+std::string CurrentTheme() { return g_current; }
+
 static std::string Read(const std::string& path) {
   std::string s;
   FILE* f = fopen(path.c_str(), "r");
@@ -19,6 +43,48 @@ static std::string Read(const std::string& path) {
   while ((n = fread(buf, 1, sizeof(buf), f)) > 0) s.append(buf, n);
   fclose(f);
   return s;
+}
+
+// Pick in Settings, then in Advanced -> Theme (or the reverse), reboot: the last pick wins.
+static void ThemeStoreTests(const std::string& dir) {
+  g_choice = dir + "/theme";
+  const std::string file = dir + "/settings-theme";
+  remove(g_choice.c_str());
+  auto reboot = [&] {
+    g_current = "default";
+    Settings s = Load(file);  // what ApplyAtStart reads once /cache is mounted
+    ThemeAtStart(s);
+    return s;
+  };
+  // Settings first, Advanced last.
+  Settings s = Load(file);
+  StepTheme(s);                       // default -> retro-crt
+  assert(s.theme == "retro-crt" && Save(s, file));
+  ApplyTheme("terminal-cli");         // Advanced -> Theme
+  Settings b = reboot();
+  assert(g_current == "terminal-cli" && b.theme == "terminal-cli");
+  // Advanced first, Settings last.
+  ApplyTheme("e-ink-paper");
+  s = Load(file);
+  s.theme = ShownTheme();
+  StepTheme(s);                       // e-ink-paper -> terminal-cli
+  assert(s.theme == "terminal-cli" && Save(s, file));
+  ApplyTheme("retro-crt");
+  s = Load(file);
+  StepTheme(s);                       // retro-crt -> e-ink-paper
+  assert(Save(s, file));
+  b = reboot();
+  assert(g_current == "e-ink-paper" && b.theme == "e-ink-paper");
+  // The settings file never carries the theme; an old file's theme= is ignored.
+  assert(Read(file).find("theme") == std::string::npos);
+  FILE* f = fopen(file.c_str(), "a");
+  fputs("theme=retro-crt\n", f);
+  fclose(f);
+  b = reboot();
+  assert(g_current == "e-ink-paper");
+  remove(file.c_str());
+  remove(g_choice.c_str());
+  g_current = "default";
 }
 
 static void UnitTests(const std::string& dir) {
@@ -103,6 +169,7 @@ static void Render(ScreenRecoveryUI& ui, const std::vector<std::string>& items, 
 int main(int argc, char** argv) {
   assert(argc > 2);
   UnitTests(argv[1]);
+  ThemeStoreTests(argv[1]);
   Surface buffer(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
   ctx = cairo_create(buffer.get());
   ScreenRecoveryUI ui;
