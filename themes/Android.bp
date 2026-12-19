@@ -39,7 +39,7 @@ prebuilt_etc {
     name: "recovery-theme-e-ink-paper",
     recovery: true,
     sub_dir: "recovery-themes/e-ink-paper",
-    srcs: ["e-ink-paper/font.png", "e-ink-paper/home.png", "e-ink-paper/home_sel.png", "e-ink-paper/name.png", "e-ink-paper/page.png", "e-ink-paper/theme.conf", "e-ink-paper/thumb.png", "e-ink-paper/title.png"],
+    srcs: ["e-ink-paper/body.metrics", "e-ink-paper/body.png", "e-ink-paper/font.png", "e-ink-paper/home.png", "e-ink-paper/home_sel.png", "e-ink-paper/name.png", "e-ink-paper/page.png", "e-ink-paper/theme.conf", "e-ink-paper/thumb.png", "e-ink-paper/title.png"],
 }
 
 prebuilt_etc {

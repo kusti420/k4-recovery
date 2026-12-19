@@ -1,42 +1,47 @@
-"""Paper: a printed table of contents. Serif title, a heavy rule, eight rows
-with an empty tick box and a page number, hairlines between them, then the
-activity as plain prose under a rule and a solid black console bar."""
+"""Paper: a letterpress title page printed in two inks, black and vermilion.
+A huge serif "Recovery" over a heavy vermilion rule, then a table of
+contents: roman chapter numerals, dot leaders and page numbers. The selected
+chapter is printed in reverse, paper on solid black."""
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/themes'))
+import art_b as A  # noqa: E402
+
+SERIF = 'Noto Serif,serif'
+PAPER, INK, RED, MUTE = '#ecebe4', '#1a1a1a', '#b42a14', '#555555'
+ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII']
 
 
-def scene(b, kv, geo, selected, page):
-    from PIL import Image, ImageDraw
-    bg, ink, mute = b.rgb(kv['bg']), b.rgb(kv['ink']), b.rgb(kv['mute'])
-    hair = (190, 188, 178)
-    img = Image.new('RGB', (b.W, b.H), bg)
-    d = ImageDraw.Draw(img)
-    tf, sf = b.font('Noto Serif', 112, True), b.font('Noto Serif', 40)
-    sub = 'Galaxy A52s 5G — a52sxq'
-    if page:
-        # Sub pages: the engine draws the page name (page_title = name) and the rule.
-        return img
-    d.text((60, 176), 'Recovery', font=tf, fill=ink)
-    d.text((62, 318), sub, font=sf, fill=mute)
-    d.rectangle([60, 382, 1020, 385], fill=ink)
-    lf, pf = b.font('Noto Serif', 58), b.font('Noto Serif', 34)
-    for i, (x, y, w, h) in enumerate(geo['items']):
-        cy = y + h // 2
-        if selected:
-            d.rectangle([x, y, x + w - 1, y + h - 1], fill=b.rgb(kv['sel']))
-        box = [x + 6, cy - 30, x + 66, cy + 30]
-        if selected:
-            d.rectangle(box, fill=ink)
-            d.line([x + 18, cy, x + 32, cy + 15, x + 55, cy - 16], fill=bg, width=7)
-        else:
-            d.rectangle(box, outline=ink, width=4)
-        d.text((x + 110, cy - 42), b.LABELS[i], font=lf, fill=ink)
-        pn = 'p.%d' % (i + 1)
-        d.text((x + w - 8 - pf.getlength(pn), cy - 20), pn, font=pf, fill=mute)
-        d.line([x, y + h + 4, x + w, y + h + 4], fill=hair, width=2)
-    ax, ay, aw, ah = geo['activity']
-    d.rectangle([60, ay - 3, 1020, ay - 1], fill=ink)
-    cx, cy, cw, ch = geo['console']
-    d.rectangle([cx, cy, cx + cw - 1, cy + ch - 1], fill=ink)
-    cf = b.font('Noto Serif', 52)
-    s = 'Open console'
-    d.text((cx + (cw - cf.getlength(s)) / 2, cy + ch / 2 - 38), s, font=cf, fill=bg)
-    return img
+def scene(b, kv, geo, sel, page):
+    from PIL import Image
+    o = [A.R(0, 0, A.W, A.H, PAPER)]
+    if not page:
+        o += [A.T(52, 372, 'Recovery', INK, 196, 700, font=SERIF, ls=-6),
+              A.R(60, 404, 960, 10, RED),
+              A.T(60, 462, 'A FIELD MANUAL FOR THE GALAXY A52s 5G', RED, 30, 700, font=SERIF, ls=4)]
+        for i, a in enumerate(A.A):
+            x, y, w, h = geo['items'][i]
+            cy = y + h / 2
+            if sel:
+                o.append(A.R(x, y, w, h, INK))
+            fg = PAPER if sel else INK
+            num = '#ff6a4d' if sel else RED
+            o += [A.T(x + 104, cy + 17, ROMAN[i], num, 42, 700, 'end', SERIF),
+                  A.T(x + 136, cy + 24, a, fg, 68, 400, font=SERIF)]
+            lw = b.font('Noto Serif', 68).getlength(a)
+            o.append(f'<line x1="{x + 136 + lw + 24:.0f}" y1="{cy + 20}" x2="{x + w - 90}" y2="{cy + 20}" stroke="{fg}" '
+                     f'stroke-width="5" stroke-dasharray="1 14" stroke-linecap="round" opacity=".55"/>')
+            o.append(A.T(x + w - 24, cy + 20, str(i + 1), fg, 48, 400, 'end', SERIF))
+            if not sel:
+                o.append(A.L(x, y + h + 4, x + w, y + h + 4, '#c8c6ba', 2))
+        ax, ay, aw, ah = geo['activity']
+        o.append(A.R(60, ay - 6, 960, 6, INK))
+        x, y, w, h = geo['console']
+        o += [A.R(x, y, w, h, INK), A.R(x, y, 18, h, RED),
+              A.T(x + w / 2, y + h / 2 + 18, 'Open the console  →', PAPER, 52, 400, 'middle', SERIF)]
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / 's.png'
+        A.render(o, p)
+        return Image.open(p).convert('RGB')
