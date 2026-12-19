@@ -399,7 +399,7 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
         a.label = op_.kind() == operation::Kind::kInstall ? "Install complete" : op_.detail();
         a.detail = op_.name();
         a.percent = 100;
-        a.show_percent = true;
+        a.show_percent = op_.measured();
         a.state = 2;
       } else if (phase == operation::Phase::kRunning) {
         a.label = op_.kind() == operation::Kind::kWipe ? "Wiping" : "Working";

@@ -1,8 +1,10 @@
 # trace v1: SYNTHETIC: a data wipe (wipe_data.cpp: INDETERMINATE + ERASING), then an adb push of
 # three files less than 2 s apart (adbd sums them), then idle.
+0.0000 op Begin wipe
 0.0000 ui SetBackground ERASING
 0.0100 ui SetProgressType INDETERMINATE
 0.0200 ui Print -- Wiping data...
+2.9990 op End 1
 3.0000 ui Print Data wipe complete.
 3.0100 ui SetProgressType EMPTY
 3.0200 ui SetBackground NO_COMMAND

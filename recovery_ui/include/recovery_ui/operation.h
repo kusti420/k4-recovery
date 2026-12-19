@@ -26,7 +26,7 @@ class Machine {
   bool Begin(Kind kind, const std::string& name, double t) {
     if (phase_ == Phase::kRunning) return false;
     phase_ = Phase::kRunning, kind_ = kind, name_ = name, step_.clear(), detail_.clear();
-    percent_ = 0, since_ = t;
+    percent_ = 0, since_ = t, measured_ = false;
     return true;
   }
   bool Step(const std::string& text) {
@@ -38,6 +38,7 @@ class Machine {
   bool Progress(int raw) {
     if (phase_ != Phase::kRunning) return false;
     percent_ = std::max(percent_, std::clamp(raw, 0, 99));
+    measured_ = true;
     return true;
   }
   bool End(bool ok, const std::string& detail, double t) {
@@ -54,6 +55,9 @@ class Machine {
   Phase phase() const { return phase_; }
   Kind kind() const { return kind_; }
   int percent() const { return percent_; }
+  // It reported progress: its result shows a percent too (a wipe without one
+  // shows none, so the panel does not grow a percent for its last seconds).
+  bool measured() const { return measured_; }
   const std::string& name() const { return name_; }
   const std::string& step() const { return step_; }
   const std::string& detail() const { return detail_; }
@@ -64,6 +68,7 @@ class Machine {
   std::string name_, step_, detail_;
   int percent_ = 0;
   double since_ = 0;
+  bool measured_ = false;
 };
 
 }  // namespace operation

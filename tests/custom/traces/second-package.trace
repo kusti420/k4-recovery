@@ -1,4 +1,4 @@
-# trace v1: PLANTED (not a real install). The real 230 stream up to the boot image, then the keep-kernel
+# trace v1: SYNTHETIC (was the planted flip before operation.h: it must stay quiet now). The real 230 stream up to the boot image, then the keep-kernel
 # step running the kernel package's own updater on the same pipe (progress 0.9 0, set_progress 1: 100%),
 # and a second package right after the first (a command file with two packages): the type resets,
 # a new verification scope opens at 0 and the package ends at 100 within 3 s (100 -> 0 -> 100).

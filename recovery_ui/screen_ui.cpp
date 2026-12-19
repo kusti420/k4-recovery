@@ -1794,11 +1794,15 @@ void ScreenRecoveryUI::update_screen_locked() {
 
 // Updates only the progress bar, if possible, otherwise redraws the screen.
 // Should only be called with updateMutex locked.
-void ScreenRecoveryUI::update_progress_locked() {
-  // The installer's raw percent over its scopes (it falls when a new scope
-  // opens): the operation shows it only rising (operation.h).
+// The installer's raw percent over its scopes (it falls when a new scope
+// opens): the operation shows it only rising (operation.h).
+void ScreenRecoveryUI::FeedOperationProgress() {
   if (progressBarType == DETERMINATE)
     op_.Progress(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100));
+}
+
+void ScreenRecoveryUI::update_progress_locked() {
+  FeedOperationProgress();
   // Styled pages carry the Activity panel, which must follow the progress too,
   // but only a change in the shown percent is worth a full redraw.
   if (Styled() && (show_text || max_stage == -1)) {

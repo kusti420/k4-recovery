@@ -8,7 +8,7 @@ set -euo pipefail
 src=${1:-recovery_ui/screen_ui.cpp}
 body() { awk -v s="^void ScreenRecoveryUI::$1\\\\(" '$0 ~ s {on=1} on {print} on && /^}/ {exit}' "$src"; }
 {
-  for f in SetBackground SetProgressType ShowProgress SetProgress; do body "$f"; done
+  for f in FeedOperationProgress SetBackground SetProgressType ShowProgress SetProgress; do body "$f"; done
   # PrintV up to the text buffer part (the screen text itself is not replayed).
   awk '/^void ScreenRecoveryUI::PrintV\(/ {on=1} on && /^  if \(text_rows_ > 0/ {print "}"; exit} on {print}' "$src"
   echo 'void TimedAdvance() {'

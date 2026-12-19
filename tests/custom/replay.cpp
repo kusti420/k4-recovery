@@ -46,7 +46,7 @@ struct ReplayUI : ScreenRecoveryUI {
   Surface progress_bar_empty_ = load("res-xxhdpi/images/progress_empty.png");
   double progressScopeTime = 0, progressScopeDuration = 0;
   bool text_shown = false;  // ShowText: the LOG page instead of the install page
-  void update_progress_locked() {}
+  void update_progress_locked() { FeedOperationProgress(); }
   void update_screen_locked() {}
 #include "screen_progress.inc"
   void Print(const char* fmt, ...) {
@@ -130,12 +130,19 @@ static void Apply(ReplayUI& ui, const Event& e) {
     }
     const auto old = sideload_status::Parse(line, wall_now());
     if (old.state == "Done" || old.state == "Failed") sideload_status::Clear(ui.sideload_path_.c_str());
+    // install.cpp at the same point: the install operation begins (operation.h).
+    ui.op_.Begin(operation::Kind::kInstall, "package.zip", now());
   } else if (e.src == "side") {
     std::istringstream in(e.args);
     sideload_status::Status s;
     s.state = e.cmd;
     in >> s.done >> s.total >> s.name;
     sideload_status::Write(s, ui.sideload_path_.c_str(), wall_now());
+    // install.cpp writes the result and ends the operation together.
+    if (s.state == "Done" || s.state == "Failed") ui.op_.End(s.state == "Done", s.state, now());
+  } else if (e.src == "op") {  // BeginOperation / EndOperation (wipe_data.cpp, wipe_device.cpp, flash, backup)
+    if (e.cmd == "Begin") ui.op_.Begin(e.args == "wipe" ? operation::Kind::kWipe : e.args == "install" ? operation::Kind::kInstall : operation::Kind::kTask, e.args, now());
+    else if (e.cmd == "End") ui.op_.End(e.args == "1", e.args, now());
   } else if (e.src == "file") {  // e.g. "file harness.progress <line>": a progress file the panel reads
     const std::string& name = e.cmd, &body = e.args;
     const std::string path = ui.tmp_dir_ + "/" + name;

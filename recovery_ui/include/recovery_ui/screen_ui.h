@@ -758,6 +758,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
 
   ProgressType progressBarType;
   std::string sideload_path_ = "/tmp/sideload.progress";  // sideload_status::Path()
+  void FeedOperationProgress();
   operation::Machine op_;  // the running install or wipe: the Activity panel renders it (operation.h)
   std::string first_error_;  // first error line printed since the install started
   std::string last_step_;  // newest printed line, shown in the Activity panel
