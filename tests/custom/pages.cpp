@@ -6,6 +6,7 @@
 #include <vector>
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "theme_host.h"
+#include "corner_check.h"
 
 // font_menu.png is 2592x96: 48 px glyphs. MenuItemPadding() = char height, spacing 8.
 constexpr int kCharH = 48, kPad = kCharH, kSpacing = 8, kItemH = kCharH + 2 * kPad;
@@ -199,6 +200,12 @@ int main(int argc, char** argv) {
         ++overflow;
       }
     }
+    {
+      auto targets = corners::PageTargets();
+      for (size_t i = p.console ? 3 : 2; i < cards.size(); ++i)
+        targets.push_back({ "row", { cards[i].l, cards[i].t, cards[i].r - cards[i].l, cards[i].b - cards[i].t } });
+      corners::Check(ui, buffer.get(), id, std::string("pages-") + p.name, targets, true);
+    }
     cairo_surface_flush(buffer.get());
     auto data = cairo_image_surface_get_data(buffer.get());
     for (int y = 32; y < 88; y++)
@@ -211,5 +218,9 @@ int main(int argc, char** argv) {
   }
   }
   assert(!overflow);
+  if (corners::hits) {
+    fprintf(stderr, "%ld boxes in the rounded corners or the camera hole\n", corners::hits);
+    abort();
+  }
   cairo_destroy(ctx);
 }

@@ -58,7 +58,7 @@ def geometry(conf_path):
         tmp = tempfile.TemporaryDirectory()
         atexit.register(tmp.cleanup)
         out = Path(tmp.name) / 'themes'
-        subprocess.run(['g++', '-fno-rtti', '-std=c++17', str(ROOT / 'tests/custom/themes.cpp'), '-o', str(out)]
+        subprocess.run(['g++', '-fno-rtti', '-std=c++17', '-I' + str(ROOT / 'recovery_ui/include'), str(ROOT / 'tests/custom/themes.cpp'), '-o', str(out)]
                        + subprocess.run(['pkg-config', '--cflags', '--libs', 'cairo'], capture_output=True,
                                         text=True, check=True).stdout.split(), check=True)
         _geometry_bin = out
@@ -301,9 +301,10 @@ def scene(kv, geo, selected, page):
         f = font(kv.get('art.label_font', 'Inter'), 42, True)
         s = label('Console >')
         if kind == 'brutalist':
-            d.rectangle([0, cy, W, cy + ch], fill=(255, 255, 255))
+            # The band is the button: its box, clear of the rounded corners.
+            d.rectangle([cx, cy, cx + cw - 1, cy + ch - 1], fill=(255, 255, 255))
             fb = font(kv.get('art.label_font', 'Inter'), 80, True)
-            d.text((40, cy + (ch - 80) / 2 - 14), 'CONSOLE →', font=fb, fill=(0, 0, 0))
+            d.text((cx + 16, cy + (ch - 80) / 2 - 14), 'CONSOLE →', font=fb, fill=(0, 0, 0))
         else:
             c = (255, 43, 214) if kind == 'synthwave' else rgb('#ffb000') if kind == 'crt' else (255, 255, 255)
             fillc = {'stack': (34, 34, 34)}.get(kind)

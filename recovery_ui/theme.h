@@ -3,6 +3,7 @@
 // RTTI, no allocation-heavy parsing: a bad file falls back to the default.
 // See docs/THEMES.md for the format.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -269,6 +270,47 @@ struct Geometry {
 constexpr Rect kCamera{ 506, 26, 68, 68 };
 constexpr int kStatusBand = 146;
 
+// ---- Safe area: the panel's rounded corners and the camera hole.
+// The A52s overlay (framework rounded_corner_radius_top/_bottom) gives 28 dp at
+// 450 dpi = 79 px; config_mainBuiltInDisplayCutout is a 9.9 dp circle centred
+// 21.33 dp below the top edge = r 28 px at (540, 60). Text, icons and tap
+// targets stay inside the rounded rectangle (corner radius plus kSafeMargin)
+// and off the hole; backgrounds may still fill to the edge.
+constexpr int kCornerRadius = 79, kSafeMargin = 8, kSafeR = kCornerRadius + kSafeMargin;
+constexpr int kCutoutX = 540, kCutoutY = 60, kCutoutR = 28 + 4;
+// Is the pixel (px, py) inside the safe rounded rectangle?
+inline bool SafePoint(int px, int py) {
+  const int cx = px < kSafeR ? kSafeR : px >= 1080 - kSafeR ? 1080 - kSafeR : -1;
+  const int cy = py < kSafeR ? kSafeR : py >= 2400 - kSafeR ? 2400 - kSafeR : -1;
+  if (px < 0 || py < 0 || px >= 1080 || py >= 2400) return false;
+  if (cx < 0 || cy < 0) return true;
+  // Pixel centre against the arc.
+  const double dx = px + .5 - cx, dy = py + .5 - cy;
+  return dx * dx + dy * dy <= double(kSafeR) * kSafeR;
+}
+// Horizontal room a row needs on each side at y so that nothing sits in a corner.
+inline int SafeInset(int y) {
+  const int d = y < kSafeR ? kSafeR - y : y >= 2400 - kSafeR ? y - (2400 - kSafeR) + 1 : 0;
+  if (!d) return 0;
+  if (d >= kSafeR) return kSafeR;
+  return kSafeR - static_cast<int>(std::sqrt(double(kSafeR) * kSafeR - double(d) * d));
+}
+// A box (any drawn text, icon or target) is clear of both corners and the hole.
+inline bool SafeBox(const Rect& r) {
+  if (r.empty()) return true;
+  const int l = r.x, t = r.y, rr = r.x + r.w - 1, b = r.y + r.h - 1;
+  if (!SafePoint(l, t) || !SafePoint(rr, t) || !SafePoint(l, b) || !SafePoint(rr, b)) return false;
+  const int nx = std::clamp(kCutoutX, l, rr), ny = std::clamp(kCutoutY, t, b);
+  const long dx = nx - kCutoutX, dy = ny - kCutoutY;
+  return dx * dx + dy * dy > long(kCutoutR) * kCutoutR;
+}
+// The status band keeps its items out of the corner squares altogether (as the
+// stock status bar pads them by the corner radius), not only off the arcs.
+inline bool StatusSafe(const Rect& r) { return r.x >= kSafeR && r.x + r.w <= 1080 - kSafeR; }
+// Status bar slots: one table for drawing and for the safe-area test.
+// Battery: percent text, then the 69 px battery body and its 6 px tip.
+constexpr Rect kStatusClock{ kSafeR, 58, 200, 40 }, kStatusBattery{ 1080 - kSafeR - 216, 58, 216, 40 };
+
 inline Geometry HomeGeometry(const Theme& t) {
   Geometry g;
   auto pick = [](int v, int d) { return v > 0 ? v : d; };
@@ -393,6 +435,10 @@ inline bool Validate(const Geometry& g, std::string* why) {
   if (Hit(g, g.console.x + g.console.w / 2, g.console.y + g.console.h / 2) != 9)
     return fail("the console button is not hit at its centre");
   if (!g.console_inside && Overlap(g.console, g.activity)) return fail("the console button overlaps the Activity panel");
+  for (int i = 0; i < 8; ++i)
+    if (!SafeBox(g.item[i])) return fail("action " + std::to_string(i + 1) + " reaches into a rounded corner");
+  if (!SafeBox(g.activity)) return fail("the Activity panel reaches into a rounded corner");
+  if (!SafeBox(g.console)) return fail("the console button reaches into a rounded corner");
   bool act = false;
   for (int y = g.activity.y; y < g.activity.y + g.activity.h && !act; y += 8)
     for (int x = g.activity.x; x < g.activity.x + g.activity.w && !act; x += 8) act = Hit(g, x, y) == 8;
