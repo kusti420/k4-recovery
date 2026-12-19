@@ -976,10 +976,21 @@ static bool ReadSmall(const std::string& path, std::string* out) {
 
 // Load and switch to a theme. Called under updateMutex. On any error the
 // current theme stays and false comes back.
+namespace {
+// A loaded theme font is freed on every early return of LoadTheme.
+struct FontFree {
+  void operator()(GRFont* f) const {
+    if (!f) return;
+    res_free_surface(f->texture);
+    free(f);
+  }
+};
+}  // namespace
+
 bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   theme::Theme t;
   std::unique_ptr<GRSurface> home, sel, page, title;
-  GRFont* font = nullptr;
+  std::unique_ptr<GRFont, FontFree> font;
   if (!id.empty() && id != "default") {
     const std::string dir = ThemeDir(id);
     std::string text;
@@ -1016,8 +1027,9 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
       }
     }
     if (!t.font.empty()) {
-      if (gr_init_font((dir + "/" + t.font).c_str(), &font) != 0 || font->char_width < 8 ||
-          font->char_height < 16) {
+      GRFont* loaded = nullptr;
+      if (gr_init_font((dir + "/" + t.font).c_str(), &loaded) == 0) font.reset(loaded);
+      if (!font || font->char_width < 8 || font->char_height < 16) {
         LOG(ERROR) << "Theme " << id << ": bad font " << t.font;
         return false;
       }
@@ -1027,9 +1039,9 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     res_free_surface(theme_font_->texture);
     free(theme_font_);
   }
-  theme_font_ = font;
   theme_font_w_ = font ? font->char_width : 0;
   theme_font_h_ = font ? font->char_height : 0;
+  theme_font_ = font.release();
   theme_ = t;
   home_img_ = std::move(home);
   home_sel_img_ = std::move(sel);
