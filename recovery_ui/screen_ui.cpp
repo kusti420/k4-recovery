@@ -1077,9 +1077,16 @@ bool ScreenRecoveryUI::ApplyTheme(const std::string& id, bool persist) {
   update_screen_locked();  // times the theme; too slow falls back to the default
   if (theme_.id != (id.empty() ? "default" : id)) return false;
   if (persist) {
-    mkdir("/cache/recovery", 0770);
-    if (!android::base::WriteStringToFile(theme_.id + "\n", kThemeChoice))
-      PLOG(ERROR) << "Cannot save the theme to " << kThemeChoice;
+    // Only onto a mounted /cache: before it is mounted the write would land in rootfs.
+    struct stat cache_st, root_st;
+    if (stat("/cache", &cache_st) != 0 || stat("/", &root_st) != 0 ||
+        cache_st.st_dev == root_st.st_dev) {
+      LOG(ERROR) << "Cannot save the theme: /cache is not mounted";
+    } else {
+      mkdir("/cache/recovery", 0770);
+      if (!custom_settings::WriteDurably(kThemeChoice, theme_.id + "\n"))
+        PLOG(ERROR) << "Cannot save the theme to " << kThemeChoice;
+    }
   }
   return true;
 }

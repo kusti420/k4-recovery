@@ -1,6 +1,10 @@
 #pragma once
 // Recovery settings: key=value lines in /cache/recovery/settings, readable
 // without /data. Pure C++ so the host test can exercise it.
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -171,20 +175,36 @@ inline Settings Load(const std::string& path = kFile) {
   return Parse(text);
 }
 
-// Write to a temporary file and rename, so a cut power never leaves half a file.
-inline bool Save(const Settings& s, const std::string& path = kFile) {
+// Temporary file, fsync, rename, fsync of the directory: a cut power leaves
+// either the old file or the new one, never an empty or torn one.
+inline bool WriteDurably(const std::string& path, const std::string& text) {
   const std::string tmp = path + ".tmp";
-  FILE* f = fopen(tmp.c_str(), "we");
-  if (!f) return false;
-  const std::string text = Serialize(s);
-  bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
-  ok = (fflush(f) == 0) && ok;
-  ok = (fclose(f) == 0) && ok;
+  int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0660);
+  if (fd < 0) return false;
+  bool ok = true;
+  for (size_t done = 0; ok && done < text.size();) {
+    const ssize_t n = write(fd, text.data() + done, text.size() - done);
+    if (n < 0 && errno == EINTR) continue;
+    ok = n > 0;
+    if (ok) done += static_cast<size_t>(n);
+  }
+  ok = fsync(fd) == 0 && ok;
+  ok = close(fd) == 0 && ok;
   if (!ok || rename(tmp.c_str(), path.c_str()) != 0) {
-    remove(tmp.c_str());
+    unlink(tmp.c_str());
     return false;
   }
-  return true;
+  const size_t slash = path.rfind('/');
+  const std::string dir = slash == std::string::npos ? "." : slash == 0 ? "/" : path.substr(0, slash);
+  const int dfd = open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (dfd < 0) return false;
+  ok = fsync(dfd) == 0;
+  close(dfd);
+  return ok;
+}
+
+inline bool Save(const Settings& s, const std::string& path = kFile) {
+  return WriteDurably(path, Serialize(s));
 }
 
 // The settings in effect; read by the status bar clock and the touch handler.
