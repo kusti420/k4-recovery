@@ -1,0 +1,31 @@
+// /data decryption helper for recovery (metadata encryption + FBE user 0).
+package {
+    default_applicable_licenses: ["bootable_recovery_license"],
+}
+
+cc_binary {
+    name: "datadecrypt",
+    recovery: true,
+    srcs: ["datadecrypt.cpp"],
+    local_include_dirs: ["hidl"],
+    cflags: ["-Wall", "-Wno-unused-parameter"],
+    // property_get / __system_property_get are interposed for the vendor libraries.
+    ldflags: [
+        "-Wl,--export-dynamic-symbol=__system_property_get",
+        "-Wl,--export-dynamic-symbol=property_get",
+    ],
+    shared_libs: [
+        "libbase",
+        "libcutils",
+        "libhidlbase",
+        "liblog",
+        "libutils",
+    ],
+    static_libs: [
+        "libcrypto_static",
+        "libdm",
+    ],
+    required: [
+        "libhardware",
+    ],
+}

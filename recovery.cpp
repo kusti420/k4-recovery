@@ -1235,6 +1235,12 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
       ui->ShowText(true);
     }
     ui->SetSideloadAutoReboot(sideload_auto_reboot);
+    // ROM packages need /data (E3010): unlock and mount it first, never format.
+    if (mount_data) {
+      std::string why;
+      if (!mount_data(&why)) LOG(WARNING) << "/data not mounted before sideload: " << why;
+      else if (!why.empty()) LOG(WARNING) << "/data mounted before sideload: " << why;
+    }
     status = ApplyFromAdb(device, false /* rescue_mode */, &next_action);
     ui->Print("\nInstall from ADB complete (status: %d).\n", status);
     if (sideload_auto_reboot) {
