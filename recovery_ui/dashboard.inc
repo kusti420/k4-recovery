@@ -32,8 +32,8 @@ void ScreenRecoveryUI::DrawStatusBar() {
   gr_color(255, 255, 255, 255);
   int level = std::clamp<int>(batt_capacity_, 0, 100);
   if (level > 1) gr_fill(936, 66, 936 + 53 * level / 100, 90);
-  // Sub pages redraw twice a second; a still fish reads better than a jumping one.
-  int frame = HasDashboard() ? static_cast<int64_t>(now() * 24) % 29 : 0;
+  // Every styled page redraws at 24 fps, so the fish swims on sub pages too.
+  int frame = static_cast<int64_t>(now() * 24) % 29;
   DrawSurface(fish_.get(), 0, 128 * frame, 256, 128, 222, 12);
 }
 

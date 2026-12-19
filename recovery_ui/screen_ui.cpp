@@ -1073,7 +1073,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
     {
       std::lock_guard<std::mutex> lg(updateMutex);
 
-      if (HasDashboard()) redraw = true;
+      if (HasDashboard() || Styled()) redraw = true;
       if (show_text && tiles_ && !fastbootd_logo_enabled_ && start >= next_poll) {
         next_poll = start + 0.5;
         redraw = true;
