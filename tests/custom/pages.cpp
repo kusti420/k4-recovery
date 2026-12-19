@@ -60,7 +60,7 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   const bool menu = !p.items.empty();
   ui.DrawPageHeader(menu, menu && p.selection == -1);
   int y = kPageTop, x = 24;
-  if (!menu && p.progress < 0) ui.DrawCard(0, y - 16, 1080, kActivityTop - y + 16, 0);
+  if (!menu && p.progress < 0) ui.DrawCard(24, y - 16, 1032, kActivityTop - y - 8, 0);
   // Headers wrap like DrawWrappedTextLines: (width - 2x) / char width columns.
   // Menu headers use the menu font (MenuDrawFunctions::DrawWrappedTextLines).
   const size_t hcols = (1080 - x * 2) / ui.menu_char_width_;
@@ -88,17 +88,17 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
     }
     assert(y <= kActivityTop);
   }
-  int ty = kActivityTop - kCharH;
+  int ty = (menu ? kActivityTop : kActivityTop - 48) - kCharH;
   // The text buffer wraps at print time to text_cols_ (screen width / char width).
   std::vector<std::string> rows;
-  const size_t tcols = 1080 / ui.char_width_ - 1;
+  const size_t tcols = (1080 - 2 * 56) / ui.char_width_;  // text_cols_
   for (auto& l : p.log)
     for (size_t at = 0; at < l.size(); at += tcols) rows.push_back(l.substr(at, tcols));
   for (auto it = rows.rbegin(); it != rows.rend() && ty >= y; ++it, ty -= kCharH)
   {
     if (ui.theme_.is_default()) gr_color(196, 196, 196, 255);
     else gr_color(ui.theme_.text.r, ui.theme_.text.g, ui.theme_.text.b, 255);
-    ui.DrawTextLine(0, ty, *it, false);
+    ui.DrawTextLine(56, ty, *it, false);
   }
   if (p.progress >= 0) {
     ui.progressBarType = ScreenRecoveryUI::DETERMINATE;

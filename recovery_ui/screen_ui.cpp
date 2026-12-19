@@ -1272,7 +1272,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     DrawBackdrop();
     DrawPageHeader(menu_ && !menu_->IsMain(), menu_ && menu_->selection() == -1);
     y = kPageTop;
-    if (!menu_) DrawCard(0, y - 16, ScreenWidth(), bottom - y + 16, 0);
+    if (!menu_) DrawCard(24, y - 16, ScreenWidth() - 48, bottom - y - 8, 0);
   } else if (menu_) {
     auto& logo = fastbootd_logo_enabled_ ? fastbootd_logo_ : lineage_logo_;
     auto logo_width = gr_get_width(logo.get());
@@ -1314,9 +1314,12 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   SetColor(UIElement::LOG);
   int row = text_row_;
   size_t count = 0;
-  for (int ty = bottom - margin_height_ - char_height_; ty >= y && count < text_rows_;
+  // Styled pages: the log sits inside the card, clear of its edges.
+  const int log_x = Styled() ? std::max(margin_width_, 56) : margin_width_;
+  const int log_bottom = Styled() && !menu_ ? bottom - 48 : bottom - margin_height_;
+  for (int ty = log_bottom - char_height_; ty >= y && count < text_rows_;
        ty -= char_height_, ++count) {
-    DrawTextLine(margin_width_, ty, text_[row], false);
+    DrawTextLine(log_x, ty, text_[row], false);
     --row;
     if (row < 0) row = text_rows_ - 1;
   }
@@ -1605,7 +1608,8 @@ bool ScreenRecoveryUI::InitTextParams() {
   gr_font_size(gr_sys_font(), &char_width_, &char_height_);
   gr_font_size(gr_menu_font(), &menu_char_width_, &menu_char_height_);
   text_rows_ = (ScreenHeight() - margin_height_ * 2) / char_height_;
-  text_cols_ = (ScreenWidth() - margin_width_ * 2) / char_width_;
+  // Styled pages draw the log inside a card at x 56, so wrap to that width.
+  text_cols_ = (ScreenWidth() - std::max(margin_width_, 56) * 2) / char_width_;
   return true;
 }
 

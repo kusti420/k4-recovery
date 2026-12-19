@@ -826,7 +826,7 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
     if (pal) Col(selected ? theme_.ink : theme_.text);
     MenuText(x + pad, top, FitEnd(name, text_w / cw), true);
     gr_color(150, 142, 140, 255);
-    if (pal) Col(theme_.mute);
+    if (pal) Col(selected ? theme::Mix(theme_.ink, theme_.sel, 1, 4) : theme_.mute);
     DrawTextLine(x + pad, top + ch + 6, FitMiddle(point, text_w / std::max(1, char_width_)), false);
     return;
   }
