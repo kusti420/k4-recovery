@@ -246,6 +246,7 @@ It also rewrites `themes/Android.bp`.
 | `art.subtitle`, `art.subtitle_size`, `art.subtitle_font`, `art.subtitle_color` | second line of the title |
 | `art.scene` = `crt`, `brutalist`, `stack` or `hud` | `home.png`, `home_sel.png`, `page.png`, with the actions drawn at the layout's rectangles |
 | `art.label_font`, `art.label_size`, `art.label_weight`, `art.label_case` (`upper` or `lower`) | action labels in a scene |
+| `themes/<id>/art.py` with `scene(b, kv, geo, selected, page)` | the theme's own `home.png`, `home_sel.png`, `page.png` (and no title strip); `b` is the builder module for fonts and helpers |
 
 The builder gets the rectangles from the same C++ table the phone uses (it
 runs `tests/custom/themes.cpp --geometry`), so the images always line up with
