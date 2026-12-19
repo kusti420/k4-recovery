@@ -5,10 +5,10 @@
 // system listener (libdrmfs) among them. That listener serves the Keymaster
 // TA's tz_load/tz_save of the gatekeeper failure records, which live in
 // /data/vendor/gatekeeper/gatekeeper.<uid> (the same files Android uses).
-// Recovery's ueventd leaves /dev/qseecom root:root 0660, so after the drop the
-// open fails with EACCES, the listener never registers, the TA cannot read its
-// record and rejects every credential (-506, counter forced to 10).
-// Stock vendor ueventd.rc: "/dev/qseecom 0660 system drmrpc".
+// Recovery's ueventd leaves /dev/qseecom and /dev/ion root:root, so after the
+// drop the opens fail with EACCES, the listener never registers, the TA cannot
+// read its record and rejects every credential (-506, counter forced to 10).
+// The table below copies the stock vendor ueventd.rc lines for these nodes.
 #pragma once
 
 #include <sys/stat.h>
@@ -17,17 +17,33 @@
 
 namespace qsee_node {
 
-constexpr uid_t kOwner = 1000;  // AID_SYSTEM
-constexpr gid_t kGroup = 1026;  // AID_DRMRPC
-constexpr mode_t kMode = 0660;
+constexpr uid_t kSystem = 1000;  // AID_SYSTEM
+constexpr gid_t kDrmrpc = 1026;  // AID_DRMRPC
 
-// Gives |path| the stock owner, group and mode. True when it has them after.
-inline bool Prepare(const char* path, uid_t owner = kOwner, gid_t group = kGroup) {
+struct Node {
+  const char* path;
+  mode_t mode;
+  uid_t owner;
+  gid_t group;
+  const char* owner_name;  // as written in ueventd.rc
+  const char* group_name;
+};
+
+// Stock vendor ueventd.rc lines qseecomd (uid system) needs.
+constexpr Node kNodes[] = {
+    {"/dev/qseecom", 0660, kSystem, kDrmrpc, "system", "drmrpc"},
+    {"/dev/ion", 0664, kSystem, kSystem, "system", "system"},
+    {"/dev/qce", 0660, kSystem, kDrmrpc, "system", "drmrpc"},
+    {"/dev/smcinvoke", 0660, kSystem, kDrmrpc, "system", "drmrpc"},
+};
+
+// Gives |path| the owner, group and mode. True when it has them after.
+inline bool Prepare(const char* path, mode_t mode, uid_t owner, gid_t group) {
   chown(path, owner, group);
-  chmod(path, kMode);
+  chmod(path, mode);
   struct stat st;
   return stat(path, &st) == 0 && st.st_uid == owner && st.st_gid == group &&
-         (st.st_mode & 07777) == kMode;
+         (st.st_mode & 07777) == mode;
 }
 
 }  // namespace qsee_node

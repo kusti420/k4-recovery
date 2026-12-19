@@ -143,8 +143,12 @@ static bool StartQsee() {
   android::base::SetProperty("vendor.sys.listeners.registered", "false");
   // qseecomd drops to uid system before it registers the file system listener
   // that serves the gatekeeper failure records (see qsee_node.h).
-  if (!qsee_node::Prepare("/dev/qseecom"))
-    say(std::string("warn: /dev/qseecom not system:drmrpc 0660: ") + strerror(errno));
+  for (const auto& n : qsee_node::kNodes) {
+    struct stat st;
+    if (stat(n.path, &st) != 0) continue;  // not every kernel has every node
+    if (!qsee_node::Prepare(n.path, n.mode, n.owner, n.group))
+      say(std::string("warn: ") + n.path + " not " + n.owner_name + ":" + n.group_name);
+  }
   // The ramdisk copy is not executable (copied file); run it from tmpfs.
   std::string bin;
   if (!android::base::ReadFileToString("/kmlib/qseecomd", &bin) ||
