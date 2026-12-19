@@ -165,7 +165,8 @@ static void FinishRecovery(RecoveryUI* ui) {
     if (ensure_path_mounted(COMMAND_FILE) != 0 || (unlink(COMMAND_FILE) && errno != ENOENT)) {
       LOG(WARNING) << "Can't unlink " << COMMAND_FILE;
     }
-    ensure_path_unmounted(CACHE_ROOT);
+    // Automount keeps /cache mounted for the whole session.
+    if (!custom_settings::Current().automount) ensure_path_unmounted(CACHE_ROOT);
   }
 
   sync();  // For good measure.
@@ -751,7 +752,7 @@ change_menu:
 // /vendor and /odm stay untouched; efs is only ever mounted read-only.
 static bool IsMountedAt(const std::string& mount_point) {
   std::string mounts;
-  if (!android::base::ReadFileToString("/proc/mounts", &mounts)) return false;
+  if (!android::base::ReadFileToString("/proc/self/mounts", &mounts)) return false;
   for (const auto& line : android::base::Split(mounts, "\n")) {
     auto fields = android::base::Split(line, " ");
     if (fields.size() > 1 && fields[1] == mount_point) return true;
@@ -847,10 +848,13 @@ static void ShowMountPage(Device* device) {
     const Row& row = rows[chosen];
     const bool on = IsMountedAt(row.mount_point);
     std::string why;
-    int err = 0;
-    const bool ok = on ? UnmountOne(row, &err) : MountOne(row, &why, &err);
-    status = MountStatusText(ok, on, row.mount_point, err);
-    if (!ok && !why.empty()) status += " (" + why + ")";
+    int err = 0;  // errno of a direct mount()/umount() only (mount_status.h)
+    const bool vol = android::base::StartsWith(row.source, "@vol:");
+    errno = 0;
+    const bool ok = on ? UnmountOne(row) : MountOne(row, &why);
+    if (!ok && !vol && (on || row.source == "@efs")) err = errno;
+    status = why.empty() ? MountStatusText(ok, on, row.mount_point, err)
+                         : "Could not mount " + row.mount_point + ": " + why;
     ui->Print("%s\n", status.c_str());
   }
 }
@@ -859,6 +863,19 @@ static void ShowMountPage(Device* device) {
 // never formats; firmware partitions read-only under /mnt. Progress goes to
 // /tmp/automount.status, which the startup step of the Activity panel shows.
 static std::mutex g_mount_mu;
+
+// fstab asks for file or metadata encryption on /data.
+static bool DataIsEncrypted() {
+  std::string fstab;
+  android::base::ReadFileToString("/etc/recovery.fstab", &fstab);
+  for (const auto& line : android::base::Split(fstab, "\n")) {
+    auto f = android::base::Tokenize(line, " \t");
+    if (f.size() >= 5 && f[1] == "/data")
+      return f[4].find("fileencryption=") != std::string::npos || f[4].find("metadata_encryption") != std::string::npos ||
+             !android::base::GetProperty("ro.crypto.volume.metadata.method", "").empty();
+  }
+  return false;
+}
 constexpr const char* kAutoStatus = "/tmp/automount.status";
 
 static void AutoMountAll() {
@@ -874,6 +891,12 @@ static void AutoMountAll() {
   std::string missing;
   for (const auto& row : MountRows()) {
     if (row.source == "@efs") continue;
+    // Encrypted /data needs the decrypting mount_data(); a plain mount attempt
+    // only fills the page with fs_mgr errors.
+    if (row.mount_point == "/data" && !mount_data && DataIsEncrypted()) {
+      missing += (missing.empty() ? "" : ", ") + row.name;
+      continue;
+    }
     if (!IsMountedAt(row.mount_point)) {
       android::base::WriteStringToFile("run:Mounting " + row.name + "...\n", kAutoStatus);
       std::string why;

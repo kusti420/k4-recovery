@@ -2,6 +2,8 @@
 // All methods run under updateMutex.
 #include "recovery_ui/custom_settings.h"
 static constexpr int kActivityTop = 1970;
+// Rows the console card covers (with its shadow): redrawn every console frame.
+static constexpr int kConsoleTop = 400, kConsoleBottom = 1950;
 // Sub pages: content starts below the header; back arrow box.
 static constexpr int kPageTop = 420;
 static constexpr int kBackX = 24, kBackY = 215, kBackSize = 120;
@@ -387,7 +389,9 @@ void ScreenRecoveryUI::DrawActivityLive() {
 void ScreenRecoveryUI::DrawActivity() {
   using namespace style;
   activity_ = ComputeActivity();
-  act_home_ = HasDashboard();
+  // The console covers home: its Activity sits where a sub page has it, not in
+  // the home art (whose card is part of the home image).
+  act_home_ = HasDashboard() && !console_open_;
   if (!theme_.is_default()) {
     if (act_home_) {
       geo_ = theme::HomeGeometry(theme_);
@@ -752,6 +756,9 @@ std::string ScreenRecoveryUI::ConsoleBackgroundKey() {
 // console_lines_. Shared by the console page and the console-tail themes.
 void ScreenRecoveryUI::ReadConsole(int cols, int line_h) {
   const double t = now();
+  // Re-parsing up to 512 KiB costs frames: not while a finger or fling moves the
+  // view; the new lines come in once it rests.
+  if (!console_lines_.empty() && cols == console_cols_ && t - last_motion_t_ < 0.3) return;
   struct stat log_st {};
   const bool log_ok = stat(console_log_.c_str(), &log_st) == 0;
   if ((t >= console_read_at_ || cols != console_cols_) &&

@@ -158,6 +158,8 @@ void gr_blit(const GRSurface* source, int sx, int sy, int w, int h, int dx, int 
 // background every frame. gr_save_frame allocates |*dst| on first use.
 void gr_save_frame(std::unique_ptr<GRSurface>* dst);
 bool gr_restore_frame(const GRSurface* src);
+// Restores rows [y0, y1) only.
+bool gr_restore_rows(const GRSurface* src, int y0, int y1);
 unsigned int gr_get_width(const GRSurface* surface);
 unsigned int gr_get_height(const GRSurface* surface);
 

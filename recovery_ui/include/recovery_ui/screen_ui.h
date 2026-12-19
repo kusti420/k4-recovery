@@ -549,7 +549,9 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::string ConsoleBackgroundKey();
   std::unique_ptr<GRSurface> console_bg_;
   std::string console_bg_key_;
-  bool motion_frame_ = false;  // a drag or fling moved something; draw one frame
+  int console_bg_uses_ = 0;
+  bool motion_frame_ = false;
+  double last_motion_t_ = 0;  // a drag or fling moved something; draw one frame
   void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
   bool DrawItemText(int x, int y, int w, int h, const std::string& item,
                     bool selected) const override;

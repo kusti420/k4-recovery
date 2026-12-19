@@ -110,7 +110,7 @@ struct ScreenRecoveryUI {
   // Built-in fixed font (fonts/18x32 on xxhdpi): installer and log output.
   int mono_w_=18, mono_h_=32;
   void DrawMonoLine(int x,int y,const std::string& text,bool bold) const {
-    spans_note(x, y, x + static_cast<int>(text.size()) * mono_w_, text);
+    spans_note(x, y, x + static_cast<int>(text.size()) * mono_w_, text, mono_h_);
     cairo_select_font_face(ctx,"monospace",CAIRO_FONT_SLANT_NORMAL,bold?CAIRO_FONT_WEIGHT_BOLD:CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(ctx,30);
     cairo_move_to(ctx,x,y+26);
@@ -189,6 +189,7 @@ struct ScreenRecoveryUI {
   struct Ring { int cx = 0, cy = 0, r = 0; } ring_;
   int hero_cx_ = 540, hero_cy_ = 1080, hero_r_ = 300;
   int theme_font_w_ = 0, theme_font_h_ = 0, console_cols_ = 0;
+  double last_motion_t_ = 0;
   std::vector<std::string> steps_;
   int TCW() const;
   int TCH() const;

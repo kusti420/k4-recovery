@@ -732,17 +732,16 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
         SetScreensaverState(ScreensaverState::NORMAL);
       }
     }
-    // A drag is no queued event but is activity: wake the screen, restart the timers.
-    if (rc && poked_ && event_queue_len == 0) {
+    // A drag is no queued event but is activity: wake the screen and start the
+    // idle time again.
+    if (poked_) {
       poked_ = false;
       if (screensaver_state_ == ScreensaverState::DIMMED || screensaver_state_ == ScreensaverState::OFF)
         SetScreensaverState(ScreensaverState::NORMAL);
       start = std::chrono::steady_clock::now();
       idle = 0;
       last_dim = -1;
-      continue;
     }
-    poked_ = false;
   } while (event_queue_len == 0 && (!input_wait::TimedOut(idle) || IsUsbConnected()));
 
   InputEvent event;
