@@ -367,6 +367,16 @@ int main(int argc, char** argv) {
     assert(!theme::Parse("layout = spiral\naccent = #12\nradius = -4\n", &t));
     assert(t.errors.size() == 3);
   }
+  // A phone whose /cache/recovery/theme names a theme that was dropped
+  // (glassmorphism, neon-synthwave) boots the default, as screen_ui.cpp does:
+  // the load fails and leaves the UI as it was, then the default loads.
+  for (const char* gone : { "glassmorphism", "neon-synthwave" }) {
+    assert(LoadThemeHost(ui, "themes/terminal-cli", "terminal-cli"));
+    assert(!LoadThemeHost(ui, std::string("themes/") + gone, gone));
+    assert(ui.theme_.id == "terminal-cli");
+    assert(LoadThemeHost(ui, "", "default"));
+    assert(ui.theme_.id == "default" && !ui.home_img_ && !ui.theme_font_);
+  }
   for (const auto& id : ids) RunTheme(ui, "themes/" + id, id, out);
   if (corners::hits) {
     fprintf(stderr, "%ld boxes in the rounded corners or the camera hole\n", corners::hits);
