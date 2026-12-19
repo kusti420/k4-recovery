@@ -55,5 +55,15 @@ int main() {
     ui.console_px_ += 7;
     clear(); ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity();
   });
+  // Paused on a styled install log: markers, xN chips and the jump pill.
+  ui.console_log_ = "tests/custom/fakeroot/flash.log";
+  ui.console_read_at_ = 0;
+  ui.console_lines_.clear();
+  ui.console_size_ = -1;
+  ui.console_px_ = 400;
+  bench("console paused", [&] {
+    ui.console_px_ += 3;
+    clear(); ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity();
+  });
   cairo_destroy(ctx);
 }

@@ -33,7 +33,8 @@ std::vector<Box> cards;
 
 void draw(ScreenRecoveryUI& ui, const Page& p) {
   ui.spans.clear();
-  cards = {{0, 0, 1080, 2400}, {24, kPageTop - 10, 1056, kActivityTop - 30}, {52, 1990, 1028, 2350}};
+  cards = {{0, 0, 1080, 2400}, {52, 1990, 1028, 2350}};
+  if (p.console) cards.push_back({24, kPageTop - 10, 1056, kActivityTop - 30});
   gr_color(0, 0, 0, 255);
   cairo_paint(ctx);
   ui.sys_root_ = p.root;
@@ -60,10 +61,12 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   int y = kPageTop, x = 24;
   if (!menu && p.progress < 0) ui.DrawCard(0, y - 16, 1080, kActivityTop - y + 16, 0);
   // Headers wrap like DrawWrappedTextLines: (width - 2x) / char width columns.
-  const size_t hcols = (1080 - x * 2) / ui.char_width_;
+  // Menu headers use the menu font (MenuDrawFunctions::DrawWrappedTextLines).
+  const size_t hcols = (1080 - x * 2) / ui.menu_char_width_;
   for (auto& h : p.headers)
     for (size_t at = 0; at < h.size(); at += hcols) {
-      text(ui, x, y + kPad / 2, h.substr(at, hcols), 0xff, 0x71, 0x4a);
+      gr_color(0xff, 0x71, 0x4a, 255);
+      ui.MenuText(x, y + kPad / 2, h.substr(at, hcols), false);
       y += kCharH + kPad;
     }
   if (menu) {

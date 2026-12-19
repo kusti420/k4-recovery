@@ -1829,7 +1829,7 @@ bool ScreenRecoveryUI::OnDrag(int dy, bool release, double velocity) {
     return true;
   }
   // Long menus and file lists follow the finger by pixels too.
-  if (menu_ && menu_->Scrollable()) {
+  if (menu_ && !menu_->IsDashboard() && menu_->Scrollable()) {
     if (release) {
       menu_fling_v_ = std::abs(velocity) > 150 ? velocity : 0;
     } else {
@@ -1927,6 +1927,11 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
       int old_sel = menu_->selection();
       int relative_sel = (point.y() - rows_y) / menu_item_height_with_spacing;
       int menu_item_start_y = rows_y + (relative_sel * menu_item_height_with_spacing);
+      // Between two rows of a drag, the cut rows at either end are not drawn.
+      if (menu_->PixelOffset() && (relative_sel == 0 || menu_item_start_y + menu_item_height >
+                                                         menu_start_y_ + static_cast<int>(menu_->ItemsCount()) * menu_item_height_with_spacing)) {
+        return Device::kNoAction;
+      }
       if (point.y() > menu_item_start_y + menu_item_height) {
         // The touch is in the spacing area between two menu items.
         return Device::kNoAction;

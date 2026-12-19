@@ -152,7 +152,7 @@ class TextMenu : public Menu {
   size_t ItemsCount() const override;
   bool ScrollPixels(int dy) override;
   int PixelOffset() const override { return offset_px_; }
-  bool Scrollable() const override { return ItemsCount() > max_display_items_; }
+  bool Scrollable() const override { return calibrated_height_ && ItemsCount() > max_display_items_; }
 
   bool IsMain() const override {
     // Main menus have no headers

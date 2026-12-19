@@ -568,9 +568,9 @@ static int ConsoleKind(std::string& line) {
   if (HasNoCase(line, "warning") || HasNoCase(line, "unsafe") || HasNoCase(line, "skipping"))
     return ConsoleRow::kWarn;
   static const char* const kNoise[] = { "about to run program", "run_program:", "SELinux:", "  ",
-                                        "Using drm", "Unhandled flag", "=========", "*****" };
+                                        "Using drm", "=========", "*****" };
   for (const char* p : kNoise)
-    if (StartsWith(line, p) || HasNoCase(line, p)) return ConsoleRow::kNoise;
+    if (StartsWith(line, p)) return ConsoleRow::kNoise;
   return ConsoleRow::kPlain;
 }
 static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleRow>& out) {
@@ -658,10 +658,10 @@ void ScreenRecoveryUI::DrawConsole() {
   DrawCard(24, top - 10, 1032, bottom - top + 10, 0);
   RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
   Dot(64, top + 25, 8, console_px_ > 0 ? kIdle : kGood, 100 + Breath(t) * 155 / 255);
+  const std::string hint = std::string(console_px_ > 0 ? "Paused" : "Following") + "  Vol/Power";
   Color(kAccentSoft);
-  DrawTextLine(86, top + 8, console_title_, true);
+  DrawTextLine(86, top + 8, FitMiddle(console_title_, (1030 - 86 - 30) / std::max(1, char_width_) - static_cast<int>(hint.size())), true);
   gr_color(150, 140, 138, 255);
-  const std::string hint = console_px_ > 0 ? "Paused" : "Following";
   DrawTextLine(1030 - static_cast<int>(hint.size()) * char_width_, top + 8, hint, false);
   const int area_top = top + 84, area_bottom = bottom - 24;
   const int rows = std::max(1, (area_bottom - area_top) / line_h);
@@ -685,7 +685,7 @@ void ScreenRecoveryUI::DrawConsole() {
     Rgb mark{ 0, 0, 0 }, ink{ 206, 200, 198 };
     bool bold = false;
     switch (row.kind) {
-      case ConsoleRow::kError: mark = kBad; ink = { 255, 88, 88 }; break;
+      case ConsoleRow::kError: mark = { 255, 40, 80 }; ink = { 255, 110, 140 }; break;
       case ConsoleRow::kWarn: mark = { 240, 170, 40 }; ink = { 255, 200, 110 }; break;
       case ConsoleRow::kStep: mark = kAccent; ink = kAccentSoft; bold = true; break;
       case ConsoleRow::kNoise: ink = { 128, 120, 120 }; break;
