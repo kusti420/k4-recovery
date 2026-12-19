@@ -13,12 +13,27 @@
 
 namespace command_unlock {
 
-// Paths that live in user 0's file-based-encrypted storage.
-inline bool NeedsUserStorage(const std::string& path) {
-  for (const char* p : { "/data/media/", "/sdcard/", "/storage/emulated/" }) {
-    if (path.compare(0, std::string(p).size(), p) == 0) return true;
+// The one path resolver for a command-file package: the unlock gate and the
+// installer (SetupPackageMount) see the same path. Android's names for user
+// storage have no volume in recovery's fstab ("unknown volume for path
+// [/sdcard/...]", 2026-12-19): /sdcard/X and /storage/emulated/N/X are
+// /data/media/0/X and /data/media/N/X on /data.
+inline std::string Resolve(const std::string& path) {
+  if (path.compare(0, 8, "/sdcard/") == 0) return "/data/media/0/" + path.substr(8);
+  constexpr const char* kEmulated = "/storage/emulated/";
+  const size_t n = std::string(kEmulated).size();
+  if (path.compare(0, n, kEmulated) == 0) {
+    const size_t slash = path.find('/', n);
+    const std::string user = path.substr(n, slash == std::string::npos ? std::string::npos : slash - n);
+    if (!user.empty() && user.find_first_not_of("0123456789") == std::string::npos && slash != std::string::npos)
+      return "/data/media/" + user + path.substr(slash);
   }
-  return false;
+  return path;
+}
+
+// Paths that live in user 0's file-based-encrypted storage (after Resolve).
+inline bool NeedsUserStorage(const std::string& path) {
+  return Resolve(path).compare(0, 12, "/data/media/") == 0;
 }
 
 // Any path on /data needs /data mounted (decrypting mount).

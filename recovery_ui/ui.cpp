@@ -564,6 +564,7 @@ void RecoveryUI::ProcessKey(int key_code, int updown) {
   }
 
   bool reboot_enabled = enable_reboot;
+  if (register_key && OnInstallInput(InputEvent(key_code))) register_key = false;
   if (register_key) {
     switch (CheckKey(key_code, long_press)) {
       case RecoveryUI::IGNORE:
@@ -610,6 +611,7 @@ void RecoveryUI::EnqueueKey(int key_code) {
 }
 
 void RecoveryUI::EnqueueTouch(const Point& pos) {
+  if (OnInstallInput(InputEvent(pos))) return;
   std::lock_guard<std::mutex> lg(event_queue_mutex);
   const int queue_max = sizeof(event_queue) / sizeof(event_queue[0]);
   if (event_queue_len < queue_max) {
@@ -693,6 +695,12 @@ void RecoveryUI::SetScreensaverState(ScreensaverState state) {
 
 RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
   std::unique_lock<std::mutex> lk(event_queue_mutex);
+  // A reader waits: taps go to it (OnInstallInput leaves them in the queue).
+  struct Reader {
+    std::atomic<bool>* w;
+    explicit Reader(std::atomic<bool>* p) : w(p) { *w = true; }
+    ~Reader() { *w = false; }
+  } reader(&reader_waiting_);
 
   // Check for a saved key queue interruption.
   if (key_interrupted_) {

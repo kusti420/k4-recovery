@@ -1306,7 +1306,11 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
         } else if (option == "shutdown_after") {
           shutdown_after = true;
         } else if (option == "update_package") {
-          update_package = optarg;
+          // One resolver for the unlock gate and the installer (command_unlock.h).
+          static std::string resolved;
+          resolved = command_unlock::Resolve(optarg);
+          if (resolved != optarg) LOG(INFO) << "Package " << optarg << " is " << resolved << " in recovery";
+          update_package = resolved.c_str();
         } else if (option == "wipe_ab") {
           should_wipe_ab = true;
         } else if (option == "wipe_cache") {

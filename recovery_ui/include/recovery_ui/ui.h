@@ -345,11 +345,15 @@ class RecoveryUI {
   // when the page scrolls by pixels itself; otherwise the drag steps the menu by
   // rows. Called once more with release set (dy 0) and the fling velocity in px/s.
   virtual bool OnDrag(int /* dy */, bool /* release */, double /* velocity */) { return false; }
+  // Input on the install page, on the input thread: the main thread is busy
+  // installing and reads no events, so the page's own controls (the Console
+  // button) are handled here. True: used, not queued.
+  virtual bool OnInstallInput(const InputEvent& /* evt */) { return false; }
+  bool ReaderWaiting() const { return reader_waiting_; }
 
  public:
   // Lifecycle of an operation, from the code that runs it and knows its result
-  // (install.cpp, the wipes, image flash, backup, restore, copy): the Activity
-  // panel renders it (operation.h).
+  // (install.cpp, wipe_data.cpp, wipe_device.cpp): the Activity panel shows it.
   enum class OperationKind { kInstall, kWipe, kTask };
   virtual void BeginOperation(OperationKind /* kind */, const std::string& /* name */) {}
   virtual void EndOperation(bool /* ok */, const std::string& /* detail */) {}
@@ -422,6 +426,7 @@ class RecoveryUI {
   void PokeScreensaver();
   InputEvent event_queue[256];
   int event_queue_len;
+  std::atomic<bool> reader_waiting_{ false };  // WaitInputEvent is waiting (under event_queue_mutex)
 
   // key press events
   std::mutex key_press_mutex;

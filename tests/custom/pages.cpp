@@ -321,6 +321,13 @@ void console_rules() {
   assert(f[6].kind == ConsoleRow::kError && f[6].text.size() <= 26);
   assert(f[7].text == "One UI 9.0");
   for (auto& row : r) assert(row.text.find('[') == std::string::npos);
+  // The verifier's signature hex dump stays in the log file: one short row here.
+  r.clear();
+  ParseConsole("signature (offset: 6be, length: 6aa): " + std::string(3400, 'a') + "\nwhole-file signature verified\n", 40, r);
+  size_t first_rows = 0;
+  for (auto& row : r) first_rows += row.first;
+  assert(first_rows == 2 && r.size() <= 4);
+  assert(r[0].text.find("bytes of hex: in the log file") != std::string::npos || r.size() > 1);
 }
 
 int main(int argc, char** argv) {

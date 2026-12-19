@@ -10,6 +10,14 @@ int main() {
   // Locked phone, package on internal storage: the unlock prompt comes first.
   assert(Prepare("/data/media/0/Download/K4_230.zip", h, &msg) == Gate::kInstall);
   assert(mounts == 1 && prompts == 1 && !locked);
+  // One resolver for the gate and the installer: Android's names for user
+  // storage are /data/media paths in recovery (2026-12-19: /sdcard passed the
+  // gate, then SetupPackageMount found no volume for it and the install aborted).
+  assert(Resolve("/sdcard/Download/a.zip") == "/data/media/0/Download/a.zip");
+  assert(Resolve("/storage/emulated/0/Download/a.zip") == "/data/media/0/Download/a.zip");
+  assert(Resolve("/storage/emulated/10/a.zip") == "/data/media/10/a.zip");
+  assert(Resolve("/storage/emulated/x/a.zip") == "/storage/emulated/x/a.zip");
+  assert(Resolve("/data/media/0/a.zip") == "/data/media/0/a.zip" && Resolve("/cache/a.zip") == "/cache/a.zip");
   // /sdcard is the same storage.
   locked = true;
   assert(Prepare("/sdcard/Download/a.zip", h, &msg) == Gate::kInstall && prompts == 2);
