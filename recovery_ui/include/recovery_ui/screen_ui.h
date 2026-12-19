@@ -640,8 +640,6 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   int name_font_w_ = 0, name_font_h_ = 0;
   std::vector<int> name_left_, name_adv_;
   int NameW(const std::string& s) const;
-  // Host tests group glyph-by-glyph type into one text span; nothing on the phone.
-  void TextRun(bool, int, int, int, int, const std::string&) const {}
   void NameT(int x, int y, const std::string& s) const;
   // Name of the page in the header (themes with page_name).
   bool theme_budget_pending_ = false;
