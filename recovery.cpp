@@ -60,6 +60,7 @@
 #include "recovery_ui/screen_ui.h"
 #include "recovery_ui/ui.h"
 #include "recovery_ui/custom_files.h"
+#include "recovery_ui/custom_install_ux.h"
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
 #include "recovery_ui/custom_settings_page.h"
@@ -218,6 +219,37 @@ bool ask_to_cancel_ota(Device* device) {
       headers, items, 0, true,
       std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
   return (chosen_item == 1);
+}
+
+// Internal storage (mounting /data for it), then every mountable volume such
+// as the SD card or a USB stick, then the ramdisk root. Volumes this mounts are
+// added to 'mounted' so the caller can release them.
+static std::vector<custom_files::Place> StoragePlaces(std::vector<std::string>* mounted) {
+  std::vector<custom_files::Place> places;
+  ensure_path_mounted("/data");
+  std::string internal = install_ux::StartDir({ "/sdcard", "/data/media/0" });
+  if (internal != "/") places.push_back({ "Internal storage", internal });
+  std::vector<VolumeInfo> volumes;
+  VolumeManager::Instance()->getVolumeInfo(volumes);
+  for (auto& vol : volumes) {
+    if (!vol.mMountable) continue;
+    if (!VolumeManager::Instance()->volumeMount(vol.mId)) continue;
+    mounted->push_back(vol.mId);
+    places.push_back({ vol.mLabel.empty() ? "SD card" : vol.mLabel, vol.mPath });
+  }
+  places.push_back({ "Root (/)", "/" });
+  return places;
+}
+
+static void ReleaseVolumes(const std::vector<std::string>& mounted) {
+  for (const auto& id : mounted) VolumeManager::Instance()->volumeUnmount(id);
+}
+
+static void BrowseFiles(Device* device) {
+  std::vector<std::string> mounted;
+  auto places = StoragePlaces(&mounted);
+  CustomFiles(device, places.front().path, places);
+  ReleaseVolumes(mounted);
 }
 
 static InstallResult InstallLocal(Device* device) {
@@ -571,7 +603,7 @@ change_menu:
         CustomBackup(device, chosen_action == Device::RESTORE_IMAGE);
         break;
       case Device::BROWSE_FILES:
-        CustomFiles(device);
+        BrowseFiles(device);
         break;
       case Device::SETTINGS:
         custom_settings::SettingsPage(device);
