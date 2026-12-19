@@ -65,6 +65,8 @@
 #include <android-base/unique_fd.h>
 #include <openssl/sha.h>
 
+#include "../recovery_ui/include/recovery_ui/sideload_status.h"
+
 static constexpr uint64_t PACKAGE_FILE_ID = FUSE_ROOT_ID + 1;
 static constexpr uint64_t EXIT_FLAG_ID = FUSE_ROOT_ID + 2;
 
@@ -92,6 +94,10 @@ struct fuse_data {
   uint8_t* block_data;
 
   uint8_t* extra_block;  // another block of storage for reads that span two blocks
+
+  uint64_t received = 0;     // distinct bytes fetched from the host, for the screen
+  time_t reported = 0;       // when the screen status was last written
+  int reported_percent = -1;
 
   std::vector<SHA256Digest>
       hashes;  // SHA-256 hash of each block (all zeros if block hasn't been read yet)
@@ -294,6 +300,21 @@ static int handle_release(void* /* data */, fuse_data* /* fd */, const fuse_in_h
   return 0;
 }
 
+// Tell the recovery screen how much of the package has arrived: on every whole
+// percent, at least once a second while data flows, and at the end.
+static void report_received(fuse_data* fd, bool force) {
+  const time_t now = time(nullptr);
+  const int percent = fd->file_size ? static_cast<int>(fd->received * 100 / fd->file_size) : 0;
+  if (!force && percent == fd->reported_percent && now == fd->reported) return;
+  fd->reported = now;
+  fd->reported_percent = percent;
+  sideload_status::Status s;
+  s.state = "Receiving";
+  s.done = fd->received;
+  s.total = fd->file_size;
+  sideload_status::Write(s);
+}
+
 // Fetch a block from the host into fd->curr_block and fd->block_data.
 // Returns 0 on successful fetch, negative otherwise.
 static int fetch_block(fuse_data* fd, uint64_t block) {
@@ -350,6 +371,8 @@ static int fetch_block(fuse_data* fd, uint64_t block) {
 
   fd->hashes[block] = hash;
   block_cache_enter(fd, block);
+  fd->received += fetch_size;
+  report_received(fd, false);
   return 0;
 }
 
@@ -470,6 +493,7 @@ int run_fuse_sideload(std::unique_ptr<FuseDataProvider>&& provider, const char* 
     result = -1;
     goto done;
   }
+  report_received(&fd, true);
 
   fd.block_cache_max_size = 0;
   fd.block_cache_size = 0;

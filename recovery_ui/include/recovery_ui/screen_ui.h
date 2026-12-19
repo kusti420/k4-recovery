@@ -27,7 +27,7 @@
 #include <vector>
 
 #include "ui.h"
-#include "theme.h"
+#include "../../theme.h"
 
 struct GRFont;
 
@@ -493,6 +493,10 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawFill(int x, int y, int w, int h) const override;
   void DrawTextIcon(int x, int y, const GRSurface* surface) const override;
   int DrawTextLine(int x, int y, const std::string& line, bool bold) const override;
+  // Installer and log output: always the built-in fixed font (never a theme
+  // font), so ASCII art and aligned columns keep their grid.
+  void DrawMonoLine(int x, int y, const std::string& line, bool bold) const;
+  int mono_w_ = 18, mono_h_ = 32;
   int DrawTextLines(int x, int y, const std::vector<std::string>& lines) const override;
   int DrawWrappedTextLines(int x, int y, const std::vector<std::string>& lines) const override;
   int MenuCharHeight() const override {
@@ -541,6 +545,11 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   mutable Startup startup_cache_;
   mutable double startup_next_ = 0;
   void DrawConsole();
+  void DrawConsoleCard() const;
+  std::string ConsoleBackgroundKey();
+  std::unique_ptr<GRSurface> console_bg_;
+  std::string console_bg_key_;
+  bool motion_frame_ = false;  // a drag or fling moved something; draw one frame
   void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
   bool DrawItemText(int x, int y, int w, int h, const std::string& item,
                     bool selected) const override;
@@ -649,6 +658,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::unique_ptr<GRSurface> stage_marker_fill_;
 
   ProgressType progressBarType;
+  std::string sideload_path_ = "/tmp/sideload.progress";  // sideload_status::Path()
+  std::string first_error_;  // first error line printed since the install started
   std::string last_step_;  // newest printed line, shown in the Activity panel
 
   float progressScopeStart, progressScopeSize, progress;

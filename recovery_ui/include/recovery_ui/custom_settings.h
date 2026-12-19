@@ -60,10 +60,12 @@ struct Settings {
   bool verbose = false;
   int save_log = kLogOff;
   bool joel = true;  // the spinning fish
+  bool automount = true;  // mount partitions at start
   bool operator==(const Settings& o) const {
     return zone == o.zone && clock24 == o.clock24 && brightness == o.brightness && dim == o.dim &&
            vibrate == o.vibrate && adb == o.adb &&
-           sideload_reboot == o.sideload_reboot && install_awake == o.install_awake && verbose == o.verbose && save_log == o.save_log && joel == o.joel;
+           sideload_reboot == o.sideload_reboot && install_awake == o.install_awake && verbose == o.verbose && save_log == o.save_log &&
+           joel == o.joel && automount == o.automount;
   }
 };
 
@@ -141,6 +143,7 @@ inline Settings Parse(const std::string& text) {
     else if (k == "install_awake") s.install_awake = ParseBool(v, d.install_awake);
     else if (k == "verbose") s.verbose = ParseBool(v, d.verbose);
     else if (k == "joel") s.joel = ParseBool(v, d.joel);
+    else if (k == "automount") s.automount = ParseBool(v, d.automount);
     else if (k == "save_log") {
       const int allowed[] = {kLogOff, kLogCache, kLogSdcard};
       s.save_log = ParseChoice(v, allowed, d.save_log);
@@ -163,6 +166,7 @@ inline std::string Serialize(const Settings& s) {
   out += std::string("verbose=") + b(s.verbose) + "\n";
   out += "save_log=" + std::to_string(s.save_log) + "\n";
   out += std::string("joel=") + b(s.joel) + "\n";
+  out += std::string("automount=") + b(s.automount) + "\n";
   return out;
 }
 
@@ -229,7 +233,7 @@ inline std::string NextZone(const std::string& z) {
 }
 
 // Rows of the Settings page. Fixed order; the page maps a row index to an action.
-enum Row { kZone, kClock, kBright, kDimRow, kVibe, kTheme, kAdb, kSideload, kAwake, kVerbose, kSaveLog, kJoel, kReset, kRows };
+enum Row { kZone, kClock, kBright, kDimRow, kVibe, kTheme, kAdb, kSideload, kAwake, kVerbose, kSaveLog, kAutomount, kJoel, kReset, kRows };
 
 inline std::string Label(const std::string& name, const std::string& value) {
   std::string s = name;
@@ -260,6 +264,7 @@ inline std::vector<std::string> Rows(const Settings& s, bool adb_running) {
       Label("Awake installing", s.install_awake ? "On" : "Off"),
       Label("Verbose log", s.verbose ? "On" : "Off"),
       Label("Save log on exit", kLog[s.save_log]),
+      Label("Mount at start", s.automount ? "On" : "Off"),
       Label("Joel", s.joel ? "On" : "Off"),
       "Reset settings",
   };

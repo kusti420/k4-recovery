@@ -262,10 +262,30 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
   auto task = read_activity("/tmp/harness.progress");
   auto push = read_activity("/tmp/adb.progress");
   bool raw = custom::prefer_push(task, push);
+  const auto side = [this, timestamp] {
+    char line[384]{};
+    int fd = open(sideload_path_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd >= 0) {
+      if (read(fd, line, sizeof(line) - 1) < 0) line[0] = 0;
+      close(fd);
+    }
+    return sideload_status::Parse(line, timestamp);
+  }();
   Activity a;
   a.label = "Idle";
   a.detail = HasDashboard() ? "Tap for recovery logs" : "No active transfer";
-  if (progressBarType != EMPTY) {
+  if (side.state == "Done") {
+    a.label = "Install complete";
+    a.detail = side.name;
+    a.percent = 100;
+    a.show_percent = true;
+    a.state = 2;
+  } else if (side.state == "Failed") {
+    a.label = "Install failed";
+    a.detail = !first_error_.empty() ? first_error_
+               : !side.message.empty() ? side.name + ": " + side.message : side.name;
+    a.state = 3;
+  } else if (progressBarType != EMPTY) {
     a.label = current_icon_ == ERASING ? "Wiping" : "Working";
     a.detail = last_step_.empty() ? "Recovery operation" : last_step_;
     a.state = 1;
@@ -276,6 +296,17 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
     } else {
       a.pulse = true;
     }
+  } else if (side.state == "Receiving") {
+    a.label = "Receiving " + side.name;
+    a.detail = sideload_status::ReceiveLine(side) + " from adb";
+    a.percent = sideload_status::Percent(side);
+    a.show_percent = true;
+    a.state = 1;
+  } else if (side.state == "Waiting") {
+    a.label = "Waiting for adb sideload from PC";
+    a.detail = "On the PC run: adb sideload <file.zip>";
+    a.pulse = true;
+    a.state = 1;
   } else if (raw) {
     a.label = "ADB push  " + push.state;
     a.detail = std::to_string(push.done / 1024) + " KiB received";
@@ -408,7 +439,7 @@ void ScreenRecoveryUI::DrawActivity() {
   DrawActivityLive();
 
   gr_color(150, 140, 138, 255);
-  DrawTextLine(100, 2252, a.detail.substr(0, 580 / char_width_), false);
+  DrawTextLine(100, 2252, FitEnd(a.detail, 580 / std::max(1, char_width_)), false);
   // Console button.
   RoundRect(kConsoleX, kConsoleY, kConsoleW, kConsoleH, kConsoleH / 2,
             console_open_ ? Rgb{ 90, 40, 26 } : Rgb{ 50, 40, 40 },
@@ -537,10 +568,21 @@ ScreenRecoveryUI::Startup ScreenRecoveryUI::StartupState() const {
                      exists("/sys/bus/i2c/devices/25-0049/driver");
   const bool data = slurp("/proc/mounts").find(" /data ") != std::string::npos;
   const bool encrypted = android::base::GetProperty("ro.crypto.state", "") == "encrypted";
+  // Automount (recovery.cpp) reports "run:<step>" while it works, "done:<summary>".
+  std::string mounts = slurp("/tmp/automount.status");
+  while (!mounts.empty() && (mounts.back() == '\n' || mounts.back() == '\r')) mounts.pop_back();
+  const bool mounting = mounts.rfind("run:", 0) == 0;
+  const std::string mounted = mounts.rfind("done:", 0) == 0 ? mounts.substr(5) : "";
   Startup s;
   s.fresh = uptime < 120;
   if (!touch && uptime < 120) {
     s = { 0, "Starting: touch...", "Waiting for the touch driver", true };
+  } else if (mounting && uptime < 120) {
+    s = { 2, "Starting: mounts...", mounts.substr(4), true };
+  } else if (!mounted.empty()) {
+    s.step = 3;
+    s.label = "Ready";
+    s.detail = (touch ? "Touch ready - " : "Keys only - ") + mounted;
   } else if (encrypted && !data && uptime < 120) {
     s = { 1, "Decrypting data...", "Touch ready - unlocking /data", true };
   } else if (!data && uptime < 20) {
@@ -603,6 +645,49 @@ static int ConsoleKind(std::string& line) {
     if (StartsWith(line, p)) return ConsoleRow::kNoise;
   return ConsoleRow::kPlain;
 }
+// Installer output (ui_print) often carries ASCII art and aligned columns: a
+// banner of "___", "/ _ \\", "|___ /" and rules of '*'. Such a line has no word
+// of three letters; it keeps every space and is cut at the edge, never wrapped.
+static bool IsArtLine(const std::string& s) {
+  int run = 0;
+  for (char c : s) {
+    run = isalpha(static_cast<unsigned char>(c)) ? run + 1 : 0;
+    if (run >= 3) return false;
+  }
+  return true;
+}
+// Splits one printed line into rows of at most |width| (first row) and
+// |cont_width| (later rows) columns. Spaces inside and at the start stay as
+// printed so columns line up between lines; art and over-long words are cut
+// with "..." instead of wrapped.
+static void BreakLine(const std::string& line, int width, int cont_width, std::vector<std::string>& out) {
+  width = std::max(width, 4);
+  cont_width = std::max(cont_width, 4);
+  if (static_cast<int>(line.size()) <= width) {
+    out.push_back(line);
+    return;
+  }
+  if (IsArtLine(line)) {
+    out.push_back(line.substr(0, width - 3) + "...");
+    return;
+  }
+  std::string body = line;
+  bool first = true;
+  while (!body.empty()) {
+    const int w = first ? width : cont_width;
+    size_t take = std::min<size_t>(w, body.size());
+    if (take < body.size()) {
+      size_t sp = body.rfind(' ', take);
+      if (sp != std::string::npos && sp > take / 3) take = sp + 1;
+    }
+    std::string row = body.substr(0, take);
+    while (!row.empty() && row.back() == ' ') row.pop_back();
+    out.push_back(row);
+    body.erase(0, take);
+    while (!body.empty() && body.front() == ' ') body.erase(0, 1);
+    first = false;
+  }
+}
 static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleRow>& out) {
   out.clear();
   cols = std::max(cols, 12);
@@ -610,6 +695,7 @@ static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleR
   std::string prev;
   size_t prev_first = 0;
   size_t pos = 0;
+  std::vector<std::string> rows;
   while (pos < tail.size()) {
     size_t nl = tail.find('\n', pos);
     std::string line = tail.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
@@ -619,8 +705,9 @@ static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleR
     line.erase(0, TimestampEnd(line));
     while (!line.empty() && line.back() == ' ') line.pop_back();
     if (line.empty()) continue;
-    // ui_print in some installers writes each message twice on one line.
-    if (line.size() >= 16 && line.size() % 2 == 0 &&
+    // ui_print in some installers writes each message twice on one line. A rule
+    // of '*' or a symmetric piece of art is not a doubled message.
+    if (line.size() >= 16 && line.size() % 2 == 0 && !IsArtLine(line) &&
         line.compare(0, line.size() / 2, line, line.size() / 2, std::string::npos) == 0)
       line.resize(line.size() / 2);
     if (line == prev && !out.empty()) {
@@ -630,24 +717,35 @@ static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleR
     prev = line;
     std::string body = line;
     const uint8_t kind = static_cast<uint8_t>(ConsoleKind(body));
-    while (!body.empty() && body.front() == ' ' && kind != ConsoleRow::kNoise) body.erase(0, 1);
-    if (body.empty()) continue;
-    prev_first = out.size();
-    bool first = true;
-    while (!body.empty()) {
-      // First row keeps room for a "x99" repeat count; break at a space when one is near.
-      int width = first ? cols - 4 : cols - indent;
-      size_t take = std::min<size_t>(width, body.size());
-      if (take < body.size()) {
-        size_t sp = body.rfind(' ', take);
-        if (sp != std::string::npos && sp > take * 2 / 3) take = sp + 1;
-      }
-      out.push_back({ body.substr(0, take), kind, first, 1 });
-      body.erase(0, take);
+    // Leading spaces of plain installer output are part of its layout.
+    if (kind != ConsoleRow::kPlain && kind != ConsoleRow::kNoise)
       while (!body.empty() && body.front() == ' ') body.erase(0, 1);
-      first = false;
-    }
+    if (body.find_first_not_of(' ') == std::string::npos) continue;
+    prev_first = out.size();
+    // First row keeps room for a "x99" repeat count.
+    rows.clear();
+    BreakLine(body, cols - 4, cols - indent, rows);
+    for (size_t i = 0; i < rows.size(); ++i) out.push_back({ rows[i], kind, i == 0, 1 });
   }
+}
+
+// The console card without its text; part of the cached console background.
+void ScreenRecoveryUI::DrawConsoleCard() const {
+  const int top = kPageTop, bottom = kActivityTop - 30;
+  DrawCard(24, top - 10, 1032, bottom - top + 10, 0);
+  const theme::Theme& th = theme_;
+  if (!th.is_default()) style::RoundRect(24, top - 10, 1032, 70, std::min(28, th.radius), th.surface2, th.surface2);
+  else style::RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
+}
+
+// What the cached console background shows: status bar, title, Activity panel.
+std::string ScreenRecoveryUI::ConsoleBackgroundKey() {
+  const Activity a = ComputeActivity();
+  activity_ = a;  // the live parts (dot, bar) follow it between full frames
+  time_t t = time(nullptr);
+  return theme_.id + "|" + std::to_string(t / 60) + "|" + std::to_string(batt_capacity_) + (charging_ ? "+" : "") + "|" + a.label +
+         "|" + a.detail + "|" + std::to_string(a.percent) + "|" + std::to_string(a.state) + "|" +
+         (a.show_percent ? "p" : "") + (a.pulse ? "u" : "") + (a.usb ? "a" : "");
 }
 
 // Read the log tail when it changed (or the wrap width did) and parse it into
@@ -689,16 +787,13 @@ void ScreenRecoveryUI::DrawConsole() {
   using namespace style;
   const double t = now();
   constexpr int kTextX = 64, kTextR = 1028;
-  const int cols = std::max(10, (kTextR - kTextX) / std::max(1, char_width_));
-  const int line_h = std::max(1, char_height_ + 14);
+  const int cols = std::max(10, (kTextR - kTextX) / std::max(1, mono_w_));
+  const int line_h = std::max(1, mono_h_ + 14);
   console_line_h_ = line_h;
   ReadConsole(cols, line_h);
   const int top = kPageTop, bottom = kActivityTop - 30;
-  DrawCard(24, top - 10, 1032, bottom - top + 10, 0);
   const bool themed = !theme_.is_default();
   const theme::Theme& th = theme_;
-  if (themed) RoundRect(24, top - 10, 1032, 70, std::min(28, th.radius), th.surface2, th.surface2);
-  else RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
   Dot(64, top + 25, 8, console_px_ > 0 ? kIdle : kGood, 100 + Breath(t) * 155 / 255);
   const std::string hint = std::string(console_px_ > 0 ? "Paused" : "Following") + "  Vol/Power";
   Color(kAccentSoft);
@@ -744,16 +839,16 @@ void ScreenRecoveryUI::DrawConsole() {
       gr_fill(40, ly + 4, row.first ? 46 : 43, ly + line_h - 4);
     }
     Color(ink);
-    const int indent = row.first ? 0 : 2 * char_width_;
-    DrawTextLine(kTextX + indent, ly + 7, row.text, bold);
+    const int indent = row.first ? 0 : 2 * mono_w_;
+    DrawMonoLine(kTextX + indent, ly + 7, row.text, bold);
     if (row.repeat > 1) {
       const std::string n = "x" + std::to_string(std::min(row.repeat, 999));
-      const int w = static_cast<int>(n.size()) * char_width_ + 16;
+      const int w = static_cast<int>(n.size()) * mono_w_ + 16;
       const Rgb pill = themed ? th.track : Rgb{ 62, 54, 54 };
       RoundRect(kTextR - w, ly + 4, w, line_h - 8, (line_h - 8) / 2, pill, pill);
       gr_color(190, 182, 180, 255);
       if (themed) Color(th.text);
-      DrawTextLine(kTextR - w + 8, ly + 7, n, false);
+      DrawMonoLine(kTextR - w + 8, ly + 7, n, false);
     }
   }
   // Scroll thumb.

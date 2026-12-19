@@ -15,6 +15,7 @@
 #include <cstring>
 #include "../../recovery_ui/custom_home.h"
 #include "../../recovery_ui/theme.h"
+#include "../../recovery_ui/include/recovery_ui/sideload_status.h"
 namespace android::base {
 std::map<std::string, std::string> props{{"sys.usb.state", "adb"}};
 std::string GetProperty(const char* k, const char* d) { auto it = props.find(k); return it == props.end() ? d : it->second; }
@@ -42,6 +43,8 @@ void gr_fill(int x,int y,int r,int b) {
   cairo_fill(ctx);
 }
 enum class UIElement { MENU, MENU_SEL_BG, MENU_SEL_BG_ACTIVE };
+int gr_fb_width(){return 1080;}
+int gr_fb_height(){return 2400;}
 int gr_get_width(cairo_surface_t* s){return cairo_image_surface_get_width(s);}
 int gr_get_height(cairo_surface_t* s){return cairo_image_surface_get_height(s);}
 struct Menu {
@@ -71,7 +74,8 @@ struct ScreenRecoveryUI {
   int batt_capacity_=86, char_width_=20, char_height_=40;
   enum {EMPTY,DETERMINATE,INDETERMINATE,ERROR,ERASING};
   int progressBarType=EMPTY,current_icon_=EMPTY;
-  std::string last_step_;
+  std::string last_step_, first_error_;
+  std::string sideload_path_ = "/tmp/sideload.progress";
   float progressScopeStart=0,progress=.5,progressScopeSize=1;
   Surface tiles_=load("res-xxhdpi/images/custom_tiles.png");
   Surface title_=load("res-xxhdpi/images/custom_title.png");
@@ -101,6 +105,15 @@ struct ScreenRecoveryUI {
     cairo_select_font_face(ctx,"monospace",CAIRO_FONT_SLANT_NORMAL,bold?CAIRO_FONT_WEIGHT_BOLD:CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(ctx,32);
     cairo_move_to(ctx,x,y+31);
+    cairo_show_text(ctx,text.c_str());
+  }
+  // Built-in fixed font (fonts/18x32 on xxhdpi): installer and log output.
+  int mono_w_=18, mono_h_=32;
+  void DrawMonoLine(int x,int y,const std::string& text,bool bold) const {
+    spans_note(x, y, x + static_cast<int>(text.size()) * mono_w_, text);
+    cairo_select_font_face(ctx,"monospace",CAIRO_FONT_SLANT_NORMAL,bold?CAIRO_FONT_WEIGHT_BOLD:CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(ctx,30);
+    cairo_move_to(ctx,x,y+26);
     cairo_show_text(ctx,text.c_str());
   }
   // Theme font: a minui atlas (96 glyphs, normal row then bold row), drawn
@@ -148,6 +161,8 @@ struct ScreenRecoveryUI {
   mutable Startup startup_cache_;
   mutable double startup_next_ = 0;
   void DrawConsole();
+  void DrawConsoleCard() const;
+  std::string ConsoleBackgroundKey();
   struct Activity {
     std::string label, detail;
     int percent = 0, state = 0;  // state: 0 idle, 1 working, 2 done, 3 error

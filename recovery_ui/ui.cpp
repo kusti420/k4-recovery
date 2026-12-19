@@ -322,6 +322,7 @@ void RecoveryUI::OnTouchTrack() {
       touch_dragging_ = true;
       touch_last_mapped_ = touch_start_mapped_;  // follow the finger from where it landed
     }
+    if (touch_dragging_) PokeScreensaver();
     if (touch_dragging_ && OnDrag(point.y() - touch_last_mapped_.y(), false, touch_velocity_)) {
       touch_last_mapped_ = point;
       return;
@@ -422,6 +423,11 @@ int RecoveryUI::OnInputEvent(int fd, uint32_t epevents) {
           touch_reported_ = true;
           touch_saw_x_ = touch_saw_y_ = false;
         }
+      } else if (touch_reported_ && touch_finger_down_ && (touch_saw_x_ || touch_saw_y_)) {
+        // The kernel drops an axis whose value did not change, so a straight
+        // vertical drag reports Y alone: track on every report, not on X+Y pairs.
+        OnTouchTrack();
+        touch_saw_x_ = touch_saw_y_ = false;
       } else if (touch_reported_ && !touch_finger_down_) {
         OnTouchRelease();
         touch_reported_ = false;
@@ -465,25 +471,24 @@ int RecoveryUI::OnInputEvent(int fd, uint32_t epevents) {
         touch_finger_down_ = true;
         touch_saw_x_ = true;
         touch_pos_.x(ev.value * gr_fb_width_real() / (touch_max_.x() - touch_min_.x()));
-        if (touch_reported_ && touch_saw_y_) {
-          OnTouchTrack();
-          touch_saw_x_ = touch_saw_y_ = false;
-        }
         break;
 
       case ABS_MT_POSITION_Y:
         touch_finger_down_ = true;
         touch_saw_y_ = true;
         touch_pos_.y(ev.value * gr_fb_height_real() / (touch_max_.y() - touch_min_.y()));
-        if (touch_reported_ && touch_saw_x_) {
-          OnTouchTrack();
-          touch_saw_x_ = touch_saw_y_ = false;
-        }
         break;
 
       case ABS_MT_TRACKING_ID:
-        // Protocol B: -1 marks lifting the contact.
-        if (ev.value < 0) touch_finger_down_ = false;
+        // Protocol B: -1 marks lifting the contact. A new contact keeps the slot's
+        // last position: the kernel leaves out an axis whose value equals it, so
+        // a touch landing on the same X or Y as the last one reports only the other.
+        if (ev.value < 0) {
+          touch_finger_down_ = false;
+        } else {
+          touch_finger_down_ = true;
+          touch_saw_x_ = touch_saw_y_ = true;
+        }
         break;
     }
     return 0;
@@ -692,7 +697,7 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
     // A dim time of 0 keeps the screen on: never dim.
     const int dim = keep_awake_ ? 0 : dim_seconds_;
     bool rc = event_queue_cond.wait_for(lk, std::chrono::seconds(input_wait::NextWakeSec(idle, dim)), [this] {
-      return this->event_queue_len != 0 || key_interrupted_;
+      return this->event_queue_len != 0 || key_interrupted_ || poked_;
     });
     idle = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(
                                 std::chrono::steady_clock::now() - start).count());
@@ -715,7 +720,7 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
         // Drop the first key if it's changing from OFF to NORMAL.
         if (screensaver_state_ == ScreensaverState::OFF) {
           if (event_queue_len > 0) {
-            memcpy(&event_queue[0], &event_queue[1], sizeof(int) * --event_queue_len);
+            memmove(&event_queue[0], &event_queue[1], sizeof(InputEvent) * --event_queue_len);
           }
           // That touch only woke the screen: the 120 s start again from here.
           start = std::chrono::steady_clock::now();
@@ -727,14 +732,31 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
         SetScreensaverState(ScreensaverState::NORMAL);
       }
     }
+    // A drag is no queued event but is activity: wake the screen, restart the timers.
+    if (rc && poked_ && event_queue_len == 0) {
+      poked_ = false;
+      if (screensaver_state_ == ScreensaverState::DIMMED || screensaver_state_ == ScreensaverState::OFF)
+        SetScreensaverState(ScreensaverState::NORMAL);
+      start = std::chrono::steady_clock::now();
+      idle = 0;
+      last_dim = -1;
+      continue;
+    }
+    poked_ = false;
   } while (event_queue_len == 0 && (!input_wait::TimedOut(idle) || IsUsbConnected()));
 
   InputEvent event;
   if (event_queue_len > 0) {
     event = event_queue[0];
-    memcpy(&event_queue[0], &event_queue[1], sizeof(InputEvent) * --event_queue_len);
+    memmove(&event_queue[0], &event_queue[1], sizeof(InputEvent) * --event_queue_len);
   }
   return event;
+}
+
+void RecoveryUI::PokeScreensaver() {
+  std::lock_guard<std::mutex> lg(event_queue_mutex);
+  poked_ = true;
+  event_queue_cond.notify_one();
 }
 
 void RecoveryUI::CancelWaitKey() {

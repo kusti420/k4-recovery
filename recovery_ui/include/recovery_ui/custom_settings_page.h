@@ -123,6 +123,7 @@ inline void SettingsPage(Device* device) {
       case kSideload: s.sideload_reboot = !s.sideload_reboot; break;
       case kAwake: s.install_awake = !s.install_awake; break;
       case kVerbose: s.verbose = !s.verbose; break;
+      case kAutomount: s.automount = !s.automount; break;
       case kSaveLog: s.save_log = (s.save_log + 1) % 3; break;
       case kJoel: s.joel = !s.joel; break;
       case kReset:

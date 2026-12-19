@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <memory>
@@ -410,7 +411,37 @@ int gr_init_font(const char* name, GRFont** dest) {
   return 0;
 }
 
+// Device tests: touch /tmp/screenshot.req and the next frame is written to
+// /tmp/screenshot.raw ("P7RAW W H ROW_BYTES PIXEL_BYTES FORMAT\n" then the rows).
+static void maybe_dump_frame() {
+  if (access("/tmp/screenshot.req", F_OK) != 0 || !gr_draw) return;
+  unlink("/tmp/screenshot.req");
+  FILE* f = fopen("/tmp/screenshot.raw.part", "we");
+  if (!f) return;
+  fprintf(f, "MINUIRAW %zu %zu %zu %zu %d\n", gr_draw->width, gr_draw->height, gr_draw->row_bytes,
+          gr_draw->pixel_bytes, static_cast<int>(pixel_format));
+  fwrite(gr_draw->data(), 1, gr_draw->row_bytes * gr_draw->height, f);
+  fclose(f);
+  rename("/tmp/screenshot.raw.part", "/tmp/screenshot.raw");
+}
+
+void gr_save_frame(std::unique_ptr<GRSurface>* dst) {
+  if (!gr_draw || !dst) return;
+  if (!*dst || (*dst)->row_bytes != gr_draw->row_bytes || (*dst)->height != gr_draw->height) {
+    *dst = GRSurface::Create(gr_draw->width, gr_draw->height, gr_draw->row_bytes, gr_draw->pixel_bytes);
+    if (!*dst) return;
+  }
+  memcpy((*dst)->data(), gr_draw->data(), gr_draw->row_bytes * gr_draw->height);
+}
+
+bool gr_restore_frame(const GRSurface* src) {
+  if (!gr_draw || !src || src->row_bytes != gr_draw->row_bytes || src->height != gr_draw->height) return false;
+  memcpy(gr_draw->data(), src->data(), gr_draw->row_bytes * gr_draw->height);
+  return true;
+}
+
 void gr_flip() {
+  maybe_dump_frame();
   gr_draw = gr_backend->Flip();
 }
 

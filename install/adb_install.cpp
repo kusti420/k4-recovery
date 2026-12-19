@@ -47,6 +47,7 @@
 #include "minadbd/types.h"
 #include "otautil/sysutil.h"
 #include "recovery_ui/device.h"
+#include "recovery_ui/sideload_status.h"
 #include "recovery_ui/ui.h"
 
 // A CommandFunction returns a pair of (result, should_continue), which indicates the command
@@ -380,6 +381,9 @@ InstallResult ApplyFromAdb(Device* device, bool rescue_mode, Device::BuiltinActi
   };
 
   if (!rescue_mode) {
+    sideload_status::Status waiting;
+    waiting.state = "Waiting";
+    sideload_status::Write(waiting);
     ui->Print(
         "\n\nNow send the package you want to apply\n"
         "to the device with \"adb sideload <filename>\"...\n");
@@ -394,6 +398,21 @@ InstallResult ApplyFromAdb(Device* device, bool rescue_mode, Device::BuiltinActi
   }
 
   CreateMinadbdServiceAndExecuteCommands(device, command_map, rescue_mode);
+
+  // Cancelled, or adb never connected: take the waiting note off the screen.
+  {
+    std::string line;
+    android::base::ReadFileToString(sideload_status::Path(), &line);
+    const auto s = sideload_status::Parse(line, time(nullptr));
+    if (s.state == "Waiting") {
+      sideload_status::Clear();
+    } else if (s.state == "Receiving") {
+      sideload_status::Status failed = s;
+      failed.state = "Failed";
+      failed.message = "transfer stopped before the install ran";
+      sideload_status::Write(failed);
+    }
+  }
 
   // Clean up before switching to the older state, for example setting the state
   // to none sets sys/class/android_usb/android0/enable to 0.

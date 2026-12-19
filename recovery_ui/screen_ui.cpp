@@ -17,6 +17,7 @@
 #include "recovery_ui/screen_ui.h"
 #include "custom_home.h"
 #include "menu_rows.h"
+#include "recovery_ui/sideload_status.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -852,6 +853,10 @@ void ScreenRecoveryUI::MenuText(int x, int y, const std::string& text, bool bold
   gr_text(gr_menu_font(), x, y, text.c_str(), bold);
 }
 
+void ScreenRecoveryUI::DrawMonoLine(int x, int y, const std::string& line, bool bold) const {
+  gr_text(gr_sys_font(), x, y, line.c_str(), bold);
+}
+
 int ScreenRecoveryUI::DrawTextLine(int x, int y, const std::string& line, bool bold) const {
   gr_text(gr_sys_font(), x, y, line.c_str(), bold);
   return char_height_ + 4;
@@ -923,6 +928,7 @@ struct FrameStats {
   int frames = 0, flips = 0, inputs = 0;
   double draw = 0, flip = 0, input_wait = 0, input_wait_max = 0, t0 = 0;
 } g_fs;
+double g_fs_last = 0;
 }  // namespace
 static void TimedFlip() {
   const double a = now();
@@ -930,16 +936,33 @@ static void TimedFlip() {
   g_fs.flip += now() - a;
   ++g_fs.flips;
 }
-static void ReportFrame(double draw_s) {
-  g_fs.draw += draw_s;
-  if (g_fs.frames++ == 0) g_fs.t0 = now();
-  if (g_fs.frames < 30) return;
-  const double span = now() - g_fs.t0;
+static void LogFrames(double span) {
   LOG(VERBOSE) << android::base::StringPrintf(
       "frames: %d in %.0f ms (%.1f fps) draw %.1f ms/frame, %d flips %.1f ms each, %d moves, input wait avg %.1f max %.1f ms",
       g_fs.frames, span * 1000, g_fs.frames / std::max(span, 1e-6), g_fs.draw * 1000 / g_fs.frames, g_fs.flips,
       g_fs.flips ? g_fs.flip * 1000 / g_fs.flips : 0.0, g_fs.inputs,
       g_fs.inputs ? g_fs.input_wait * 1000 / g_fs.inputs : 0.0, g_fs.input_wait_max * 1000);
+}
+// Called on still frames: logs a finished window of motion.
+static void FlushFrames() {
+  if (g_fs.frames >= 5 && now() - g_fs_last > 0.2) {
+    LogFrames(g_fs_last - g_fs.t0);
+    g_fs = FrameStats{};
+  }
+}
+static void ReportFrame(double draw_s) {
+  // A window covers continuous motion only: a pause of 200 ms ends it, and a
+  // window of at least 5 frames is logged then; long motion logs every 30.
+  const double t = now();
+  if (t - g_fs_last > 0.2) {
+    if (g_fs.frames >= 5) LogFrames(g_fs_last - g_fs.t0);
+    g_fs = FrameStats{};
+  }
+  g_fs_last = t;
+  g_fs.draw += draw_s;
+  if (g_fs.frames++ == 0) g_fs.t0 = t;
+  if (g_fs.frames < 30) return;
+  LogFrames(t - g_fs.t0);
   g_fs = FrameStats{};
 }
 
@@ -1243,16 +1266,26 @@ void ScreenRecoveryUI::draw_screen_locked() {
     return;
   }
 
+  if (console_open_ && Styled()) {
+    // Everything but the console text is the same from frame to frame while
+    // it scrolls: keep that background and repaint only the rows over it.
+    const std::string key = ConsoleBackgroundKey();
+    if (key != console_bg_key_ || !gr_restore_frame(console_bg_.get())) {
+      gr_color(0, 0, 0, 255);
+      gr_clear();
+      DrawBackdrop();
+      DrawPageHeader(true, false);
+      DrawConsoleCard();
+      DrawActivity();
+      gr_save_frame(&console_bg_);
+      console_bg_key_ = key;
+    }
+    DrawConsole();
+    return;
+  }
   gr_color(0, 0, 0, 255);
   gr_clear();
 
-  if (console_open_ && Styled()) {
-    DrawBackdrop();
-    DrawPageHeader(true, false);
-    DrawConsole();
-    DrawActivity();
-    return;
-  }
   if (HasDashboard()) {
     DrawDashboard();
     return;
@@ -1319,7 +1352,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   const int log_bottom = Styled() && !menu_ ? bottom - 48 : bottom - margin_height_;
   for (int ty = log_bottom - char_height_; ty >= y && count < text_rows_;
        ty -= char_height_, ++count) {
-    DrawTextLine(log_x, ty, text_[row], false);
+    DrawMonoLine(log_x, ty, text_[row], false);
     --row;
     if (row < 0) row = text_rows_ - 1;
   }
@@ -1491,7 +1524,18 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
       // state); in between only the fish and the live Activity parts move.
       StepFling(start);
       const bool animated = Styled() && (show_text || max_stage == -1);
-      if (animated) {
+      if (motion_frame_) {
+        motion_frame_ = false;
+        const double want = console_px_;
+        if (animated) {
+          draw_screen_locked();
+          TimedFlip();
+          full_pending_ = 1;  // the other buffer still shows the previous position
+        } else {
+          update_screen_locked();
+        }
+        if (console_open_ && console_px_ != want) fling_v_ = 0;  // DrawConsole clamped at an end
+      } else if (animated) {
         const bool install_page = !show_text;
         if (full_pending_ > 0) {
           draw_screen_locked();
@@ -1539,6 +1583,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
 
       if (redraw) update_progress_locked();
       if (timing) ReportFrame(now() - start - (g_fs.flip - flip_before));
+      else FlushFrames();
     }
 
     double end = now();
@@ -1607,6 +1652,7 @@ bool ScreenRecoveryUI::InitTextParams() {
   }
   gr_font_size(gr_sys_font(), &char_width_, &char_height_);
   gr_font_size(gr_menu_font(), &menu_char_width_, &menu_char_height_);
+  gr_font_size(gr_sys_font(), &mono_w_, &mono_h_);
   text_rows_ = (ScreenHeight() - margin_height_ * 2) / char_height_;
   // Styled pages draw the log inside a card at x 56, so wrap to that width.
   text_cols_ = (ScreenWidth() - std::max(margin_width_, 56) * 2) / char_width_;
@@ -1787,6 +1833,7 @@ void ScreenRecoveryUI::SetBackground(Icon icon) {
   std::lock_guard<std::mutex> lg(updateMutex);
 
   current_icon_ = icon;
+  if (icon == INSTALLING_UPDATE) first_error_.clear();  // a new install starts
   update_screen_locked();
 }
 
@@ -1842,13 +1889,23 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
   }
 
   std::lock_guard<std::mutex> lg(updateMutex);
+  // The first error line of an install says why it stopped; the result shows it.
+  if (first_error_.empty()) {
+    for (const auto& piece : android::base::Split(str, "\n")) {
+      std::string line = android::base::Trim(piece);
+      if (sideload_status::IsErrorLine(line)) {
+        first_error_ = line;
+        break;
+      }
+    }
+  }
   // The newest non-empty printed line names the step that is running now (the
   // installer's ui_print text); the Activity panel shows it.
   for (size_t end = str.size(); end > 0;) {
     size_t start = str.rfind('\n', end - 1);
     start = start == std::string::npos ? 0 : start + 1;
     std::string line = android::base::Trim(str.substr(start, end - start));
-    if (!line.empty() && line.find_first_not_of("*-= ") != std::string::npos) {
+    if (!line.empty() && !IsArtLine(line)) {
       last_step_ = line;
       break;
     }
@@ -1857,6 +1914,13 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
   }
   if (text_rows_ > 0 && text_cols_ > 0) {
     for (const char* ptr = str.c_str(); *ptr != '\0'; ++ptr) {
+      // A full row of ASCII art (installer banner, rule of '*') is cut with
+      // "..." instead of wrapping the rest under it out of its columns.
+      if (*ptr != '\n' && text_col_ >= text_cols_ && text_cols_ > 3 &&
+          IsArtLine(std::string(text_[text_row_], text_col_))) {
+        memcpy(text_[text_row_] + text_cols_ - 3, "...", 3);
+        continue;
+      }
       if (*ptr == '\n' || text_col_ >= text_cols_) {
         text_[text_row_][text_col_] = '\0';
         text_col_ = 0;
@@ -2208,10 +2272,10 @@ void ScreenRecoveryUI::StepFling(double t) {
     if (before == console_px_) fling_v_ = 0;
   }
   if (drag_dirty_) {
+    // Only mark the frame: the progress loop draws it once. Drawing here as well
+    // made every drag frame two full redraws and two flips.
     drag_dirty_ = false;
-    const double want = console_px_;
-    update_screen_locked();
-    if (console_px_ != want) fling_v_ = 0;  // DrawConsole clamped at an end
+    motion_frame_ = true;
   }
   if (menu_fling_v_ != 0 && menu_) {
     menu_fling_px_ += menu_fling_v_ * dt;
@@ -2220,7 +2284,7 @@ void ScreenRecoveryUI::StepFling(double t) {
     menu_fling_px_ -= step;
     if (step && !menu_->ScrollPixels(step)) menu_fling_v_ = 0;  // reached an end
     if (std::abs(menu_fling_v_) < 40) menu_fling_v_ = 0;
-    if (step) update_screen_locked();
+    if (step) motion_frame_ = true;
   }
 }
 
