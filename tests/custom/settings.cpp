@@ -8,6 +8,7 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include <dirent.h>
 #include "theme_host.h"
+#include "recovery_ui/theme_picker.h"
 #include "corner_check.h"
 
 using namespace custom_settings;
@@ -60,7 +61,7 @@ static void ThemeStoreTests(const std::string& dir) {
   };
   // Settings first, Advanced last.
   Settings s = Load(file);
-  StepTheme(s);                       // default -> retro-crt
+  ApplyTheme("retro-crt"); s.theme = ShownTheme();     // Settings -> Theme picker
   assert(s.theme == "retro-crt" && Save(s, file));
   ApplyTheme("terminal-cli");         // Advanced -> Theme
   Settings b = reboot();
@@ -69,11 +70,11 @@ static void ThemeStoreTests(const std::string& dir) {
   ApplyTheme("e-ink-paper");
   s = Load(file);
   s.theme = ShownTheme();
-  StepTheme(s);                       // e-ink-paper -> terminal-cli
+  ApplyTheme("terminal-cli"); s.theme = ShownTheme();
   assert(s.theme == "terminal-cli" && Save(s, file));
   ApplyTheme("retro-crt");
   s = Load(file);
-  StepTheme(s);                       // retro-crt -> e-ink-paper
+  ApplyTheme("e-ink-paper"); s.theme = ShownTheme();
   assert(Save(s, file));
   b = reboot();
   assert(g_current == "e-ink-paper" && b.theme == "e-ink-paper");
@@ -112,9 +113,45 @@ static void UnitTests(const std::string& dir) {
          g.theme == "Default" && !g.clock24 && g.vibrate);
   // Save to an unwritable place fails cleanly.
   assert(!Save(s, dir + "/no/such/dir/settings"));
-  // Cycles wrap.
-  assert(NextZone("Los Angeles") == "UTC" && NextZone("bogus") == "UTC");
-  assert(Next(kDim, 600) == 0 && Next(kDim, 0) == 15);
+  // Rows with more than two values open a sheet: every value is one pick
+  // away (both directions), the current one is selected and marked.
+  for (int row : {int(kZone), int(kBright), int(kDimRow), int(kSaveLog)}) {
+    assert(HasSheet(row));
+    const Choice base = Choices(row, s);
+    assert(base.values.size() > 2 && base.current < base.values.size());
+    for (size_t i = 0; i < base.values.size(); ++i) {
+      Settings t = s;
+      ApplyChoice(row, i, t);
+      const Choice c = Choices(row, t);
+      assert(c.current == i && c.values[i] == base.values[i]);
+      const auto sheet = SheetRows(c);
+      assert(sheet[i] == c.values[i] + " (current)");
+      for (auto& r : sheet) assert(r.size() <= 34);
+      // The Settings row shows the value just picked.
+      assert(Rows(t, true)[row].find(c.values[i]) != std::string::npos);
+    }
+  }
+  for (int row : {int(kClock), int(kVibe), int(kTheme), int(kAdb), int(kSideload), int(kAwake), int(kVerbose)})
+    assert(!HasSheet(row));
+  {
+    Settings t;
+    ApplyChoice(kBright, 0, t);
+    assert(t.brightness == 0 && Rows(t, true)[kBright].find("Default") != std::string::npos);
+  }
+  // One theme picker: Cancel on top, the saved theme marked and selected.
+  {
+    const std::vector<std::pair<std::string, std::string>> list{{"default", "Default"}, {"retro-crt", "Retro CRT"}};
+    const auto rows = theme_picker::Rows(list, "retro-crt");
+    assert(rows.size() == 3 && rows[0] == theme_picker::kCancelRow && rows[2] == "Retro CRT (saved)");
+    assert(theme_picker::SavedRow(list, "retro-crt") == 2 && theme_picker::SavedRow(list, "gone") == 0);
+    // Settings -> Theme opens that picker; Advanced has no second Theme entry.
+    const std::string page = Read("recovery_ui/include/recovery_ui/custom_settings_page.h");
+    assert(page.find("ShowThemePicker()") != std::string::npos);
+    const std::string device = Read("recovery_ui/device.cpp");
+    assert(device.find("\"Theme\"") == std::string::npos);
+    // Reset asks first.
+    assert(page.find("AskReset(device)") != std::string::npos);
+  }
   // Every zone has a POSIX string the C library accepts.
   for (auto& z : kZones) {
     setenv("TZ", z.tz, 1);

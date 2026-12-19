@@ -14,6 +14,7 @@
 #include "recovery_ui/custom_settings.h"
 #include "recovery_ui/device.h"
 #include "recovery_ui/ui.h"
+#include "recovery_ui/ui_strings.h"
 #include "recovery_utils/roots.h"
 
 namespace custom_settings {
@@ -92,7 +93,26 @@ inline void SaveLogOnExit() {
   LOG(INFO) << "Saved the recovery log to " << dest;
 }
 
-// One row per setting; selecting a row (tap or power key) steps it to the next value.
+// A list of every value of one setting, the current one highlighted and
+// marked. Back (or hold power) leaves it unchanged.
+inline void ValueSheet(Device* device, int row, Settings& s) {
+  const Choice c = Choices(row, s);
+  const size_t chosen = device->GetUI()->ShowMenu(
+      { c.title + ": " + c.values[c.current] }, SheetRows(c), c.current, true,
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+  if (chosen < c.values.size()) ApplyChoice(row, chosen, s);
+}
+
+inline bool AskReset(Device* device) {
+  const auto& c = ui_strings::kResetSettings;
+  return device->GetUI()->ShowMenu(
+             ui_strings::Headers(c), ui_strings::Items(c), 0, true,
+             std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2)) ==
+         ui_strings::kYes;
+}
+
+// One row per setting. On/off rows flip; rows with more values open a sheet
+// of every value; Theme opens the previewing theme picker.
 inline void SettingsPage(Device* device) {
   RecoveryUI* ui = device->GetUI();
   Settings s = Current();
@@ -108,28 +128,31 @@ inline void SettingsPage(Device* device) {
         chosen == static_cast<size_t>(RecoveryUI::KeyError::TIMED_OUT) || chosen >= kRows)
       return;
     selected = chosen;
-    switch (chosen) {
-      case kZone: s.zone = NextZone(s.zone); break;
-      case kClock: s.clock24 = !s.clock24; break;
-      case kBright: {
-        constexpr int kSteps[] = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
-        s.brightness = Next(kSteps, s.brightness);
-        break;
+    const Settings before = s;
+    if (HasSheet(static_cast<int>(chosen))) {
+      ValueSheet(device, static_cast<int>(chosen), s);
+    } else {
+      switch (chosen) {
+        case kClock: s.clock24 = !s.clock24; break;
+        case kVibe: s.vibrate = !s.vibrate; break;
+        case kTheme:
+          ui->ShowThemePicker();  // stores the theme itself
+          s.theme = ShownTheme();
+          continue;
+        case kAdb: s.adb = !s.adb; break;
+        case kSideload: s.sideload_reboot = !s.sideload_reboot; break;
+        case kAwake: s.install_awake = !s.install_awake; break;
+        case kVerbose: s.verbose = !s.verbose; break;
+        case kReset:
+          if (!AskReset(device)) continue;
+          s = Settings();
+          if (ApplyTheme) ApplyTheme("default");
+          s.theme = ShownTheme();
+          ui->Print("%s\n", ui_strings::kResetSettings.done);
+          break;
       }
-      case kDimRow: s.dim = Next(kDim, s.dim); break;
-      case kVibe: s.vibrate = !s.vibrate; break;
-      case kTheme: StepTheme(s); break;
-      case kAdb: s.adb = !s.adb; break;
-      case kSideload: s.sideload_reboot = !s.sideload_reboot; break;
-      case kAwake: s.install_awake = !s.install_awake; break;
-      case kVerbose: s.verbose = !s.verbose; break;
-      case kSaveLog: s.save_log = (s.save_log + 1) % 3; break;
-      case kReset:
-        s = Settings();
-        if (ApplyTheme) ApplyTheme("default");
-        s.theme = ShownTheme();
-        break;
     }
+    if (s == before && chosen != kReset) continue;
     Apply(ui, s);
     if (!Store(s)) ui->Print("Could not save settings to %s\n", kFile);
   }
