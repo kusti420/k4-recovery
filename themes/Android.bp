@@ -67,7 +67,7 @@ prebuilt_etc {
     name: "recovery-theme-memeui",
     recovery: true,
     sub_dir: "recovery-themes/memeui",
-    srcs: ["memeui/font.png", "memeui/home.png", "memeui/home_sel.png", "memeui/mid.png", "memeui/page.png", "memeui/theme.conf"],
+    srcs: ["memeui/body.metrics", "memeui/body.png", "memeui/font.png", "memeui/home.png", "memeui/home_sel.png", "memeui/mid.png", "memeui/page.png", "memeui/theme.conf"],
 }
 
 prebuilt_etc {
@@ -81,7 +81,7 @@ prebuilt_etc {
     name: "recovery-theme-oneui-native",
     recovery: true,
     sub_dir: "recovery-themes/oneui-native",
-    srcs: ["oneui-native/font.png", "oneui-native/home.png", "oneui-native/home_sel.png", "oneui-native/mid.png", "oneui-native/page.png", "oneui-native/theme.conf"],
+    srcs: ["oneui-native/body.metrics", "oneui-native/body.png", "oneui-native/font.png", "oneui-native/home.png", "oneui-native/home_sel.png", "oneui-native/mid.png", "oneui-native/page.png", "oneui-native/theme.conf"],
 }
 
 prebuilt_etc {
@@ -109,7 +109,7 @@ prebuilt_etc {
     name: "recovery-theme-split-console",
     recovery: true,
     sub_dir: "recovery-themes/split-console",
-    srcs: ["split-console/font.png", "split-console/theme.conf", "split-console/title.png"],
+    srcs: ["split-console/body.metrics", "split-console/body.png", "split-console/font.png", "split-console/home.png", "split-console/home_sel.png", "split-console/page.png", "split-console/theme.conf"],
 }
 
 prebuilt_etc {

@@ -115,7 +115,9 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
     assert(y <= hint_top);
     // As screen_ui.cpp: themes draw it in their mute, lifted to 4.5:1.
     const theme::Rgb hint = ui.theme_.is_default() ? theme::Rgb{ 0x9a, 0x9a, 0x9a } : theme::Readable(ui.theme_.mute, ui.theme_.bg);
-    text(ui, x, hint_top + 8, ui_strings::kKeyHint, hint.r, hint.g, hint.b);
+    gr_color(hint.r, hint.g, hint.b, 255);
+    if (!ui.body_font_w_) ui.DrawTextLine(x, hint_top + 8, ui_strings::kKeyHint, false);
+    else ui.BText(x, hint_top + 8, ui_strings::kKeyHint, false);
     assert(x + static_cast<int>(strlen(ui_strings::kKeyHint)) * ui.char_width_ <= 1056);
   }
   int ty = (menu ? kActivityTop : kActivityTop - 48) - kCharH;
