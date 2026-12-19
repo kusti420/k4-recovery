@@ -1230,8 +1230,15 @@ void ScreenRecoveryUI::draw_screen_locked() {
   if (console_open_ && Styled()) {
     // Everything but the console text is the same from frame to frame while
     // it scrolls: keep that background and repaint only the rows over it.
+    // Both buffers carry the cached background once two frames came from it:
+    // then only the console card rows need it again.
     const std::string key = ConsoleBackgroundKey();
-    if (key != console_bg_key_ || !gr_restore_frame(console_bg_.get())) {
+    const bool same_bg = key == console_bg_key_ && console_bg_;
+    console_bg_uses_ = same_bg ? console_bg_uses_ + 1 : 0;
+    const bool restored = same_bg && (console_bg_uses_ > 2 ? gr_restore_rows(console_bg_.get(), kConsoleTop, kConsoleBottom)
+                                                         : gr_restore_frame(console_bg_.get()));
+    if (!restored) {
+      console_bg_uses_ = 0;
       gr_color(0, 0, 0, 255);
       gr_clear();
       DrawBackdrop();
@@ -1484,6 +1491,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
       const bool animated = Styled() && (show_text || max_stage == -1);
       if (motion_frame_) {
         motion_frame_ = false;
+        last_motion_t_ = start;
         const double want = console_px_;
         if (animated) {
           draw_screen_locked();
@@ -1551,10 +1559,12 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
     {
       // Follow a finger or a fling at 60 fps; otherwise the usual frame rate.
       std::lock_guard<std::mutex> lg(updateMutex);
-      moving = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_;
+      // A finger still on the glass sends the next move within a frame or two:
+      // keep the fast cadence until it has been still for a quarter second.
+      moving = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_ || end - last_motion_t_ < 0.25;
     }
     if (moving) delay = 1.0 / 60 - (end - start);
-    if (delay < 0.004) delay = 0.004;
+    if (delay < 0.001) delay = 0.001;
     else if (delay < 0.02 && !moving) delay = 0.02;
     usleep(static_cast<useconds_t>(delay * 1000000));
   }
@@ -2113,6 +2123,7 @@ void ScreenRecoveryUI::ShowConsole(const std::string& path) {
       console_title_ = path.substr(slash == std::string::npos ? 0 : slash + 1, 32);
     }
     console_open_ = true;
+    console_bg_uses_ = 0;  // the buffers hold another page
     console_scroll_ = 0;
     console_px_ = 0;
     fling_v_ = 0;

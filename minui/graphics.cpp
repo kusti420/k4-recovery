@@ -440,6 +440,15 @@ bool gr_restore_frame(const GRSurface* src) {
   return true;
 }
 
+bool gr_restore_rows(const GRSurface* src, int y0, int y1) {
+  if (!gr_draw || !src || src->row_bytes != gr_draw->row_bytes || src->height != gr_draw->height) return false;
+  y0 = std::clamp(y0, 0, static_cast<int>(gr_draw->height));
+  y1 = std::clamp(y1, y0, static_cast<int>(gr_draw->height));
+  memcpy(gr_draw->data() + y0 * gr_draw->row_bytes, src->data() + y0 * src->row_bytes,
+         static_cast<size_t>(y1 - y0) * gr_draw->row_bytes);
+  return true;
+}
+
 void gr_flip() {
   maybe_dump_frame();
   gr_draw = gr_backend->Flip();

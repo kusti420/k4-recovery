@@ -2,6 +2,8 @@
 // All methods run under updateMutex.
 #include "recovery_ui/custom_settings.h"
 static constexpr int kActivityTop = 1970;
+// Rows the console card covers (with its shadow): redrawn every console frame.
+static constexpr int kConsoleTop = 400, kConsoleBottom = 1950;
 // Sub pages: content starts below the header; back arrow box.
 static constexpr int kPageTop = 420;
 static constexpr int kBackX = 24, kBackY = 215, kBackSize = 120;
