@@ -145,7 +145,7 @@ bool data_unlock_prompt(RecoveryUI* ui, bool wait_start) {
   for (;;) {
     std::string cred;
     if (!ui->AskCredential(k, "Unlock data",
-                           std::string("Screen lock ") + noun + " of the phone's owner", error, attempts,
+                           std::string("Enter the screen lock ") + noun, error, attempts,
                            &cred)) {
       LOG(INFO) << "Data unlock skipped: user 0 storage stays locked";
       return false;

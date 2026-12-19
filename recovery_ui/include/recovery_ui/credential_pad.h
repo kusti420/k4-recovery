@@ -24,7 +24,7 @@ struct Key {
 // Page frame: content between the header and the Activity panel (1970).
 constexpr int kTitleY = 440, kMessageY = 520, kFieldY = 600, kFieldH = 130, kErrorY = 760;
 constexpr int kPadTop = 840, kSkipY = 1800, kSkipH = 130;
-constexpr int kPatternTop = 860, kPatternStep = 300, kDotHit = 110;
+constexpr int kPatternTop = 940, kPatternStep = 270, kDotHit = 110;
 
 enum class Result { kNone, kSubmit, kSkip };
 
@@ -123,7 +123,16 @@ struct Pad {
       sym = !sym;
     } else if (a <= kDot0 && a > kDot0 - 9) {
       const char c = static_cast<char>('1' + (kDot0 - a));
-      if (entry.find(c) == std::string::npos && entry.size() < 9) entry += c;
+      if (entry.find(c) == std::string::npos && entry.size() < 9) {
+        // As on the lock screen: a line over an unused dot takes that dot too.
+        if (!entry.empty()) {
+          const int a0 = entry.back() - '1', b0 = c - '1';
+          const int dr = b0 / 3 - a0 / 3, dc = b0 % 3 - a0 % 3;
+          const char mid = static_cast<char>('1' + (a0 / 3 + dr / 2) * 3 + a0 % 3 + dc / 2);
+          if (dr % 2 == 0 && dc % 2 == 0 && entry.find(mid) == std::string::npos) entry += mid;
+        }
+        entry += c;
+      }
     } else if (a > 0 && entry.size() < 64) {
       entry += static_cast<char>(a);
       if (shift && kind == Kind::kPassword) shift = false;  // one capital, like a phone keyboard

@@ -5,12 +5,14 @@
 void ScreenRecoveryUI::DrawCredential() {
   using credential::Kind;
   const theme::Theme& t = theme_;
+  const size_t cols = static_cast<size_t>(std::max(1, (1080 - 48) / std::max(1, TCW())));
+  auto fit = [&](const std::string& s) { return s.size() <= cols ? s : s.substr(0, cols - 3) + "..."; };
   DrawBackdrop();
   DrawPageHeader(false, false);
   style::Color(t.ink);
-  TCenter(540, credential::kTitleY, cred_title_, true);
+  TCenter(540, credential::kTitleY, fit(cred_title_), true);
   style::Color(t.mute);
-  TCenter(540, credential::kMessageY, cred_msg_, false);
+  TCenter(540, credential::kMessageY, fit(cred_msg_), false);
 
   // Entry field.
   style::RoundRect(90, credential::kFieldY, 900, credential::kFieldH, t.radius, t.surface, t.surface2);
@@ -19,17 +21,16 @@ void ScreenRecoveryUI::DrawCredential() {
   const std::string shown = cred_pad_.entry.empty() && cred_pad_.kind != Kind::kPattern
                                 ? std::string("Enter ") + credential::Noun(cred_pad_.kind)
                                 : cred_pad_.Masked();
-  TCenter(540, credential::kFieldY + (credential::kFieldH - TCH()) / 2, shown.substr(0, 40), true);
+  TCenter(540, credential::kFieldY + (credential::kFieldH - TCH()) / 2, fit(shown), true);
 
-  if (!cred_err_.empty()) {
-    style::Color(t.danger);
-    TCenter(540, credential::kErrorY - 20, cred_err_.substr(0, 1080 / std::max(1, TCW())), true);
+  // One line under the field: the last error and how many tries were made.
+  std::string note = cred_err_;
+  if (cred_attempts_ > 0)
+    note += (note.empty() ? "" : " - ") + std::to_string(cred_attempts_) + (cred_attempts_ == 1 ? " try" : " tries");
+  if (!note.empty()) {
+    style::Color(cred_err_.empty() ? t.mute : t.danger);
+    TCenter(540, credential::kErrorY - TCH() / 2, fit(note), true);
   }
-  if (cred_attempts_ > 0) {
-    style::Color(t.mute);
-    TCenter(540, credential::kErrorY + 20, "Attempts: " + std::to_string(cred_attempts_), false);
-  }
-
   const auto keys = cred_pad_.Keys();
   if (cred_pad_.kind == Kind::kPattern) {
     // Path between the chosen dots: squares stepped along each segment.
