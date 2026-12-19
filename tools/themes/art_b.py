@@ -83,6 +83,9 @@ def page_title(title, sub, tc, sc, tsz, ssz, tw=700, font=SANS, ls=0, sls=0, rul
 
 
 # ---------------------------------------------------------------- 07 gauges
+DIG_Y = 1800  # ring_digits = 12,1800,1056,170: empty in every other use
+
+
 def dashboard_gauges(geo, sel, page):
     o = [R(0, 0, W, H, '#06080a')]
     if page:
@@ -91,7 +94,14 @@ def dashboard_gauges(geo, sel, page):
     ax, ay, aw, ah = geo['activity']
     cx, cy, r = ax + aw // 2, ay + ah // 2, min(aw, ah) // 2 - 24
     # Gauge track the live beads sit on: a ring only, its inside stays plain for the label.
-    o.append(C(cx, cy, r, 'none', '#141c21', 44))
+    o.append(C(cx, cy, r, 'none', '#141c21', 30))
+    if sel:
+        # Idle hub (copied by the phone while nothing runs) and the ring_digits strip
+        # "0123456789%" in light type, in a part of this image that is never shown.
+        o += [T(cx, cy + 40, 'READY', '#ffffff', 120, 200, 'middle', ls=2),
+              T(cx, cy + 110, 'NOTHING RUNNING', '#88aaaa', 30, 600, 'middle', ls=5)]
+        for k, ch in enumerate('0123456789%'):
+            o.append(T(12 + k * 96 + 48, DIG_Y + 140, ch, '#ffffff', 170 if ch != '%' else 90, 200, 'middle'))
     o.append(C(cx, cy, r + 34, 'none', '#10161a', 2))
     for k in range(60):  # tick marks outside the track
         a = math.radians(-90 + k * 6)
@@ -279,7 +289,8 @@ def main(ids):
         fn = SCENES[tid]
         render(fn(geo, False, False), out / 'home.png')
         render(fn(geo, True, False), out / 'home_sel.png')
-        render(fn(geo, False, True), out / 'page.png')
+        if 'page_image' in kv:
+            render(fn(geo, False, True), out / 'page.png')
         print(tid, 'font.png home.png home_sel.png page.png')
 
 
