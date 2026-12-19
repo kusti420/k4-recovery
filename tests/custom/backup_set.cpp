@@ -31,6 +31,12 @@ int main() {
   assert(!FitsFree(100 * kMiB, 100 * kMiB));
   assert(!FitsFilesystem(4096 * kMiB, 0x4d44) && FitsFilesystem(4095 * kMiB, 0x4d44));
   assert(FitsFilesystem(8192 * kMiB, 0xEF53));
+  // Internal storage is shared with Android: media_rw, group readable.
+  auto o = OwnerFor("/data/media/0");
+  assert(o.uid == 1023 && o.gid == 1023 && o.file == 0660 && o.dir == 0770);
+  assert(OwnerFor("/data/media").uid == 1023);
+  assert(OwnerFor("/mnt/media_rw/ABCD").uid == -1 && OwnerFor("/tmp").file == 0600);
+  assert(OwnerFor("/data/mediax").uid == -1);
   // Second confirm for identity and radio partitions only.
   assert(NeedsSecondConfirm("efs") && NeedsSecondConfirm("modem") && NeedsSecondConfirm("sec_efs"));
   assert(!NeedsSecondConfirm("boot") && !NeedsSecondConfirm("efs2"));

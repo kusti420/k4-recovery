@@ -1,6 +1,8 @@
 #pragma once
 // Install queue: add several zips, reorder them, flash in order, stop at the
 // first failure. Every zip still goes through InstallPackage and its checks.
+#include <strings.h>
+
 #include <algorithm>
 #include <functional>
 #include <string>
@@ -113,7 +115,9 @@ inline InstallResult QueuePage(Device* device) {
       InstallResult last = INSTALL_NONE;
       size_t done = q.Run([&](const std::string& path) {
         ui->Print("\n-- Install %s ...\n", path.c_str());
-        last = InstallWithFuseFromPath(path, device);
+        // Same block-map hint as ApplyFromStorage.
+        bool map = path.size() > 4 && strcasecmp(path.c_str() + path.size() - 4, ".map") == 0;
+        last = InstallWithFuseFromPath(map ? "@" + path : path, device);
         return last == INSTALL_SUCCESS;
       });
       unmount();

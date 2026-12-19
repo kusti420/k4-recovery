@@ -81,6 +81,17 @@ inline std::string PropValue(const std::string& text, const std::string& key) {
   return {};
 }
 
+// Files on internal storage must belong to media_rw (1023) with group access,
+// or Android and a PC cannot read them after boot. -1 keeps root ownership.
+struct Owner {
+  int uid = -1, gid = -1;
+  mode_t dir = 0700, file = 0600;
+};
+inline Owner OwnerFor(const std::string& root) {
+  if (root == "/data/media" || root.rfind("/data/media/", 0) == 0) return {1023, 1023, 0770, 0660};
+  return {};
+}
+
 // Room for every image plus 5% and 64 MiB for the filesystem's own needs.
 inline bool FitsFree(uint64_t need, uint64_t free_bytes) {
   return free_bytes >= need + need / 20 + 64 * kMiB;
@@ -314,7 +325,7 @@ inline std::string RomVersion() {
       if (!v.empty()) return v;
     }
   }
-  return android::base::GetProperty("ro.build.version.incremental", "rom");
+  return "rom";  // not the recovery's own build: that would mislabel the set
 }
 
 struct Place {
@@ -433,7 +444,13 @@ inline void RunBackup(Session& s, const std::string& id) {
   Place place;
   if (!s.ChoosePlace("Save backup to", largest <= kAdbLimit && need <= kAdbLimit, &place)) return;
   std::string root = place.root + (place.adb ? "/backups" : "/Backups");
+  const Owner owner = OwnerFor(root);
+  auto own = [&](int fd, bool dir) {
+    if (owner.uid >= 0 && fchown(fd, owner.uid, owner.gid) != 0) return false;
+    return fchmod(fd, dir ? owner.dir : owner.file) == 0;
+  };
   int top = OpenDir(root, true);
+  if (top >= 0) own(top, true);
   if (top < 0) return s.Message("Cannot create " + root);
   struct statfs fs{};
   struct statvfs vfs{};
@@ -460,7 +477,8 @@ inline void RunBackup(Session& s, const std::string& id) {
   int dir = -1;
   if (mkdirat(top, folder.c_str(), 0700) == 0)
     dir = openat(top, folder.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-  if (dir < 0) {
+  if (dir < 0 || !own(dir, true)) {
+    if (dir >= 0) close(dir);
     close(top);
     return s.Message("Cannot create backup folder");
   }
@@ -483,6 +501,11 @@ inline void RunBackup(Session& s, const std::string& id) {
     if (fd >= 0) close(fd);
     done += sizes[i];
     if (error.empty()) {
+      int img = openat(dir, (names[i] + ".img").c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+      if (img < 0 || !own(img, false)) error = "Cannot set owner of " + names[i] + ".img";
+      if (img >= 0) close(img);
+    }
+    if (error.empty()) {
       ui->Print("  sha256 %s\n", e.sha.c_str());
       m.entries.push_back(e);
     }
@@ -491,7 +514,7 @@ inline void RunBackup(Session& s, const std::string& id) {
     auto text = Format(m);
     int fd = openat(dir, kManifest, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
     if (fd < 0 || !WriteAll(fd, reinterpret_cast<const uint8_t*>(text.data()), text.size(), 0) ||
-        fsync(fd) != 0 || fsync(dir) != 0)
+        !own(fd, false) || fsync(fd) != 0 || fsync(dir) != 0)
       error = "Cannot write manifest";
     if (fd >= 0) close(fd);
   }
