@@ -6,7 +6,9 @@
 #include <string>
 #include <vector>
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#include "mock_ui.h"
+#include <dirent.h>
+#include "theme_host.h"
+#include "corner_check.h"
 
 using namespace custom_settings;
 
@@ -139,7 +141,10 @@ static void UnitTests(const std::string& dir) {
 constexpr int kCharH = 48, kPad = kCharH, kSpacing = 8, kItemH = kCharH + 2 * kPad;
 
 static void Render(ScreenRecoveryUI& ui, const std::vector<std::string>& items, size_t first,
-                   int selection, const std::string& out, Surface& buffer) {
+                   int selection, const std::string& out, Surface& buffer, const std::string& id = "") {
+  ui.spans.clear();
+  ui.icons.clear();
+  std::vector<corners::Target> rows;
   gr_color(0, 0, 0, 255);
   cairo_paint(ctx);
   ui.DrawBackdrop();
@@ -157,11 +162,18 @@ static void Render(ScreenRecoveryUI& ui, const std::vector<std::string>& items, 
     assert(kPad * 2 + x + static_cast<int>(items[i].size()) * 27 <= 1080 - (kPad + x));
     gr_color(sel ? 255 : 0xd8, sel ? 255 : 0xd8, sel ? 255 : 0xd8, 255);
     ui.DrawTextLine(kPad * 2 + x, y + kPad, items[i], false);
+    rows.push_back({ "row", { kPad + x, y, 1080 - (kPad + x) * 2, kItemH } });
     y += kItemH + kSpacing;
   }
   assert(y <= kActivityTop);
   ui.progressBarType = ScreenRecoveryUI::EMPTY;
   ui.DrawActivity();
+  auto targets = corners::PageTargets();
+  targets.insert(targets.end(), rows.begin(), rows.end());
+  const size_t slash = out.rfind('/');
+  std::string page = out.substr(slash + 1);
+  page = page.substr(0, page.size() - 4);
+  corners::Check(ui, buffer.get(), id, page, targets, true);
   cairo_surface_flush(buffer.get());
   assert(!cairo_surface_write_to_png(buffer.get(), out.c_str()));
 }
@@ -183,5 +195,22 @@ int main(int argc, char** argv) {
   s.save_log = kLogCache; s.vibrate = true;
   Current() = s;
   Render(ui, Rows(s, false), 0, 6, out + "/settings-changed.png", buffer);
+  // The Settings page in every theme, for the safe-area test.
+  std::vector<std::string> ids;
+  if (DIR* d = opendir("themes")) {
+    while (dirent* e = readdir(d))
+      if (e->d_name[0] != '.' && access((std::string("themes/") + e->d_name + "/theme.conf").c_str(), R_OK) == 0)
+        ids.push_back(e->d_name);
+    closedir(d);
+  }
+  for (auto& id : ids) {
+    assert(LoadThemeHost(ui, "themes/" + id, id));
+    Render(ui, Rows(s, false), 0, 6, out + "/settings-" + id + ".png", buffer, id);
+    Render(ui, Rows(s, false), 3, 11, out + "/settings-" + id + "-bottom.png", buffer, id);
+  }
+  if (corners::hits) {
+    fprintf(stderr, "%ld boxes in the rounded corners or the camera hole\n", corners::hits);
+    abort();
+  }
   cairo_destroy(ctx);
 }

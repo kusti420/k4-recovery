@@ -32,15 +32,18 @@ void ScreenRecoveryUI::DrawStatusBar() {
   strftime(clock, sizeof(clock), custom_settings::Current().clock24 ? "%H:%M" : "%I:%M %p", &local);
   if (!custom_settings::Current().clock24 && clock[0] == '0') clock[0] = ' ';
   gr_color(255, 255, 255, 255);
-  DrawTextLine(75, 58, clock, true);
-  DrawTextLine(790, 58, std::to_string(batt_capacity_) + (charging_ ? "%+" : "%"), true);
-  gr_fill(928, 58, 997, 98);
-  gr_fill(1000, 68, 1006, 88);
+  // Slots from theme.h, clear of the rounded corners (theme::StatusSafe).
+  constexpr theme::Rect c = theme::kStatusClock, b = theme::kStatusBattery;
+  constexpr int bx = b.x + b.w - 78;  // battery body left
+  DrawTextLine(c.x, c.y, clock, true);
+  DrawTextLine(b.x, b.y, std::to_string(batt_capacity_) + (charging_ ? "%+" : "%"), true);
+  gr_fill(bx, b.y, bx + 69, b.y + 40);
+  gr_fill(bx + 72, b.y + 10, bx + 78, b.y + 30);
   gr_color(0, 0, 0, 255);
-  gr_fill(933, 63, 992, 93);
+  gr_fill(bx + 5, b.y + 5, bx + 64, b.y + 35);
   gr_color(255, 255, 255, 255);
   int level = std::clamp<int>(batt_capacity_, 0, 100);
-  if (level > 1) gr_fill(936, 66, 936 + 53 * level / 100, 90);
+  if (level > 1) gr_fill(bx + 8, b.y + 8, bx + 8 + 53 * level / 100, b.y + 32);
   drawn_minute_ = t / 60;
   if (theme_.fish) DrawFish();
 }

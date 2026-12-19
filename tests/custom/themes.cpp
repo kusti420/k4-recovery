@@ -10,6 +10,7 @@
 #include "mock_ui.h"
 
 #include "theme_host.h"
+#include "corner_check.h"
 
 using theme::Overlap;
 
@@ -26,6 +27,13 @@ static void CheckGeometry(const theme::Theme& t) {
     bad.layout = theme::Layout::GridTiles;
     bad.top = 2000;
     assert(!theme::Validate(theme::HomeGeometry(bad), nullptr));
+    // ... and a panel that reaches into a rounded corner.
+    bad = t;
+    bad.activity_rect = { 0, 2040, 1080, 360 };
+    std::string corner;
+    if (theme::Validate(theme::HomeGeometry(bad), nullptr)) abort();
+    theme::Validate(theme::HomeGeometry(bad), &corner);
+    assert(!corner.empty());
   }
   std::vector<theme::Rect> all(g.item, g.item + 8);
   for (int i = 0; i < 8; ++i) {
@@ -145,6 +153,17 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
 
   // Keys: every selection index 0..8 shows a visible highlight where it is.
   ui.home.sel = 0;
+  auto corner = [&](const char* page, bool home, auto draw) {
+    ui.spans.clear(); ui.icons.clear();
+    Clear(); draw();
+    corners::Check(ui, buffer.get(), id, page, home ? corners::HomeTargets(ui) : corners::PageTargets(), true);
+  };
+  corner("home", true, [&] { ui.DrawDashboard(); });
+  ui.home.sel = 3;
+  corner("home-selected", true, [&] { ui.DrawDashboard(); });
+  ui.home.sel = 8;
+  corner("home-activity-selected", true, [&] { ui.DrawDashboard(); });
+  ui.home.sel = 0;
   Clear(); ui.DrawDashboard(); CheckCamera("home");
   Save(out, id, "home");
   const auto base = Snap();
@@ -165,6 +184,7 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
   ui.progress = .42f;
   ui.last_step_ = "Installing system (2.1 / 6.0 GiB)";
+  corner("home-working", true, [&] { ui.DrawDashboard(); });
   Clear(); ui.DrawDashboard(); CheckCamera("working home");
   if (!Diff(base, Snap(), g.activity)) {
     fprintf(stderr, "%s: Activity does not show progress\n", id.c_str());
@@ -177,6 +197,7 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   ui.last_step_ = "Verifying update package";
   Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
   ui.last_step_ = "Installing system (2.1 / 6.0 GiB)";
+  corner("install", false, [&] { ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
   Bench(id, "install", [&] { Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
   CheckCamera("install");
   Save(out, id, "install");
@@ -185,11 +206,14 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   Bench(id, "anim spinner", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(true); });
 
   ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  corner("page", false, [&] { SubPage(ui); });
   Bench(id, "sub page", [&] { Clear(); SubPage(ui); });
   CheckCamera("sub page");
   Save(out, id, "page");
 
   ui.console_open_ = true;
+  ui.console_read_at_ = 0;
+  corner("console", false, [&] { ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
   ui.console_read_at_ = 0;
   Bench(id, "console", [&] { Clear(); ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
   CheckCamera("console");
@@ -199,6 +223,7 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   // Home while a push or an unknown-length task pulses.
   ui.home.dashboard = true;
   ui.progressBarType = ScreenRecoveryUI::INDETERMINATE;
+  corner("home-pulse", true, [&] { ui.DrawDashboard(); });
   Clear(); ui.DrawDashboard();
   Bench(id, "anim pulse", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(false); });
   CheckCamera("pulse");
@@ -254,6 +279,10 @@ int main(int argc, char** argv) {
     assert(t.errors.size() == 3);
   }
   for (const auto& id : ids) RunTheme(ui, "themes/" + id, id, out);
+  if (corners::hits) {
+    fprintf(stderr, "%ld boxes in the rounded corners or the camera hole\n", corners::hits);
+    abort();
+  }
   printf("%zu themes. Worst: %.2f ms (%s), %.3f Mpx blended (%s)\n", ids.size(), worst_ms, worst_ms_at.c_str(),
          worst_bl / 1e6, worst_bl_at.c_str());
   cairo_destroy(ctx);
