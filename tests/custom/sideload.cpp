@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
     fclose(f);
     sideload_status::Status s;
     s.state = "Waiting";
-    sideload_status::Write(s, path.c_str());
+    sideload_status::Write(s, path.c_str(), wall_now());
     std::string left;
     if (FILE* g = fopen(other.c_str(), "r")) {
       char b[64] = {};
@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
     // 1. ApplyFromAdb: waiting for the PC.
     sideload_status::Status s;
     s.state = "Waiting";
-    sideload_status::Write(s, path.c_str());
+    sideload_status::Write(s, path.c_str(), wall_now());
     frame += 48;  // 2 s on: past the panel hold of the previous phase
     auto a = ui.ComputeActivity();
     expect(a.label == "Waiting for adb sideload from PC", mode, "waiting label: " + a.label);
@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
     s.state = "Receiving";
     s.total = 4939212390LL;
     s.done = (s.total * 46 + 99) / 100;
-    sideload_status::Write(s, path.c_str());
+    sideload_status::Write(s, path.c_str(), wall_now());
     frame += 48;  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Receiving package", mode, "receiving label: " + a.label);
@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
     s.state = "Failed";
     s.name = "package.zip";
     s.message = "status 1";
-    sideload_status::Write(s, path.c_str());
+    sideload_status::Write(s, path.c_str(), wall_now());
     frame += 48;  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Install failed" && a.state == 3, mode, "failed label: " + a.label);
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
     ui.first_error_.clear();
     s.state = "Done";
     s.message.clear();
-    sideload_status::Write(s, path.c_str());
+    sideload_status::Write(s, path.c_str(), wall_now());
     frame += 48;  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Install complete" && a.state == 2 && a.percent == 100, mode, "done: " + a.label);
