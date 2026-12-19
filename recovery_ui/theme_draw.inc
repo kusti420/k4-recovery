@@ -726,8 +726,12 @@ void ScreenRecoveryUI::DrawInstallThemed() {
       determinate ? std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100) : 0;
   const bool error = current_icon_ == ERROR;
   const std::string step = last_step_.empty() ? "Recovery operation" : last_step_;
-  if (steps_.empty() || steps_.back() != step) {
-    steps_.push_back(step);
+  // One phase is one rail entry: live counts ("(2.1 / 6.0 GiB)", "from x") do not start a new one.
+  std::string phase = step;
+  if (const size_t f = phase.find(" from "); f != std::string::npos) phase = phase.substr(0, f);
+  if (const size_t b = phase.find(" ("); b != std::string::npos) phase = phase.substr(0, b);
+  if (steps_.empty() || steps_.back() != phase) {
+    steps_.push_back(phase);
     if (steps_.size() > 6) steps_.erase(steps_.begin());
   }
   const int cw = TCW(), ch = TCH();
@@ -769,7 +773,9 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         // when the whole install is done the running node says "Complete".
         const bool done = determinate && percent >= 100 && !error;
         std::string label = now_step && done ? "Complete" : steps_[i];
-        if ((!now_step || done) && label.rfind("Installing ", 0) == 0) label = "Installed " + label.substr(11);
+        // A phase behind the running one has finished.
+        if (!now_step && label.rfind("Installing ", 0) == 0) label = "Installed " + label.substr(11);
+        if (now_step && !done) label = step;  // the running phase shows its live counts
         TText(x + 70, y - ch / 2, Fit(label, 1080 - x - 130, cw), now_step);
         if (now_step) {
           RoundRect(x + 70, y + ch, 800, 18, 9, t.track, t.track);
