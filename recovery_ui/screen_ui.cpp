@@ -891,6 +891,34 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
 
 #include "dashboard.inc"
 
+// Frame-time statistics, logged at VERBOSE (Settings > Verbose log) every 30
+// frames while something moves: ms spent drawing, ms inside gr_flip (the commit
+// waits for vsync) and ms the input thread waited for updateMutex.
+namespace {
+struct FrameStats {
+  int frames = 0, flips = 0, inputs = 0;
+  double draw = 0, flip = 0, input_wait = 0, input_wait_max = 0, t0 = 0;
+} g_fs;
+}  // namespace
+static void TimedFlip() {
+  const double a = now();
+  gr_flip();
+  g_fs.flip += now() - a;
+  ++g_fs.flips;
+}
+static void ReportFrame(double draw_s) {
+  g_fs.draw += draw_s;
+  if (g_fs.frames++ == 0) g_fs.t0 = now();
+  if (g_fs.frames < 30) return;
+  const double span = now() - g_fs.t0;
+  LOG(VERBOSE) << android::base::StringPrintf(
+      "frames: %d in %.0f ms (%.1f fps) draw %.1f ms/frame, %d flips %.1f ms each, %d moves, input wait avg %.1f max %.1f ms",
+      g_fs.frames, span * 1000, g_fs.frames / std::max(span, 1e-6), g_fs.draw * 1000 / g_fs.frames, g_fs.flips,
+      g_fs.flips ? g_fs.flip * 1000 / g_fs.flips : 0.0, g_fs.inputs,
+      g_fs.inputs ? g_fs.input_wait * 1000 / g_fs.inputs : 0.0, g_fs.input_wait_max * 1000);
+  g_fs = FrameStats{};
+}
+
 // Redraws everything on the screen. Does not flip pages. Should only be called with updateMutex
 // locked.
 void ScreenRecoveryUI::draw_screen_locked() {
@@ -1051,7 +1079,7 @@ void ScreenRecoveryUI::draw_battery_capacity_locked() {
 // Should only be called with updateMutex locked.
 void ScreenRecoveryUI::update_screen_locked() {
   draw_screen_locked();
-  gr_flip();
+  TimedFlip();
   full_pending_ = 1;  // the other buffer still shows an older frame
 }
 
@@ -1078,7 +1106,7 @@ void ScreenRecoveryUI::update_progress_locked() {
   } else {
     draw_foreground_locked();  // Draw only the progress bar and overlays
   }
-  gr_flip();
+  TimedFlip();
 }
 
 void ScreenRecoveryUI::BattMonitorThreadLoop() {
@@ -1150,6 +1178,8 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
     bool redraw = false;
     {
       std::lock_guard<std::mutex> lg(updateMutex);
+      const bool timing = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_;
+      const double flip_before = g_fs.flip;
 
       // Styled pages: full redraws only on change (input, progress, polled
       // state); in between only the fish and the live Activity parts move.
@@ -1159,12 +1189,12 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
         const bool install_page = !show_text;
         if (full_pending_ > 0) {
           draw_screen_locked();
-          gr_flip();
+          TimedFlip();
           --full_pending_;
         } else if (!DrawAnimationFrame(install_page)) {
           update_screen_locked();
         } else {
-          gr_flip();
+          TimedFlip();
         }
       }
       if (!animated && show_text && tiles_ && !fastbootd_logo_enabled_ && start >= next_poll) {
@@ -1202,6 +1232,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
       }
 
       if (redraw) update_progress_locked();
+      if (timing) ReportFrame(now() - start - (g_fs.flip - flip_before));
     }
 
     double end = now();
@@ -1815,7 +1846,14 @@ void ScreenRecoveryUI::ShowConsole(const std::string& path) {
 // release; menus keep stepping by rows (ui.cpp) and get a fling of row steps.
 // Runs on the input thread: it only records the motion, the progress thread draws.
 bool ScreenRecoveryUI::OnDrag(int dy, bool release, double velocity) {
+  const double asked = now();
   std::lock_guard<std::mutex> lg(updateMutex);
+  {
+    const double w = now() - asked;
+    g_fs.input_wait += w;
+    g_fs.input_wait_max = std::max(g_fs.input_wait_max, w);
+    ++g_fs.inputs;
+  }
   fling_t_ = now();
   velocity = std::clamp(velocity, -9000.0, 9000.0);
   if (console_open_ && Styled()) {
@@ -2188,7 +2226,7 @@ int ScreenRecoveryUI::SetSwCallback(int code, int value) {
 
   /* turn on the screen */
   gr_fb_blank(false, value);
-  gr_flip();
+  TimedFlip();
 
   /* set the retation */
   std::string rotation_str;
