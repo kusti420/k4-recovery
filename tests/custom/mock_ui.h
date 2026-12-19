@@ -29,10 +29,15 @@ cairo_t* ctx;
 // Cost counters for the bench: calls, pixels written, pixels alpha-blended.
 long fills, fill_px, blend_px, blit_px;
 double cur_alpha = 1;
+// Art check: spans are still recorded but no glyph is painted, so the
+// pixels beneath every text box can be read back.
+bool no_text = false;
+int cur_rgb[3];
 int frame;
 double now() { return (frame + 0.1) / 24; }
 void gr_color(int r, int g, int b, int a) {
   cur_alpha = a / 255.;
+  cur_rgb[0] = r, cur_rgb[1] = g, cur_rgb[2] = b;
   cairo_set_source_rgba(ctx,r/255.,g/255.,b/255.,a/255.);
 }
 void gr_fill(int x,int y,int r,int b) {
@@ -79,25 +84,27 @@ struct ScreenRecoveryUI {
   Surface back_icon_=load("res-xxhdpi/images/ic_back.png");
   Surface back_icon_sel_=load("res-xxhdpi/images/ic_back_sel.png");
   // Text spans drawn this frame, for the fit test: left, top, right (fixed advance).
-  struct Span { int x, y, r; std::string text; int h = 0; };
+  struct Span { int x, y, r; std::string text; int h = 0; bool bold = false, cut = false; int rgb[3] = {0, 0, 0}; };
   // Icons blitted this frame (full screen backgrounds excluded), for the safe-area test.
   std::vector<theme::Rect> icons;
   std::vector<Span> spans;
   int menu_char_width_=27, menu_char_height_=48;
   void MenuText(int x,int y,const std::string& text,bool bold) const {
-    spans_note(x, y, x + static_cast<int>(text.size()) * menu_char_width_, text, menu_char_height_);
+    spans_note(x, y, x + static_cast<int>(text.size()) * menu_char_width_, text, menu_char_height_, bold);
+    if (no_text) return;
     cairo_select_font_face(ctx,"monospace",CAIRO_FONT_SLANT_NORMAL,bold?CAIRO_FONT_WEIGHT_BOLD:CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(ctx,44);
     cairo_move_to(ctx,x,y+40);
     cairo_show_text(ctx,text.c_str());
   }
-  void spans_note(int x,int y,int r,const std::string& t,int h) const {
-    const_cast<ScreenRecoveryUI*>(this)->spans.push_back({x,y,r,t,h});
+  void spans_note(int x,int y,int r,const std::string& t,int h,bool bold=false) const {
+    const_cast<ScreenRecoveryUI*>(this)->spans.push_back({x,y,r,t,h,bold,r>1080||y+h>2400,{cur_rgb[0],cur_rgb[1],cur_rgb[2]}});
   }
   void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
   bool DrawItemText(int x, int y, int w, int h, const std::string& item, bool selected) const;
   void DrawTextLine(int x,int y,std::string text,bool bold) const {
-    spans_note(x, y, x + static_cast<int>(text.size()) * char_width_, text, char_height_);
+    spans_note(x, y, x + static_cast<int>(text.size()) * char_width_, text, char_height_, bold);
+    if (no_text) return;
     cairo_select_font_face(ctx,"monospace",CAIRO_FONT_SLANT_NORMAL,bold?CAIRO_FONT_WEIGHT_BOLD:CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(ctx,32);
     cairo_move_to(ctx,x,y+31);
@@ -108,7 +115,8 @@ struct ScreenRecoveryUI {
   void TText(int x,int y,const std::string& text,bool bold) const {
     if (!theme_font_) { const_cast<ScreenRecoveryUI*>(this)->DrawTextLine(x,y,text,bold); return; }
     const int cw=theme_font_w_, ch=theme_font_h_;
-    spans_note(x, y, x + static_cast<int>(text.size()) * cw, text, ch);
+    spans_note(x, y, x + static_cast<int>(text.size()) * cw, text, ch, bold);
+    if (no_text) return;
     unsigned char* d=cairo_image_surface_get_data(theme_font_.get());
     const int stride=cairo_image_surface_get_stride(theme_font_.get());
     const bool has_bold = cairo_image_surface_get_height(theme_font_.get()) >= 2*ch;
