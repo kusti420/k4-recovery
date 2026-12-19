@@ -27,6 +27,7 @@ struct Hit {
 
 class Check {
  public:
+  std::string last_family;  // FeedActivity: the operation shown on the last sample
   // key: "element.attribute"; value: what is visible. Call on every sample.
   void Feed(const std::string& key, const std::string& value, double t, Kind kind = Kind::kState) {
     auto& h = hist_[key];
@@ -61,6 +62,10 @@ class Check {
     }
     h.prev = h.cur, h.has_prev = true, h.changed = t, h.cur = value;
   }
+  // Drops the history of every key starting with |prefix| (a new operation starts).
+  void Forget(const std::string& prefix) {
+    for (auto it = hist_.lower_bound(prefix); it != hist_.end() && it->first.rfind(prefix, 0) == 0;) it = hist_.erase(it);
+  }
   const std::vector<Hit>& hits() const { return hits_; }
   // Prints the hits (at most `max`) prefixed with `where`; returns their count.
   size_t Report(const std::string& where, size_t max = 6) const {
@@ -86,5 +91,33 @@ class Check {
   std::map<std::string, History> hist_;
   std::vector<Hit> hits_;
 };
+
+// Which operation the panel shows, from what it shows: an A->B->A across two
+// different operations (a wipe, then a push) is two things happening, not a
+// flicker; inside one operation it is.
+template <class Activity>
+std::string Family(const Activity& a) {
+  if (a.state == 3) return "error";
+  if (a.label.rfind("Push", 0) == 0 || a.label.rfind("ADB push", 0) == 0) return "push";
+  if (a.label.rfind("Receiving", 0) == 0 || a.label.rfind("Waiting for adb", 0) == 0) return "sideload";
+  if (a.state == 0 || a.label == "Ready") return "rest";
+  return "task";
+}
+
+// Every visible attribute of the Activity panel, keyed by the operation shown.
+template <class Activity>
+std::string FeedActivity(Check& c, const Activity& a, double t) {
+  // Each run of one operation is its own history: a sideload waiting again
+  // after an install is a new run, not the old one flipping back.
+  const std::string el = "activity[" + Family(a) + "].";
+  if (c.last_family != Family(a)) c.Forget(el), c.last_family = Family(a);
+  c.Feed(el + "state", std::to_string(a.state), t);
+  c.Feed(el + "label", a.label, t);
+  c.Feed(el + "show_percent", a.show_percent ? "1" : "0", t);
+  c.Feed(el + "pulse", a.pulse ? "1" : "0", t);
+  c.Feed(el + "detail", a.detail, t, Kind::kText);
+  if (a.show_percent) c.Feed(el + "percent", std::to_string(a.percent), t, Kind::kNumber);
+  return el;
+}
 
 }  // namespace oscillation

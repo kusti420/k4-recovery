@@ -19,6 +19,13 @@ int main() {
   assert(flip_capture::Parse("200", W, H, &p).empty());
   std::string e = flip_capture::Fits(p, 256ull << 20);
   assert(!e.empty() && e.find("at most 129 frames") != std::string::npos);
+  // Streaming: no /tmp cap (an install leaves ~35 MB), the FIFO must sit below /tmp/, records are parseable.
+  assert(flip_capture::Parse("2000\nstream=/tmp/flips.fifo\n", W, H, &p).empty() && p.stream == "/tmp/flips.fifo");
+  assert(flip_capture::Fits(p, 35ull << 20).empty());
+  assert(!flip_capture::Parse("5\nstream=/data/x\n", W, H, &p).empty());
+  assert(!flip_capture::Parse("5\nstream=/tmp/../x\n", W, H, &p).empty());
+  assert(flip_capture::Parse("5\nrect=0,0,10,10\nstream=/tmp/f\n", W, H, &p).empty() && p.rect && p.stream == "/tmp/f");
+  assert(flip_capture::Record(7, 123, 45, 999) == "FLIP 0007 123 45 999\n");
   assert(!flip_capture::Parse("0", W, H, &p).empty());
   assert(!flip_capture::Parse("x", W, H, &p).empty());
   assert(!flip_capture::Parse("5\nrect=1000,0,100,10\n", W, H, &p).empty());  // past the right edge

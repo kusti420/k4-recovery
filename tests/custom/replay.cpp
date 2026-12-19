@@ -57,17 +57,6 @@ struct ReplayUI : ScreenRecoveryUI {
   }
 };
 
-// Which operation the panel shows, from what it shows: an A->B->A across two
-// different operations (a wipe, then a push) is two things happening, not a
-// flicker; inside one operation it is.
-static std::string Family(const ScreenRecoveryUI::Activity& a) {
-  if (a.state == 3) return "error";
-  if (a.label.rfind("Push", 0) == 0 || a.label.rfind("ADB push", 0) == 0) return "push";
-  if (a.label.rfind("Receiving", 0) == 0 || a.label.rfind("Waiting for adb", 0) == 0) return "sideload";
-  if (a.state == 0 || a.label == "Ready") return "rest";
-  return "task";
-}
-
 struct Event { double t; std::string src, cmd, args; };
 
 static std::vector<Event> LoadTrace(const std::string& path) {
@@ -212,13 +201,7 @@ int main(int argc, char** argv) {
         const auto a = ui.ComputeActivity();
         ++frames;
         using K = oscillation::Kind;
-        const std::string el = "activity[" + Family(a) + "].";
-        check.Feed("activity.operation", Family(a), t, K::kText);
-        check.Feed(el + "state", std::to_string(a.state), t);
-        check.Feed(el + "label", a.label, t);
-        check.Feed(el + "show_percent", a.show_percent ? "1" : "0", t);
-        check.Feed(el + "pulse", a.pulse ? "1" : "0", t);
-        check.Feed(el + "detail", a.detail, t, K::kText);
+        const std::string el = oscillation::FeedActivity(check, a, t);
         check.Feed("page", ui.text_shown ? "log" : "install", t);
         if (a.show_percent) check.Feed(el + "percent", std::to_string(a.percent), t, K::kNumber);
         if (getenv("REPLAY_DEBUG") && id == themes[0]) {
@@ -251,7 +234,7 @@ int main(int argc, char** argv) {
         const theme::Rect act = ui.theme_.is_default() ? theme::Rect{ 40, kActivityTop, 1000, 2400 - kActivityTop - 40 } : ui.act_rect_;
         const theme::Rect hero{ ui.hero_cx_ - ui.hero_r_ - 60, ui.hero_cy_ - ui.hero_r_ - 60, 2 * ui.hero_r_ + 120, 2 * ui.hero_r_ + 120 };
         check.Feed(el + "colour", Colours(buf.get(), act), t);
-        check.Feed("hero[" + Family(a) + "].colour", Colours(buf.get(), hero), t);
+        check.Feed("hero[" + oscillation::Family(a) + "].colour", Colours(buf.get(), hero), t);
       }
       const std::string where = name + (id.empty() ? "" : " [" + id + "]");
       const size_t n = quiet ? check.hits().size() : check.Report(where);
