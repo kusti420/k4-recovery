@@ -70,12 +70,22 @@ static bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
   return true;
 }
 
-static bool Overlap(const theme::Rect& a, const theme::Rect& b) {
-  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-}
+using theme::Overlap;
 
 static void CheckGeometry(const theme::Theme& t) {
   const theme::Geometry g = theme::HomeGeometry(t);
+  std::string why;
+  if (!theme::Validate(g, &why)) {
+    fprintf(stderr, "%s: %s\n", t.id.c_str(), why.c_str());
+    abort();
+  }
+  {
+    // The phone's check refuses a broken layout.
+    theme::Theme bad = t;
+    bad.layout = theme::Layout::GridTiles;
+    bad.top = 2000;
+    assert(!theme::Validate(theme::HomeGeometry(bad), nullptr));
+  }
   std::vector<theme::Rect> all(g.item, g.item + 8);
   for (int i = 0; i < 8; ++i) {
     const auto& r = g.item[i];
@@ -245,7 +255,14 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   Save(out, id, "console");
   ui.console_open_ = false;
 
+  // Home while a push or an unknown-length task pulses.
   ui.home.dashboard = true;
+  ui.progressBarType = ScreenRecoveryUI::INDETERMINATE;
+  Clear(); ui.DrawDashboard();
+  Bench(id, "anim pulse", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(false); });
+  CheckCamera("pulse");
+  Save(out, id, "home-pulse");
+  ui.progressBarType = ScreenRecoveryUI::EMPTY;
   Clear(); ui.DrawDashboard();
   Bench(id, "anim idle", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(false); });
 }

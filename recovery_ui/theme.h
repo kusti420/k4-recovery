@@ -40,7 +40,7 @@ constexpr Named kBackdrops[] = { { "solid", 0 }, { "gradient", 1 }, { "image", 2
 constexpr Named kSelects[] = { { "glow", 0 }, { "rim", 1 }, { "bar", 2 }, { "sprite", 3 } };
 
 struct Theme {
-  std::string id = "default", name = "Default (Recovery)", dir;
+  std::string id = "default", name, dir;
   Layout layout = Layout::GridTiles;
   Activity activity = Activity::Card;
   Install install = Install::Ring;
@@ -358,12 +358,46 @@ inline Geometry HomeGeometry(const Theme& t) {
 constexpr Rect kPageActivity{ 52, 1990, 976, 360 };
 constexpr Rect kPageConsole{ 700, 2238, 280, 64 };
 
+inline bool Overlap(const Rect& a, const Rect& b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+// Every target on screen, below the status band, finger-sized, not
+// overlapping, and hit by a tap at its centre. The phone refuses a theme that
+// fails; tests/custom/themes.cpp runs the same check.
 inline int Hit(const Geometry& g, int x, int y) {
   for (int i = 0; i < 8; ++i)
     if (g.item[i].in(x, y)) return i;
   if (g.console.in(x, y)) return 9;
   if (g.activity.in(x, y)) return 8;
   return -1;
+}
+
+inline bool Validate(const Geometry& g, std::string* why) {
+  auto fail = [why](const std::string& m) { if (why) *why = m; return false; };
+  for (int i = 0; i < 8; ++i) {
+    const Rect& r = g.item[i];
+    const std::string n = "action " + std::to_string(i + 1);
+    if (r.x < 0 || r.y < kStatusBand || r.x + r.w > 1080 || r.y + r.h > 2400) return fail(n + " is off screen");
+    if (r.w < 96 || r.h < 96) return fail(n + " is smaller than 96x96");
+    for (int j = 0; j < i; ++j)
+      if (Overlap(r, g.item[j])) return fail(n + " overlaps action " + std::to_string(j + 1));
+    if (Overlap(r, g.activity) || Overlap(r, g.console)) return fail(n + " overlaps the Activity panel or console");
+    if (Hit(g, r.x + r.w / 2, r.y + r.h / 2) != i) return fail(n + " is not hit at its centre");
+  }
+  if (g.activity.y < kStatusBand || g.activity.y + g.activity.h > 2400 || g.activity.x < 0 ||
+      g.activity.x + g.activity.w > 1080)
+    return fail("the Activity panel is off screen");
+  if (g.console.w < 96 || g.console.h < 60 || g.console.y + g.console.h > 2400)
+    return fail("the console button is too small or off screen");
+  if (Hit(g, g.console.x + g.console.w / 2, g.console.y + g.console.h / 2) != 9)
+    return fail("the console button is not hit at its centre");
+  if (!g.console_inside && Overlap(g.console, g.activity)) return fail("the console button overlaps the Activity panel");
+  bool act = false;
+  for (int y = g.activity.y; y < g.activity.y + g.activity.h && !act; y += 8)
+    for (int x = g.activity.x; x < g.activity.x + g.activity.w && !act; x += 8) act = Hit(g, x, y) == 8;
+  if (!act) return fail("the Activity panel cannot be tapped");
+  return true;
 }
 
 }  // namespace theme

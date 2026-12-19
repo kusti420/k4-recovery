@@ -20,8 +20,9 @@ pick Default, to go back to the original design.
 
 If a theme does not load (missing file, bad value, wrong image size), recovery
 keeps the previous theme, or the default at boot, and writes the reason to the
-recovery log. A theme whose full redraw takes longer than 60 ms on the phone is
-also refused when you pick it.
+recovery log. The first full redraw after a theme loads (at boot, from the
+picker or from a settings page) is timed. A theme that takes longer than 60 ms
+on the phone falls back to the default.
 
 Other code can use the same calls: `ThemeList()`, `ApplyTheme(id)` and
 `CurrentTheme()` in `screen_ui.h`. They are also virtual methods on
@@ -160,8 +161,9 @@ You can tune the presets:
 Without `console_rect`, the presets that put the console inside the panel
 place it at the bottom right of the Activity panel.
 
-The checks below are run on every theme (`tests/custom/themes.cpp`). If you
-move something so that one of them fails, the theme is rejected:
+The phone runs the checks below when it loads a theme (`theme::Validate`), and
+so does the host test (`tests/custom/themes.cpp`). If you move something so
+that one of them fails, the theme is rejected:
 
 - each action is at least 96x96;
 - it lies below the status band (y ≥ 146);
@@ -257,11 +259,13 @@ follow the image rules above.
 THEMES_OUT=/some/dir tests/custom/run.sh
 ```
 
-This runs all host tests. For every theme it writes:
+This runs all host tests. It first checks every theme PNG for formats minui can
+load. Then, for every theme, it writes:
 
 - `home.png`
 - `home-selected.png`
 - `home-working.png`
+- `home-pulse.png`
 - `install.png`
 - `page.png` (a sub page)
 - `console.png`

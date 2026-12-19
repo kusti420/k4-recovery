@@ -875,6 +875,8 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
 
 #include "dashboard.inc"
 
+static constexpr double kThemeBudgetMs = 60;  // a theme's full redraw on the device
+
 void ScreenRecoveryUI::TText(int x, int y, const std::string& s, bool bold) const {
   gr_text(theme_font_ ? theme_font_ : gr_sys_font(), x, y, s.c_str(), bold);
 }
@@ -883,7 +885,6 @@ void ScreenRecoveryUI::TText(int x, int y, const std::string& s, bool bold) cons
 // user themes in /cache override the built-in ones. See docs/THEMES.md.
 static const char* const kThemeDirs[] = { "/cache/recovery/themes", "/system/etc/recovery-themes" };
 static constexpr const char* kThemeChoice = "/cache/recovery/theme";
-static constexpr double kThemeBudgetMs = 60;  // a full redraw on the device
 
 static std::string ThemeDir(const std::string& id) {
   if (!theme::SafeAsset(id)) return "";
@@ -924,6 +925,12 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     }
     t.id = id;
     t.dir = dir;
+    if (t.name.empty()) t.name = id;
+    std::string why;
+    if (!theme::Validate(theme::HomeGeometry(t), &why)) {
+      LOG(ERROR) << "Theme " << id << ": layout: " << why;
+      return false;
+    }
     for (auto [name, out] : { std::pair{ &t.home_image, &home }, std::pair{ &t.home_sel_image, &sel },
                               std::pair{ &t.page_image, &page } }) {
       if (name->empty()) continue;
@@ -964,11 +971,12 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   steps_.clear();
   console_read_at_ = 0;
   full_pending_ = 2;
+  theme_budget_pending_ = !theme_.is_default();
   return true;
 }
 
 std::vector<std::pair<std::string, std::string>> ScreenRecoveryUI::ThemeList() {
-  std::vector<std::pair<std::string, std::string>> out{ { "default", theme::Theme{}.name } };
+  std::vector<std::pair<std::string, std::string>> out{ { "default", "Default (Recovery)" } };
   std::vector<std::string> ids;
   for (const char* dir : kThemeDirs) {
     DIR* d = opendir(dir);
@@ -984,7 +992,7 @@ std::vector<std::pair<std::string, std::string>> ScreenRecoveryUI::ThemeList() {
   for (const auto& id : ids) {
     std::string text, name = id;
     theme::Theme t;
-    if (ReadSmall(ThemeDir(id) + "/theme.conf", &text) && theme::Parse(text, &t)) name = t.name;
+    if (ReadSmall(ThemeDir(id) + "/theme.conf", &text) && theme::Parse(text, &t) && !t.name.empty()) name = t.name;
     out.emplace_back(id, name);
   }
   return out;
@@ -997,19 +1005,9 @@ std::string ScreenRecoveryUI::CurrentTheme() {
 
 bool ScreenRecoveryUI::ApplyTheme(const std::string& id, bool persist) {
   std::lock_guard<std::mutex> lg(updateMutex);
-  const std::string old = theme_.id;
   if (!LoadTheme(id)) return false;
-  // A theme whose full redraw is too slow on this device falls back.
-  const double t0 = now();
-  draw_screen_locked();
-  if ((now() - t0) * 1000 > kThemeBudgetMs) {
-    LOG(ERROR) << "Theme " << id << " took " << (now() - t0) * 1000 << " ms per frame; keeping " << old;
-    LoadTheme(old);
-    update_screen_locked();
-    return false;
-  }
-  gr_flip();
-  full_pending_ = 1;
+  update_screen_locked();  // times the theme; too slow falls back to the default
+  if (theme_.id != (id.empty() ? "default" : id)) return false;
   if (persist) {
     mkdir("/cache/recovery", 0770);
     if (!android::base::WriteStringToFile(theme_.id + "\n", kThemeChoice))
@@ -1065,6 +1063,8 @@ void ScreenRecoveryUI::ShowThemePicker() {
       const int key = evt.key();
       if (key == KEY_UP || key == KEY_VOLUMEUP) pick = SelectMenu(static_cast<int>(previewed) - 1);
       else if (key == KEY_DOWN || key == KEY_VOLUMEDOWN) pick = SelectMenu(static_cast<int>(previewed) + 1);
+      else if (key == KEY_SCROLLUP || key == KEY_PAGEUP) ScrollMenu(-1);  // a drag: move the view only
+      else if (key == KEY_SCROLLDOWN || key == KEY_PAGEDOWN) ScrollMenu(1);
       else if (key == KEY_POWER || key == KEY_ENTER) keep = true;
       else if (key == KEY_BACK || key == KEY_BACKSPACE || key == KEY_ESC) cancel = true;
     }
@@ -1089,6 +1089,20 @@ void ScreenRecoveryUI::ShowThemePicker() {
 // Redraws everything on the screen. Does not flip pages. Should only be called with updateMutex
 // locked.
 void ScreenRecoveryUI::draw_screen_locked() {
+  if (theme_budget_pending_) {
+    // The first full redraw of a newly loaded theme is timed; a theme too slow
+    // for this phone falls back to the default (boot, picker and settings alike).
+    theme_budget_pending_ = false;
+    const double t0 = now();
+    draw_screen_locked();
+    const double ms = (now() - t0) * 1000;
+    if (ms > kThemeBudgetMs) {
+      LOG(ERROR) << "Theme " << theme_.id << " took " << ms << " ms per frame; using the default";
+      LoadTheme("default");
+      draw_screen_locked();
+    }
+    return;
+  }
   if (!show_text) {
     if (Styled() && max_stage == -1) {
       // Our own progress page replaces the stock text image and animation.

@@ -456,7 +456,7 @@ void ScreenRecoveryUI::DrawRingLive() {
     const double ang = -M_PI / 2 + 2 * M_PI * i / beads;
     const int bx = ring_.cx + static_cast<int>(ring_.r * std::cos(ang));
     const int by = ring_.cy + static_cast<int>(ring_.r * std::sin(ang));
-    if (a.pulse) Dot(bx, by, 13, t.act);
+    if (a.pulse) Patch(bx - 13, by - 13, bx + 13, by + 13, t.act);
     theme::Rgb c = t.hero_off;
     if (a.pulse) {
       const int d = (head - i + beads) % beads;

@@ -552,13 +552,17 @@ void ScreenRecoveryUI::ReadConsole(int cols) {
   const double t = now();
   if (t < console_read_at_ && cols == console_cols_) return;
   console_read_at_ = t + 0.5;
+  struct stat st {};
+  if (cols == console_cols_ && !console_lines_.empty() && stat(console_log_.c_str(), &st) == 0 &&
+      st.st_size == console_size_)
+    return;  // unchanged
   console_cols_ = cols;
   std::string tail;
   int fd = open(console_log_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
   if (fd >= 0) {
     off_t end = lseek(fd, 0, SEEK_END);
     console_size_ = end;
-    off_t from = std::max<off_t>(0, end - 48 * 1024);
+    off_t from = std::max<off_t>(0, end - 512 * 1024);
     lseek(fd, from, SEEK_SET);
     char buf[8192];
     ssize_t n;

@@ -553,6 +553,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void ReadConsole(int cols);
   std::unique_ptr<GRSurface> home_img_, home_sel_img_, page_img_, title_img_;
   GRFont* theme_font_ = nullptr;
+  bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);
 
  public:

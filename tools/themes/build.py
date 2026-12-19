@@ -6,6 +6,7 @@ writes PNGs next to it. Usage: tools/themes/build.py [theme_id ...]
 
 Needs python3-pillow, g++ and fontconfig (fc-match). See docs/THEMES.md.
 """
+import atexit
 import json
 import math
 import os
@@ -54,7 +55,9 @@ def geometry(conf_path):
     """The layout table, from the same C++ header the phone uses."""
     global _geometry_bin
     if _geometry_bin is None:
-        out = Path(tempfile.mkdtemp()) / 'themes'
+        tmp = tempfile.TemporaryDirectory()
+        atexit.register(tmp.cleanup)
+        out = Path(tmp.name) / 'themes'
         subprocess.run(['g++', '-fno-rtti', '-std=c++17', str(ROOT / 'tests/custom/themes.cpp'), '-o', str(out)]
                        + subprocess.run(['pkg-config', '--cflags', '--libs', 'cairo'], capture_output=True,
                                         text=True, check=True).stdout.split(), check=True)
