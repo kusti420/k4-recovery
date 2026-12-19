@@ -3,6 +3,7 @@
 // RTTI, no allocation-heavy parsing: a bad file falls back to the default.
 // See docs/THEMES.md for the format.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -138,9 +139,10 @@ inline bool ParseInt(const std::string& s, int lo, int hi, int* out) {
 
 inline bool ParseColor(const std::string& s, Rgb* out) {
   if (s.size() != 7 || s[0] != '#') return false;
-  char* end = nullptr;
-  long v = strtol(s.c_str() + 1, &end, 16);
-  if (*end) return false;
+  // Exactly six hex digits: strtol alone also takes a sign, spaces and 0x.
+  for (size_t i = 1; i < 7; ++i)
+    if (!isxdigit(static_cast<unsigned char>(s[i]))) return false;
+  const long v = strtol(s.c_str() + 1, nullptr, 16);
   *out = { static_cast<int>(v >> 16 & 255), static_cast<int>(v >> 8 & 255), static_cast<int>(v & 255) };
   return true;
 }
@@ -205,7 +207,6 @@ inline bool Parse(const std::string& text, Theme* t) {
     kv[Trim(line.substr(0, eq))] = Trim(line.substr(eq + 1));
   }
   auto bad = [t](const std::string& k, const std::string& v) { t->errors.push_back(k + ": bad value '" + v + "'"); };
-  bool explicit_cards = false;
   std::map<std::string, Rgb*> colors{
     { "bg", &t->bg }, { "bg2", &t->bg2 }, { "surface", &t->surface }, { "surface2", &t->surface2 },
     { "rim", &t->rim }, { "ink", &t->ink }, { "text", &t->text }, { "mute", &t->mute },
@@ -231,9 +232,11 @@ inline bool Parse(const std::string& text, Theme* t) {
                                               { "big_font", &t->big_font }, { "mid_font", &t->mid_font }, { "name_font", &t->name_font }, { "body_font", &t->body_font },
                                               { "title_image", &t->title_image } };
   // Unset sub page card colours derive from the palette, not the default theme.
+  // "surface" itself is validated with the other colours below.
+  Rgb surface{};
+  const bool has_surface = kv.count("surface") && ParseColor(kv["surface"], &surface);
   if (!kv.count("sel") && kv.count("surface")) {
-    Rgb s{}, a{}, ok{}, d{};
-    ParseColor(kv["surface"], &s);
+    Rgb s = surface, a{}, ok{}, d{};
     if (!ParseColor(kv.count("accent") ? kv["accent"] : "#fc3a07", &a)) a = t->accent;
     if (!ParseColor(kv.count("ok") ? kv["ok"] : "#2ecc71", &ok)) ok = t->ok;
     if (!ParseColor(kv.count("danger") ? kv["danger"] : "#f03434", &d)) d = t->danger;
@@ -242,25 +245,20 @@ inline bool Parse(const std::string& text, Theme* t) {
     t->dsel = Mix(s, d, 1, 4), t->dsel2 = Mix(s, d, 1, 6);
     t->dpress = Mix(s, d, 3, 5), t->dpress2 = Mix(s, d, 1, 2);
     t->surface2 = s;
-  } else {
-    explicit_cards = true;
   }
-  (void)explicit_cards;
   if (kv.count("surface")) {
-    Rgb s{}, b{}, r{};
-    ParseColor(kv["surface"], &s);
+    Rgb s = surface, b{}, r{};
     if (!ParseColor(kv.count("bg") ? kv["bg"] : "#000000", &b)) b = t->bg;
     if (!ParseColor(kv.count("rim") ? kv["rim"] : "#303036", &r)) r = t->rim;
     t->hero_disc = s, t->hero_inner = Mix(s, b, 1, 2), t->hero_off = r;
   }
   if (kv.count("surface") && !kv.count("act")) {
-    ParseColor(kv["surface"], &t->act);
+    if (has_surface) t->act = surface;
     t->act2 = t->act;
     if (kv.count("surface2")) ParseColor(kv["surface2"], &t->act2);
   }
   if (kv.count("surface") && !kv.count("track")) {
-    Rgb s{}, b{};
-    ParseColor(kv["surface"], &s);
+    Rgb s = surface, b{};
     if (!ParseColor(kv.count("bg") ? kv["bg"] : "#000000", &b)) b = t->bg;
     t->track = t->track2 = Mix(s, b, 1, 2);
   }

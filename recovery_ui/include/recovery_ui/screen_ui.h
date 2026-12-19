@@ -662,6 +662,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void NameT(int x, int y, const std::string& s) const;
   bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);
+  bool LoadThemeFrom(const std::string& id, const std::string& dir);
 
  public:
   std::vector<std::pair<std::string, std::string>> ThemeList() override;
