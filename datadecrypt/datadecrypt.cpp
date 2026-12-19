@@ -206,8 +206,12 @@ static KeyParameter PBytes(Tag t, const std::string& s) {
 }
 
 // One AES-GCM decrypt with a Keymaster key blob. Never upgrades the blob.
-static bool KmDecrypt(const std::string& blob, std::vector<KeyParameter> params,
+static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
                       const std::string& input, std::string* out, const std::string& what) {
+  // Blobs made through keystore2's km_compat carry this prefix before the
+  // Keymaster 4 blob itself.
+  static const std::string kHwPrefix("pKMblob\0", 8);
+  if (blob.compare(0, kHwPrefix.size(), kHwPrefix) == 0) blob = blob.substr(kHwPrefix.size());
   ErrorCode err = ErrorCode::UNKNOWN_ERROR;
   uint64_t handle = 0;
   auto r = g_km->begin(KeyPurpose::DECRYPT, hidl_vec<uint8_t>(blob.begin(), blob.end()),
@@ -571,6 +575,10 @@ static int UnlockUser0Ce() {
     if (android::base::EndsWith(r[4].s, "synthetic_password_" + handle) && r[3].i == 103) keyid = r[0].i;
   }
   if (keyid < 0) {
+    for (auto& r : sql.Table("keyentry"))
+      if (r.size() >= 5 && r[4].s.find("synthetic") != std::string::npos)
+        say("info: keyentry id " + std::to_string(r[0].i) + " domain " + std::to_string(r[2].i) +
+            " ns " + std::to_string(r[3].i) + " alias " + r[4].s);
     say("error: protector key synthetic_password_" + handle + " not in keystore2");
     return 3;
   }
@@ -587,8 +595,6 @@ static int UnlockUser0Ce() {
     say("error: no key blob for keyentry " + std::to_string(keyid));
     return 3;
   }
-  static const std::string kHwPrefix("pKMblob\0", 8);
-  if (kmblob.compare(0, 8, kHwPrefix) == 0) kmblob = kmblob.substr(8);
   say("step: protector key found (" + std::to_string(kmblob.size()) + " bytes)");
 
   std::string iv = spblob.substr(2, 12), ct = spblob.substr(14);
