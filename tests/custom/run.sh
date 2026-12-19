@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 export ART_STRICT_THEMES="${ART_STRICT_THEMES-brutalist-type default terminal-cli material-you-pills retro-crt timeline-stepper dashboard-gauges single-column-list card-stack dot-matrix ios-sheets minimal-mono bottom-sheet-activity statusbar-activity split-console radial-menu e-ink-paper industrial-hud oneui-native memeui}"
 work=$(mktemp -d tests/custom/run.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
-for test in home manual image backup backup_set files file_ops install_queue terminal install_ux menu_rows input_wait durable mount_status logical_mount page_switch key_nav shot_request flip_capture size_text arbiter; do
+for test in home manual image backup backup_set files file_ops install_queue terminal install_ux menu_rows input_wait durable mount_status logical_mount page_switch key_nav shot_request flip_capture size_text arbiter command_unlock; do
   g++ -fno-rtti -Irecovery_ui/include -Wall -Wextra -Werror -std=c++17 "tests/custom/$test.cpp" -o "$work/$test" -lcrypto
   "$work/$test"
   echo "PASS $test"
@@ -79,4 +79,11 @@ g++ -std=c++17 -Wall -Wextra -Werror tests/custom/bcb_keep.cpp -o "$work/bcb_kee
 # recovery_main must not write the BCB back for a plain recovery boot.
 grep -q 'bcb_keep::ClearAtStart' recovery_main.cpp || {
   echo "FAIL recovery_main.cpp: plain boot-recovery BCB written back (reboot returns to recovery)" >&2; exit 1; }
+# Command-file installs: user 0 locked asks for the screen lock first, and a
+# failed or skipped install stays in recovery (no debuggable-only text, no reboot).
+grep -q 'command_unlock::Prepare(update_package' recovery.cpp &&
+  grep -q 'if (status != INSTALL_SUCCESS && command_unlock::StayAfterFailure(false)) ui->ShowText(true);' recovery.cpp &&
+  ! grep -q 'IsRoDebuggable()) {' recovery.cpp || {
+  echo "FAIL command-file install: no unlock prompt before a locked package, or a failure reboots" >&2; exit 1; }
+echo "PASS command-file install asks for the lock and stays on failure"
 bash tests/datadecrypt/run.sh

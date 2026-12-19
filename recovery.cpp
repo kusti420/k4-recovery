@@ -61,6 +61,7 @@
 #include "otautil/sysutil.h"
 #include "recovery_ui/screen_ui.h"
 #include "recovery_ui/data_lock.h"
+#include "recovery_ui/command_unlock.h"
 #include "recovery_ui/ui.h"
 #include "recovery_ui/custom_files.h"
 #include "recovery_ui/install_ux.h"
@@ -137,10 +138,6 @@ static bool save_current_log = false;
  *    7a. PromptAndWait() shows an error icon and waits for the user
  *    7b. the user reboots (pulling the battery, etc) into the main system
  */
-
-static bool IsRoDebuggable() {
-  return android::base::GetBoolProperty("ro.debuggable", false);
-}
 
 // Clear the recovery command and prepare to boot a (hopefully working) system,
 // copy our log file to cache as well (for the system to read). This function is
@@ -1389,12 +1386,30 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
 
       // A package on encrypted /data needs the decrypting mount first: SetupPackageMount's plain
       // fs_mgr mount of userdata fails ("Invalid f2fs superblock") and the install aborts (9.3.229).
-      if (android::base::StartsWith(update_package, "/data/") && mount_data) {
-        std::string why;
-        if (!mount_data(&why)) LOG(ERROR) << "Could not unlock /data for the package: " << why;
+      // A package in user 0's storage also needs the screen lock: ask for it (command_unlock.h).
+      command_unlock::Hooks hooks;
+      if (mount_data) {
+        hooks.mount = [](std::string* why) {
+          if (!mount_data(why)) LOG(ERROR) << "Could not unlock /data for the package: " << *why;
+          return true;
+        };
       }
+      hooks.locked = [] { return DataLocked(); };
+      if (data_unlock_prompt) {
+        hooks.prompt = [ui] {
+          ui->ShowText(true);
+          ui->Print("Package is on locked internal storage: enter the screen lock.\n");
+          return data_unlock_prompt(ui, false);
+        };
+      }
+      std::string gate_message;
       bool should_use_fuse = false;
-      if (!SetupPackageMount(update_package, &should_use_fuse)) {
+      if (command_unlock::Prepare(update_package, hooks, &gate_message) ==
+          command_unlock::Gate::kSkipped) {
+        LOG(ERROR) << "Install of " << update_package << " skipped: user 0 storage locked";
+        ui->Print("%s\n", gate_message.c_str());
+        status = INSTALL_ERROR;
+      } else if (!SetupPackageMount(update_package, &should_use_fuse)) {
         LOG(INFO) << "Failed to set up the package access, skipping installation";
         status = INSTALL_ERROR;
       } else if (install_with_fuse || should_use_fuse) {
@@ -1430,14 +1445,11 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
           // Reboot back into recovery to retry the update.
           Reboot("recovery");
         }
-        // If this is an eng or userdebug build, then automatically
-        // turn the text display on if the script fails so the error
-        // message is visible.
-        if (IsRoDebuggable()) {
-          ui->ShowText(true);
-        }
       }
     }
+    // Any failed or skipped command-file install (lock skipped, low battery,
+    // bad package) stays in recovery with the error on screen: the menu waits.
+    if (status != INSTALL_SUCCESS && command_unlock::StayAfterFailure(false)) ui->ShowText(true);
   } else if (should_wipe_data) {
     save_current_log = true;
     CHECK(device->GetReason().has_value());
