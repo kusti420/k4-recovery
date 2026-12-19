@@ -699,6 +699,7 @@ void ScreenRecoveryUI::DrawConsole() {
   Dot(64, top + 25, 8, console_px_ > 0 ? kIdle : kGood, 100 + Breath(t) * 155 / 255);
   const std::string hint = std::string(console_px_ > 0 ? "Paused" : "Following") + "  Vol/Power";
   Color(kAccentSoft);
+  if (themed) Color(th.accent2);
   DrawTextLine(86, top + 8, FitMiddle(console_title_, (1030 - 86 - 30) / std::max(1, char_width_) - static_cast<int>(hint.size())), true);
   // Log rows sit on the card body: every ink is lifted to 4.5:1 against it.
   const Rgb ground = themed ? Rgb{ (th.surface.r + th.surface2.r) / 2, (th.surface.g + th.surface2.g) / 2,
@@ -734,6 +735,10 @@ void ScreenRecoveryUI::DrawConsole() {
       case ConsoleRow::kNoise: ink = themed ? th.mute : Rgb{ 128, 120, 120 }; break;
       default: break;
     }
+    // Themed: the palette's own state colours, so light themes stay legible.
+    if (themed && row.kind == ConsoleRow::kError) mark = th.danger, ink = th.danger;
+    if (themed && row.kind == ConsoleRow::kWarn) mark = th.warn, ink = th.warn;
+    if (themed && row.kind == ConsoleRow::kStep) mark = th.accent, ink = th.accent2;
     if (mark.r || mark.g || mark.b) {
       Color(mark);
       gr_fill(40, ly + 4, row.first ? 46 : 43, ly + line_h - 4);
@@ -744,8 +749,10 @@ void ScreenRecoveryUI::DrawConsole() {
     if (row.repeat > 1) {
       const std::string n = "x" + std::to_string(std::min(row.repeat, 999));
       const int w = static_cast<int>(n.size()) * char_width_ + 16;
-      RoundRect(kTextR - w, ly + 4, w, line_h - 8, (line_h - 8) / 2, { 62, 54, 54 }, { 62, 54, 54 });
+      const Rgb pill = themed ? th.track : Rgb{ 62, 54, 54 };
+      RoundRect(kTextR - w, ly + 4, w, line_h - 8, (line_h - 8) / 2, pill, pill);
       gr_color(190, 182, 180, 255);
+      if (themed) Color(th.text);
       DrawTextLine(kTextR - w + 8, ly + 7, n, false);
     }
   }
@@ -754,8 +761,9 @@ void ScreenRecoveryUI::DrawConsole() {
     const int track = area_bottom - area_top;
     const int h = std::max(40, track * rows / total);
     const int y = area_top + (track - h) * (total - rows - console_scroll_) / std::max(1, total - rows);
-    RoundRect(1036, area_top, 8, track, 4, { 50, 44, 44 }, { 50, 44, 44 });
-    RoundRect(1036, y, 8, h, 4, kAccent, kAccent);
+    const Rgb rail = themed ? th.track : Rgb{ 50, 44, 44 }, thumb = themed ? th.accent : kAccent;
+    RoundRect(1036, area_top, 8, track, 4, rail, rail);
+    RoundRect(1036, y, 8, h, 4, thumb, thumb);
   }
   // Scrolled up: a "jump to latest" pill; ShowConsole maps a tap on it to the bottom.
   console_pill_w_ = 0;
@@ -766,8 +774,10 @@ void ScreenRecoveryUI::DrawConsole() {
     console_pill_y_ = area_bottom - h - 16;
     console_pill_w_ = w;
     console_pill_h_ = h;
-    RoundRect(console_pill_x_, console_pill_y_, w, h, h / 2, kAccent, { 210, 48, 6 });
+    if (themed) RoundRect(console_pill_x_, console_pill_y_, w, h, h / 2, th.accent, th.accent);
+    else RoundRect(console_pill_x_, console_pill_y_, w, h, h / 2, kAccent, { 210, 48, 6 });
     gr_color(255, 255, 255, 255);
+    if (themed) Color(th.bg);
     DrawTextLine(console_pill_x_ + 28, console_pill_y_ + (h - char_height_) / 2, more, true);
   }
 }
@@ -803,10 +813,13 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
     if (slash != std::string::npos) point = rest.substr(slash);
     while (!name.empty() && name.back() == ' ') name.pop_back();
     const int pill_w = 112, pill_h = 52, pill_x = x + w - pad + 8 - pill_w, pill_y = y + (h - pill_h) / 2;
-    const Rgb pill = mount_on ? Rgb{ 0, 120, 78 } : Rgb{ 58, 56, 62 };
+    const bool pal = !theme_.is_default();
+    const Rgb pill = mount_on ? (pal ? theme_.ok : Rgb{ 0, 120, 78 }) : pal ? theme_.track : Rgb{ 58, 56, 62 };
     RoundRect(pill_x, pill_y, pill_w, pill_h, pill_h / 2, pill, pill);
     const char* label = mount_on ? "ON" : "OFF";
     if (mount_on) gr_color(255, 255, 255, 255);
+    if (mount_on && pal) Col(theme_.bg);
+    else if (pal) Col(theme_.mute);
     else gr_color(170, 166, 172, 255);
     DrawTextLine(pill_x + (pill_w - static_cast<int>(strlen(label)) * char_width_) / 2,
                  pill_y + (pill_h - char_height_) / 2, label, true);
@@ -814,13 +827,16 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
     const int top = y + (h - (ch + 6 + char_height_)) / 2;
     gr_color(255, 255, 255, 255);
     if (!selected) gr_color(0xe8, 0xe4, 0xe2, 255);
+    if (pal) Col(selected ? theme_.ink : theme_.text);
     MenuText(x + pad, top, FitEnd(name, text_w / cw), true);
     gr_color(150, 142, 140, 255);
+    if (pal) Col(theme_.mute);
     DrawTextLine(x + pad, top + ch + 6, FitMiddle(point, text_w / std::max(1, char_width_)), false);
     return;
   }
   if (selected) gr_color(255, 255, 255, 255);
   else gr_color(0xd8, 0xd8, 0xd8, 255);
+  if (!theme_.is_default()) Col(selected ? theme_.ink : theme_.text);
   MenuText(x + pad, y + (h - ch) / 2, FitMiddle(item, (w - 2 * pad) / cw), false);
 }
 

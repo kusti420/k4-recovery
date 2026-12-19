@@ -66,7 +66,9 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   const size_t hcols = (1080 - x * 2) / ui.menu_char_width_;
   for (auto& h : p.headers)
     for (size_t at = 0; at < h.size(); at += hcols) {
-      gr_color(0xff, 0x71, 0x4a, 255);
+      // The phone's colour (ScreenRecoveryUI::SetColor): accent2 when themed.
+      if (ui.theme_.is_default()) gr_color(0xff, 0x71, 0x4a, 255);
+      else gr_color(ui.theme_.accent2.r, ui.theme_.accent2.g, ui.theme_.accent2.b, 255);
       ui.MenuText(x, y + kPad / 2, h.substr(at, hcols), false);
       y += kCharH + kPad;
     }
@@ -93,7 +95,11 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   for (auto& l : p.log)
     for (size_t at = 0; at < l.size(); at += tcols) rows.push_back(l.substr(at, tcols));
   for (auto it = rows.rbegin(); it != rows.rend() && ty >= y; ++it, ty -= kCharH)
-    text(ui, 0, ty, *it, 196, 196, 196);
+  {
+    if (ui.theme_.is_default()) gr_color(196, 196, 196, 255);
+    else gr_color(ui.theme_.text.r, ui.theme_.text.g, ui.theme_.text.b, 255);
+    ui.DrawTextLine(0, ty, *it, false);
+  }
   if (p.progress >= 0) {
     ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
     ui.progress = p.progress / 100.f;
