@@ -180,6 +180,7 @@ static void LiveCheck(ScreenRecoveryUI& ui, const std::string& id, const char* p
             const std::string key = h.what + "@" + std::to_string(h.box.x) + "," + std::to_string(h.box.y);
             if (!seen.insert(key).second) continue;
             ++live_hits;
+            if (art::Strict(id)) ++art::strict_hits;
             fprintf(stderr, "live %s %s [%s %d%%]: text on a busy or moving ground \"%s\" at %d,%d %dx%d\n", id.c_str(), page,
                     st.step, int(st.p * 100), h.what.c_str(), h.box.x, h.box.y, h.box.w, h.box.h);
           }
@@ -372,6 +373,7 @@ int main(int argc, char** argv) {
     abort();
   }
   art::Summary();
+  art::StrictExit();
   printf("live overlap: %ld hits\n", live_hits);
   if (getenv("ART_STRICT") && live_hits) abort();
   if (getenv("ART_STRICT") && art::Total("decor") + art::Total("contrast") + art::Total("clip") + art::Total("grid") + art::Total("baseline")) abort();

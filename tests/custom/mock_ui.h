@@ -97,7 +97,15 @@ struct ScreenRecoveryUI {
     cairo_move_to(ctx,x,y+40);
     cairo_show_text(ctx,text.c_str());
   }
+  // A run of glyphs drawn one by one (proportional big/mid type) is one span.
+  bool in_run_ = false;
+  void TextRun(bool begin, int x, int y, int r, int h, const std::string& s) const {
+    auto* self = const_cast<ScreenRecoveryUI*>(this);
+    self->in_run_ = begin;
+    if (!begin) spans_note(x, y, r, s, h, false);
+  }
   void spans_note(int x,int y,int r,const std::string& t,int h,bool bold=false) const {
+    if (in_run_) return;
     const_cast<ScreenRecoveryUI*>(this)->spans.push_back({x,y,r,t,h,bold,r>1080||y+h>2400,{cur_rgb[0],cur_rgb[1],cur_rgb[2]}});
   }
   void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;

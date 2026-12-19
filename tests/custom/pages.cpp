@@ -235,6 +235,7 @@ int main(int argc, char** argv) {
   }
   }
   art::Summary();
+  art::StrictExit();
   if (getenv("ART_STRICT") && art::Total("edge") + art::Total("contrast") + art::Total("clip") + art::Total("decor")) abort();
   assert(!overflow);
   if (corners::hits) {

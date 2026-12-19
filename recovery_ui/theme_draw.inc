@@ -78,11 +78,14 @@ void ScreenRecoveryUI::MidT(int x, int y, const std::string& s) const {
   std::swap(self->theme_font_, self->mid_font_);
   std::swap(self->theme_font_w_, self->mid_font_w_);
   std::swap(self->theme_font_h_, self->mid_font_h_);
+  const int x0 = x;
+  TextRun(true, x, y, x, 0, s);
   for (char c : s) {
     if (c < ' ' || c >= 127) continue;
     TText(x - mid_left_[c - ' '], y, std::string(1, c), false);
     x += mid_adv_[c - ' '];
   }
+  TextRun(false, x0, y, x, theme_font_h_, s);
   std::swap(self->theme_font_, self->mid_font_);
   std::swap(self->theme_font_w_, self->mid_font_w_);
   std::swap(self->theme_font_h_, self->mid_font_h_);
@@ -97,11 +100,14 @@ void ScreenRecoveryUI::BigT(int x, int y, const std::string& s, int cell, bool d
   std::swap(self->theme_font_, self->big_font_);
   std::swap(self->theme_font_w_, self->big_font_w_);
   std::swap(self->theme_font_h_, self->big_font_h_);
+  const int x0 = x;
+  TextRun(true, x, y, x, 0, s);
   for (char c : s) {
     if (c < ' ' || c >= 127) continue;
     TText(x - big_left_[c - ' '], y, std::string(1, c), false);
     x += big_adv_[c - ' '];
   }
+  TextRun(false, x0, y, x, theme_font_h_, s);
   std::swap(self->theme_font_, self->big_font_);
   std::swap(self->theme_font_w_, self->big_font_w_);
   std::swap(self->theme_font_h_, self->big_font_h_);
@@ -550,7 +556,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     Rim(c.x, c.y, c.w, c.h, rr, 2, console_open_ ? t.accent : Mix(body, t.ink, 1, 3));
     const theme::Rgb pill = console_open_ ? t.sel : Mix(body, t.ink, 1, 8);
     Col(theme::Readable(on_body && !console_open_ ? t.bg : t.ink, pill, 3.0));
-    TCenter(c.x + c.w / 2, c.y + (c.h - ch) / 2, ">_ Console", true);
+    const std::string clabel = static_cast<int>(10 * cw) <= c.w - 24 ? ">_ Console" : "Console";
+    TCenter(c.x + c.w / 2, c.y + (c.h - ch) / 2, clabel, true);
   }
 }
 

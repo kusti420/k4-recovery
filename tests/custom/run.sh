@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# These themes may not regress: any art-check hit fails the run.
+export ART_STRICT_THEMES="${ART_STRICT_THEMES-brutalist-type default}"
 work=$(mktemp -d tests/custom/run.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 for test in home manual image backup files menu_rows input_wait durable mount_status; do

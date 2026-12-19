@@ -606,6 +606,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   int mid_font_w_ = 0, mid_font_h_ = 0;
   std::vector<int> mid_left_, mid_adv_;
   int MidW(const std::string& s) const;
+  // Host tests group glyph-by-glyph type into one text span; nothing on the phone.
+  void TextRun(bool, int, int, int, int, const std::string&) const {}
   void MidT(int x, int y, const std::string& s) const;
   bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);

@@ -110,8 +110,22 @@ inline std::vector<Hit> Check(cairo_surface_t* bare, const std::vector<ScreenRec
   return out;
 }
 
+// Themes named in ART_STRICT_THEMES (space separated) fail the run on any hit.
+inline long strict_hits = 0;
+inline bool Strict(const std::string& id) {
+  const char* e = getenv("ART_STRICT_THEMES");
+  if (!e) return false;
+  const std::string list = " " + std::string(e) + " ";
+  return list.find(" " + id + " ") != std::string::npos;
+}
+inline void StrictExit() {
+  if (!strict_hits) return;
+  fprintf(stderr, "art: %ld hits in strict themes (%s)\n", strict_hits, getenv("ART_STRICT_THEMES"));
+  abort();
+}
 inline void Report(cairo_surface_t* full, const std::vector<Hit>& h, const std::string& id, const std::string& page) {
   ++frames;
+  if (Strict(id)) strict_hits += static_cast<long>(h.size());
   for (const auto& x : h) {
     ++hits[x.kind];
     fprintf(stderr, "art %s %s: %s \"%s\" at %d,%d %dx%d\n", id.c_str(), page.c_str(), x.kind.c_str(), x.what.c_str(),
