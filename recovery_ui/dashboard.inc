@@ -530,14 +530,16 @@ void ScreenRecoveryUI::DrawConsole() {
   using namespace style;
   const double t = now();
   const int cols = std::max(10, 960 / std::max(1, char_width_));
-  if (t >= console_read_at_) {
+  struct stat log_st {};
+  const bool log_ok = stat(console_log_.c_str(), &log_st) == 0;
+  if (t >= console_read_at_ && (!log_ok || log_st.st_size != console_size_ || console_lines_.empty())) {
     console_read_at_ = t + 0.5;
     std::string tail;
     int fd = open(console_log_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
     if (fd >= 0) {
       off_t end = lseek(fd, 0, SEEK_END);
       console_size_ = end;
-      off_t from = std::max<off_t>(0, end - 48 * 1024);
+      off_t from = std::max<off_t>(0, end - 512 * 1024);
       lseek(fd, from, SEEK_SET);
       char buf[8192];
       ssize_t n;
@@ -564,7 +566,7 @@ void ScreenRecoveryUI::DrawConsole() {
   RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
   Dot(64, top + 25, 8, kGood, 100 + Breath(t) * 155 / 255);
   Color(kAccentSoft);
-  DrawTextLine(86, top + 8, "CONSOLE", true);
+  DrawTextLine(86, top + 8, console_title_, true);
   gr_color(150, 140, 138, 255);
   const std::string hint = "Vol: scroll  Power: close";
   DrawTextLine(1030 - static_cast<int>(hint.size()) * char_width_, top + 8, hint, false);
@@ -572,9 +574,17 @@ void ScreenRecoveryUI::DrawConsole() {
   const int rows = std::max(1, (bottom - top - 100) / line_h);
   const int total = static_cast<int>(console_lines_.size());
   console_rows_ = rows;
-  console_scroll_ = std::clamp(console_scroll_, 0, std::max(0, total - rows));
-  const int first = std::max(0, total - rows - console_scroll_);
-  for (int i = 0; i < rows && first + i < total; ++i) {
+  // console_px_ counts pixels scrolled back from the newest line; a finger drag
+  // moves it 1:1, so lines shift by the part of a row it is past a whole one.
+  const double max_px = std::max(0, total - rows) * line_h;
+  console_px_ = std::clamp(console_px_, 0.0, max_px);
+  console_scroll_ = static_cast<int>(console_px_) / line_h;
+  const int sub = static_cast<int>(console_px_) - console_scroll_ * line_h;
+  const int first = total - rows - console_scroll_;
+  for (int i = sub ? -1 : 0; i < rows; ++i) {
+    if (first + i < 0 || first + i >= total) continue;
+    const int ly = top + 80 + i * line_h + sub;
+    if (ly < top + 64 || ly + line_h > bottom - 20) continue;
     const std::string& line = console_lines_[first + i];
     if (line.find("E:") != std::string::npos || line.find("rror") != std::string::npos)
       gr_color(255, 120, 110, 255);
@@ -582,7 +592,7 @@ void ScreenRecoveryUI::DrawConsole() {
       gr_color(255, 200, 110, 255);
     else
       gr_color(206, 200, 198, 255);
-    DrawTextLine(48, top + 80 + i * line_h, line, false);
+    DrawTextLine(48, ly, line, false);
   }
   // Scroll thumb.
   if (total > rows) {

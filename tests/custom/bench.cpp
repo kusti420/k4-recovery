@@ -46,5 +46,14 @@ int main() {
   ui.progressBarType = ScreenRecoveryUI::INDETERMINATE;
   ui.DrawActivity();
   bench("anim spinner", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(true); });
+  // Console following a finger: one full console page per moved frame.
+  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.console_open_ = true;
+  ui.console_log_ = "tests/custom/fakeroot/console.log";
+  ui.console_read_at_ = 0;
+  bench("console drag", [&] {
+    ui.console_px_ += 7;
+    clear(); ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity();
+  });
   cairo_destroy(ctx);
 }

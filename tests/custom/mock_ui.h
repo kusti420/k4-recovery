@@ -108,6 +108,8 @@ struct ScreenRecoveryUI {
   long console_size_ = -1;
   int full_pending_ = 2;  // full redraws still owed to the other buffer
   bool console_open_ = false;
+  double console_px_ = 0;
+  std::string console_title_ = "CONSOLE";
   int console_scroll_ = 0, console_rows_ = 1;
   double console_read_at_ = 0;
   std::vector<std::string> console_lines_;

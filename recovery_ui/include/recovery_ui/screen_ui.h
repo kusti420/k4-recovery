@@ -519,8 +519,14 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   long console_size_ = -1;
   int full_pending_ = 2;  // full redraws still owed to the other buffer
   int drawn_percent_ = -2, drawn_progress_type_ = -1;
-  void ShowConsole();
+  void ShowConsole(const std::string& path = "");
+  bool OnDrag(int dy, bool release, double velocity) override;
+  void StepFling(double t);
   bool console_open_ = false;
+  double console_px_ = 0;     // scrolled back from the newest line, in pixels
+  bool drag_dirty_ = false;   // the console moved and waits for the next frame
+  double fling_v_ = 0, menu_fling_v_ = 0, menu_fling_px_ = 0, fling_t_ = 0;
+  std::string console_title_ = "CONSOLE";
   int console_scroll_ = 0, console_rows_ = 1;
   double console_read_at_ = 0;
   std::vector<std::string> console_lines_;

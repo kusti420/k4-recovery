@@ -271,33 +271,60 @@ void RecoveryUI::CalibrateTouch(int fd) {
 
 void RecoveryUI::OnTouchPress() {
   touch_start_ = touch_track_ = touch_pos_;
+  touch_dragging_ = false;
+  touch_velocity_ = 0;
+  touch_last_time_ = std::chrono::steady_clock::now();
+  touch_start_mapped_ = touch_last_mapped_ = MapTouch(touch_pos_);
+}
+
+Point RecoveryUI::MapTouch(const Point& pos) const {
+  const double scaleX = static_cast<double>(pos.x()) / gr_fb_width_real();
+  const double scaleY = static_cast<double>(pos.y()) / gr_fb_height_real();
+  Point point;
+  switch (gr_touch_rotation()) {
+    case GRRotation::NONE:
+      point.x(gr_fb_width_real() * scaleX);
+      point.y(gr_fb_height_real() * scaleY);
+      break;
+    case GRRotation::RIGHT:
+      point.x(gr_fb_width_real() * scaleY);
+      point.y(gr_fb_height_real() - (gr_fb_height_real() * scaleX));
+      break;
+    case GRRotation::DOWN:
+      point.x(gr_fb_width_real() - (gr_fb_width_real() * scaleX));
+      point.y(gr_fb_height_real() - (gr_fb_height_real() * scaleY));
+      break;
+    case GRRotation::LEFT:
+      point.x(gr_fb_width_real() - (gr_fb_width_real() * scaleY));
+      point.y(gr_fb_height_real() * scaleX);
+      break;
+  }
+  return point;
 }
 
 void RecoveryUI::OnTouchTrack() {
   if (touch_pos_.y() <= gr_fb_height_real()) {
-    const double scaleX = static_cast<double>(touch_pos_.x()) / gr_fb_width_real();
-    const double scaleY = static_cast<double>(touch_pos_.y()) / gr_fb_height_real();
-
-    Point point;
-    switch (gr_touch_rotation()) {
-      case GRRotation::NONE:
-        point.x(gr_fb_width_real() * scaleX);
-        point.y(gr_fb_height_real() * scaleY);
-        break;
-      case GRRotation::RIGHT:
-        point.x(gr_fb_width_real() * scaleY);
-        point.y(gr_fb_height_real() - (gr_fb_height_real() * scaleX));
-        break;
-      case GRRotation::DOWN:
-        point.x(gr_fb_width_real() - (gr_fb_width_real() * scaleX));
-        point.y(gr_fb_height_real() - (gr_fb_height_real() * scaleY));
-        break;
-      case GRRotation::LEFT:
-        point.x(gr_fb_width_real() - (gr_fb_width_real() * scaleY));
-        point.y(gr_fb_height_real() * scaleX);
-        break;
+    const Point point = MapTouch(touch_pos_);
+    // Velocity in px/s, smoothed, for a fling after release.
+    const auto t = std::chrono::steady_clock::now();
+    const double dt = std::chrono::duration<double>(t - touch_last_time_).count();
+    const int dy = point.y() - touch_last_mapped_.y();
+    if (dt > 0.0005) {
+      touch_velocity_ = 0.6 * touch_velocity_ + 0.4 * (dy / dt);
+      touch_last_time_ = t;
     }
-
+    if (!touch_dragging_ && (abs(point.y() - touch_start_mapped_.y()) > kTouchSlop ||
+                             abs(point.x() - touch_start_mapped_.x()) > kTouchSlop)) {
+      touch_dragging_ = true;
+      touch_last_mapped_ = touch_start_mapped_;  // follow the finger from where it landed
+    }
+    if (touch_dragging_ && OnDrag(point.y() - touch_last_mapped_.y(), false, touch_velocity_)) {
+      touch_last_mapped_ = point;
+      return;
+    }
+    touch_last_mapped_ = point;
+    if (!touch_dragging_) return;
+    // No pixel scrolling on this page: step the menu one row per row height.
     while (abs(point.y() - touch_track_.y()) >= MenuItemHeight()) {
       int dy = point.y() - touch_track_.y();
       int key = (dy < 0) ? KEY_SCROLLDOWN : KEY_SCROLLUP;
@@ -327,8 +354,14 @@ void RecoveryUI::OnTouchRelease() {
     return;
   }
 
-  // If we tracked a vertical swipe, ignore the release
-  if (touch_track_ != touch_start_) {
+  // A drag is never a tap. It may continue as a fling.
+  if (touch_dragging_ || touch_track_ != touch_start_) {
+    if (touch_dragging_) {
+      // A finger that stopped before lifting does not fling.
+      const double idle = std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                                        touch_last_time_).count();
+      OnDrag(0, true, idle > 0.08 ? 0 : touch_velocity_);
+    }
     return;
   }
 

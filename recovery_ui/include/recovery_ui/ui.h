@@ -21,6 +21,7 @@
 #include <linux/input.h>  // KEY_MAX
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
@@ -310,6 +311,12 @@ class RecoveryUI {
   }
 
  protected:
+  // A finger drag on the screen, in screen pixels since the last call. Return true
+  // when the page scrolls by pixels itself; otherwise the drag steps the menu by
+  // rows. Called once more with release set (dy 0) and the fling velocity in px/s.
+  virtual bool OnDrag(int /* dy */, bool /* release */, double /* velocity */) { return false; }
+  static constexpr int kTouchSlop = 24;
+
   void EnqueueKey(int key_code);
   void EnqueueTouch(const Point& pos);
 
@@ -348,6 +355,11 @@ class RecoveryUI {
   void OnTouchPress();
   void OnTouchTrack();
   void OnTouchRelease();
+  Point MapTouch(const Point& pos) const;
+  bool touch_dragging_ = false;
+  double touch_velocity_ = 0;
+  std::chrono::steady_clock::time_point touch_last_time_;
+  Point touch_start_mapped_, touch_last_mapped_;
   int OnInputEvent(int fd, uint32_t epevents);
   void ProcessKey(int key_code, int updown);
   void TimeKey(int key_code, int count);

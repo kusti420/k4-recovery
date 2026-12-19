@@ -1114,6 +1114,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
 
       // Styled pages: full redraws only on change (input, progress, polled
       // state); in between only the fish and the live Activity parts move.
+      StepFling(start);
       const bool animated = Styled() && (show_text || max_stage == -1);
       if (animated) {
         const bool install_page = !show_text;
@@ -1167,7 +1168,15 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
     double end = now();
     // minimum of 20ms delay between frames
     double delay = interval - (end - start);
-    if (delay < 0.02) delay = 0.02;
+    bool moving;
+    {
+      // Follow a finger or a fling at 60 fps; otherwise the usual frame rate.
+      std::lock_guard<std::mutex> lg(updateMutex);
+      moving = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_;
+    }
+    if (moving) delay = 1.0 / 60 - (end - start);
+    if (delay < 0.004) delay = 0.004;
+    else if (delay < 0.02 && !moving) delay = 0.02;
     usleep(static_cast<useconds_t>(delay * 1000000));
   }
 }
@@ -1628,6 +1637,17 @@ void ScreenRecoveryUI::ShowFile(const std::string& filename) {
     Print("  Unable to open %s: %s\n", filename.c_str(), strerror(errno));
     return;
   }
+  // Styled pages read logs in the console viewer: drag, fling, keys.
+  bool styled;
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    styled = Styled() && tiles_ && !fastbootd_logo_enabled_;
+  }
+  if (styled) {
+    fp.reset();
+    ShowConsole(filename);
+    return;
+  }
 
   std::unique_lock<std::mutex> lock(updateMutex);
   char** old_text = text_;
@@ -1678,11 +1698,21 @@ std::unique_ptr<Menu> ScreenRecoveryUI::CreateMenu(const std::vector<std::string
 // Live console over the current page. Touch: upper half scrolls back, lower half
 // forward, the back arrow or the Console button closes. Keys: volume scrolls,
 // power or enter closes.
-void ScreenRecoveryUI::ShowConsole() {
+void ScreenRecoveryUI::ShowConsole(const std::string& path) {
+  const std::string live_log = console_log_;
   {
     std::lock_guard<std::mutex> lg(updateMutex);
+    if (!path.empty()) {
+      console_log_ = path;
+      const size_t slash = path.find_last_of('/');
+      console_title_ = path.substr(slash == std::string::npos ? 0 : slash + 1, 32);
+    }
     console_open_ = true;
     console_scroll_ = 0;
+    console_px_ = 0;
+    fling_v_ = 0;
+    console_lines_.clear();
+    console_size_ = -1;
     console_read_at_ = 0;
     update_screen_locked();
   }
@@ -1714,14 +1744,73 @@ void ScreenRecoveryUI::ShowConsole() {
     }
     if (delta) {
       std::lock_guard<std::mutex> lg(updateMutex);
-      console_scroll_ += delta;  // DrawConsole clamps
+      fling_v_ = 0;
+      console_px_ += delta * (char_height_ + 4);  // DrawConsole clamps
       update_screen_locked();
     }
   }
   FlushKeys();
   std::lock_guard<std::mutex> lg(updateMutex);
   console_open_ = false;
+  fling_v_ = 0;
+  console_log_ = live_log;
+  console_title_ = "CONSOLE";
+  console_lines_.clear();
+  console_size_ = -1;
   update_screen_locked();
+}
+
+// Finger drags. The console scrolls by pixels with the finger and flings on
+// release; menus keep stepping by rows (ui.cpp) and get a fling of row steps.
+// Runs on the input thread: it only records the motion, the progress thread draws.
+bool ScreenRecoveryUI::OnDrag(int dy, bool release, double velocity) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  fling_t_ = now();
+  velocity = std::clamp(velocity, -9000.0, 9000.0);
+  if (console_open_ && Styled()) {
+    if (release) {
+      fling_v_ = std::abs(velocity) > 150 ? velocity : 0;
+    } else {
+      fling_v_ = 0;
+      console_px_ += dy;  // finger down shows older lines
+      drag_dirty_ = true;
+    }
+    return true;
+  }
+  menu_fling_v_ = release && menu_ && std::abs(velocity) > 900 ? velocity : 0;
+  menu_fling_px_ = 0;
+  return false;
+}
+
+// One step of drag and fling motion; called by the progress thread under updateMutex.
+void ScreenRecoveryUI::StepFling(double t) {
+  const double dt = std::clamp(t - fling_t_, 0.0, 0.1);
+  fling_t_ = t;
+  if (console_open_ && fling_v_ != 0) {
+    const double before = console_px_;
+    console_px_ += fling_v_ * dt;
+    fling_v_ *= std::exp(-4.0 * dt);
+    if (std::abs(fling_v_) < 40) fling_v_ = 0;
+    drag_dirty_ = true;
+    if (console_px_ < 0) console_px_ = 0, fling_v_ = 0;
+    if (before == console_px_) fling_v_ = 0;
+  }
+  if (drag_dirty_) {
+    drag_dirty_ = false;
+    const double want = console_px_;
+    update_screen_locked();
+    if (console_px_ != want) fling_v_ = 0;  // DrawConsole clamped at an end
+  }
+  if (menu_fling_v_ != 0 && menu_) {
+    menu_fling_px_ += menu_fling_v_ * dt;
+    menu_fling_v_ *= std::exp(-5.0 * dt);
+    const int row = std::max(1, MenuItemHeight() + MenuItemSpacing());
+    while (std::abs(menu_fling_px_) >= row) {
+      EnqueueKey(menu_fling_px_ > 0 ? KEY_SCROLLUP : KEY_SCROLLDOWN);
+      menu_fling_px_ -= menu_fling_px_ > 0 ? row : -row;
+    }
+    if (std::abs(menu_fling_v_) < 300) menu_fling_v_ = 0;
+  }
 }
 
 int ScreenRecoveryUI::SelectMenu(int sel) {
