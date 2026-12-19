@@ -291,7 +291,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
   const Rect r = act_rect_;
   const theme::Rgb body = ActBody(), tint = StateTint(t, a.state);
   const bool on_body = act_style_ == theme::Activity::Slab && a.state;
-  const theme::Rgb ink = on_body ? t.bg : t.ink, mute = on_body ? t.bg : t.mute;
+  const theme::Rgb ink = theme::Readable(on_body ? t.bg : t.ink, body, 3.0),
+                   mute = theme::Readable(on_body ? t.bg : t.mute, body);
   const std::string pct = a.show_percent ? std::to_string(a.percent) + "%" : "";
   const std::string adb = a.usb ? "ADB on" : "ADB off";
   const bool baked = theme_.activity_image && (act_home_ ? home_img_ : page_img_);
@@ -353,13 +354,14 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     case theme::Activity::Statusbar: {
       live_bar_ = r;
       Patch(r.x, r.y, r.x + r.w, r.y + r.h, t.track);
+      // Progress runs along the bottom edge, like the pulse: never under text.
       if (a.percent && !a.pulse) {
         Col(tint);
-        gr_fill(r.x, r.y, r.x + r.w * a.percent / 100, r.y + r.h);
+        gr_fill(r.x, r.y + r.h - 10, r.x + r.w * a.percent / 100, r.y + r.h);
       }
       Col(t.ink);
       TText(r.x + 40, r.y + 28, Fit((pct.empty() ? "" : pct + "  -  ") + a.label, r.w - 80, cw), true);
-      TText(r.x + 40, r.y + 28 + ch + 16, Fit(adb + "  -  " + a.detail, r.w - 80, cw), false);
+      TText(r.x + 40, std::min(r.y + 28 + ch + 16, r.y + r.h - 10 - 8 - ch), Fit(adb + "  -  " + a.detail, r.w - 80, cw), false);
       break;
     }
     case theme::Activity::ConsoleTail: {
@@ -439,7 +441,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     RoundRect(c.x, c.y, c.w, c.h, rr, console_open_ ? t.sel : Mix(body, t.ink, 1, 8),
               console_open_ ? t.sel2 : Mix(body, t.ink, 1, 10));
     Rim(c.x, c.y, c.w, c.h, rr, 2, console_open_ ? t.accent : Mix(body, t.ink, 1, 3));
-    Col(on_body ? t.bg : t.ink);
+    const theme::Rgb pill = console_open_ ? t.sel : Mix(body, t.ink, 1, 8);
+    Col(theme::Readable(on_body && !console_open_ ? t.bg : t.ink, pill, 3.0));
     TCenter(c.x + c.w / 2, c.y + (c.h - ch) / 2, ">_ Console", true);
   }
 }

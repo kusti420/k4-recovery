@@ -372,3 +372,29 @@ Look at `/tmp/out/deep-blue/*.png`, then push the folder to
 | `e-ink-paper` | single-list / card / big (light) | font + title |
 | `industrial-hud` | hud / slab / big | scene `hud` |
 | `oneui-native` | grid / card / ring | font + title |
+
+## Art checks (tests/custom/art_check.h, run by tests/custom/themes.cpp)
+
+Every theme page (home, selected, working, pulse, install, sub page, console)
+is drawn a second time without glyphs, and each text box is judged on the
+pixels beneath it:
+
+- `decor`: more than 4 % of the box differs from its median colour: a ring,
+  gauge, glow, baked art, grid or edge sits under the text. Move the text or
+  the decoration; a busy backdrop needs a plain plate under the text.
+- `contrast`: text colour vs the worst decile beneath, below 4.5:1 (3:1 for
+  type 64 px or taller, or bold 48 px or taller).
+- `clip`: a span runs off the screen.
+- `grid`: text stacked in one column with left edges 1..7 px apart.
+- `baseline`: same-size spans in one row 1..7 px apart vertically.
+- `live` (LiveCheck): home, install, sub page and console are drawn through
+  idle, 0/42/100 %, indeterminate (sideload), wiping and error, at several
+  animation phases; no progress bar, ring, spinner or pulse may reach a text
+  box or an action tile in any of them.
+
+`ART_OUT=dir` keeps each frame with hits boxed; `ART_STRICT=1` fails the run
+on any hit. The engine lifts dim inks to a readable contrast with
+`theme::Readable(fg, bg, ratio)` (console rows, Activity detail and labels,
+the console pill), so a theme's `mute` stays dim but never drops below 4.5:1
+on the body it sits on. The `statusbar` Activity draws progress as a 10 px
+strip on its bottom edge, never as a band behind its text.

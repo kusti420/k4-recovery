@@ -16,6 +16,27 @@ namespace theme {
 struct Rgb { int r, g, b; };
 inline bool operator==(Rgb a, Rgb b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
 
+// WCAG contrast. Readable() moves a text colour toward white or black (the
+// side that is further from the ground) until it reaches `ratio` against
+// `bg`: a theme's dim ink (mute, noise rows) stays dim but never unreadable.
+inline double Channel(int c) {
+  const double v = c / 255.0;
+  return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4);
+}
+inline double Luminance(Rgb c) { return .2126 * Channel(c.r) + .7152 * Channel(c.g) + .0722 * Channel(c.b); }
+inline double Contrast(Rgb a, Rgb b) {
+  const double x = Luminance(a), y = Luminance(b);
+  return (std::max(x, y) + .05) / (std::min(x, y) + .05);
+}
+inline Rgb Readable(Rgb fg, Rgb bg, double ratio = 4.5) {
+  const Rgb to = Luminance(bg) < .18 ? Rgb{ 255, 255, 255 } : Rgb{ 0, 0, 0 };
+  for (int k = 0; k <= 16 && Contrast(fg, bg) < ratio; ++k)
+    fg = { fg.r + (to.r - fg.r) / 4 + (to.r > fg.r ? 1 : to.r < fg.r ? -1 : 0),
+           fg.g + (to.g - fg.g) / 4 + (to.g > fg.g ? 1 : to.g < fg.g ? -1 : 0),
+           fg.b + (to.b - fg.b) / 4 + (to.b > fg.b ? 1 : to.b < fg.b ? -1 : 0) };
+  return { std::clamp(fg.r, 0, 255), std::clamp(fg.g, 0, 255), std::clamp(fg.b, 0, 255) };
+}
+
 struct Rect {
   int x = 0, y = 0, w = 0, h = 0;
   bool in(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; }

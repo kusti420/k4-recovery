@@ -408,7 +408,8 @@ void ScreenRecoveryUI::DrawActivity() {
   DrawActivityLive();
 
   gr_color(150, 140, 138, 255);
-  DrawTextLine(100, 2252, a.detail.substr(0, 580 / char_width_), false);
+  // Same baseline as the console button label beside it.
+  DrawTextLine(100, kConsoleY + 16, a.detail.substr(0, 580 / char_width_), false);
   // Console button.
   RoundRect(kConsoleX, kConsoleY, kConsoleW, kConsoleH, kConsoleH / 2,
             console_open_ ? Rgb{ 90, 40, 26 } : Rgb{ 50, 40, 40 },
@@ -699,7 +700,11 @@ void ScreenRecoveryUI::DrawConsole() {
   const std::string hint = std::string(console_px_ > 0 ? "Paused" : "Following") + "  Vol/Power";
   Color(kAccentSoft);
   DrawTextLine(86, top + 8, FitMiddle(console_title_, (1030 - 86 - 30) / std::max(1, char_width_) - static_cast<int>(hint.size())), true);
-  gr_color(150, 140, 138, 255);
+  // Log rows sit on the card body: every ink is lifted to 4.5:1 against it.
+  const Rgb ground = themed ? Rgb{ (th.surface.r + th.surface2.r) / 2, (th.surface.g + th.surface2.g) / 2,
+                                   (th.surface.b + th.surface2.b) / 2 }
+                            : Rgb{ 29, 29, 32 };
+  Color(theme::Readable(themed ? th.mute : Rgb{ 150, 140, 138 }, themed ? th.surface2 : Rgb{ 44, 36, 36 }));
   DrawTextLine(1030 - static_cast<int>(hint.size()) * char_width_, top + 8, hint, false);
   const int area_top = top + 84, area_bottom = bottom - 24;
   const int rows = std::max(1, (area_bottom - area_top) / line_h);
@@ -733,7 +738,7 @@ void ScreenRecoveryUI::DrawConsole() {
       Color(mark);
       gr_fill(40, ly + 4, row.first ? 46 : 43, ly + line_h - 4);
     }
-    Color(ink);
+    Color(theme::Readable(ink, ground));
     const int indent = row.first ? 0 : 2 * char_width_;
     DrawTextLine(kTextX + indent, ly + 7, row.text, bold);
     if (row.repeat > 1) {
