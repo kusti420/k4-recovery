@@ -1077,9 +1077,11 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
   }
   // Commands that install or wipe start right away: they get the partitions
   // unmounted, and the menu mounts them once they are done.
+  bool automount_started = false;
   if (custom_settings::Current().automount && update_package == nullptr && !should_wipe_data &&
       !should_prompt_and_wipe_data && !should_wipe_cache && !should_wipe_ab && !sideload && !rescue) {
     android::base::WriteStringToFile("run:Mounting...\n", kAutoStatus);
+    automount_started = true;
     std::thread(AutoMountAll).detach();
   }
 
@@ -1273,7 +1275,7 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
     next_action = Device::REBOOT_RECOVERY;
   } else if (status != INSTALL_REBOOT) {
     if (status == INSTALL_NONE || ui->IsTextVisible()) {
-      if (custom_settings::Current().automount && !IsMountedAt("/mnt/system")) std::thread(AutoMountAll).detach();
+      if (custom_settings::Current().automount && !automount_started) std::thread(AutoMountAll).detach();
       auto temp = PromptAndWait(device, status);
       if (temp != Device::NO_ACTION) {
         next_action = temp;
