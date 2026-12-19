@@ -491,6 +491,16 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         // Poster slab (big_font + mid_font): the word or percent, the step in
         // display type (two lines at most), the bar, then the USB line in display type.
         const std::string big = !pct.empty() ? pct : Upper(a.label) + ".";
+        if (t.hazard && a.state == 1) {
+          // Hazard stripe: slanted opaque blocks across the top of the panel.
+          Col(t.accent);
+          for (int row = 0; row < 24; ++row)
+            for (int bx = r.x + 40 - 24; bx < r.x + r.w - 40; bx += 36) {
+              const int l = std::max(r.x + 40, bx + 24 - row), rr = std::min(r.x + r.w - 40, bx + 24 - row + 18);
+              if (rr > l) gr_fill(l, y + row, rr, y + row + 1);
+            }
+          y += 40;
+        }
         Col(a.state ? ink : t.mute);
         BigT(r.x + 40, y, big, 1, false);
         y += BigH(1) + 8;
@@ -724,6 +734,15 @@ void ScreenRecoveryUI::DrawActivityLiveThemed() {
   Patch(b.x - 2, b.y - 2, b.x + b.w + 2, b.y + b.h + 2, body);
   const int rr = slab ? 0 : b.h / 2;
   const theme::Rgb track = slab && a.state ? Mix(body, t.bg, 1, 2) : t.track;
+  if (t.bar_segments && !a.pulse) {
+    // Opaque blocks with 8 px gaps, lit up to the percent.
+    const int n = t.bar_segments, pitch = (b.w + 8) / n, lit = n * a.percent / 100;
+    for (int k = 0; k < n; ++k) {
+      Col(k < lit ? StateTint(t, a.state == 0 ? 2 : a.state) : t.track);
+      gr_fill(b.x + k * pitch, b.y, b.x + k * pitch + pitch - 8, b.y + b.h);
+    }
+    return;
+  }
   RoundRect(b.x, b.y, b.w, b.h, rr, track, track);
   int l = b.x, w = 0;
   if (a.pulse) {
