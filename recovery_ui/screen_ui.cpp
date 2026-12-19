@@ -1395,6 +1395,19 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
   }
 
   std::lock_guard<std::mutex> lg(updateMutex);
+  // The newest non-empty printed line names the step that is running now (the
+  // installer's ui_print text); the Activity panel shows it.
+  for (size_t end = str.size(); end > 0;) {
+    size_t start = str.rfind('\n', end - 1);
+    start = start == std::string::npos ? 0 : start + 1;
+    std::string line = android::base::Trim(str.substr(start, end - start));
+    if (!line.empty() && line.find_first_not_of("*-= ") != std::string::npos) {
+      last_step_ = line;
+      break;
+    }
+    if (start == 0) break;
+    end = start - 1;
+  }
   if (text_rows_ > 0 && text_cols_ > 0) {
     for (const char* ptr = str.c_str(); *ptr != '\0'; ++ptr) {
       if (*ptr == '\n' || text_col_ >= text_cols_) {

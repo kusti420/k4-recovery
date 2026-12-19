@@ -111,7 +111,7 @@ void ScreenRecoveryUI::DrawActivity() {
   int percent = 0;
   if (progressBarType != EMPTY) {
     label = current_icon_ == ERASING ? "Wiping" : "Working";
-    detail = "Recovery operation";
+    detail = last_step_.empty() ? "Recovery operation" : last_step_;
     if (progressBarType == DETERMINATE) {
       percent = std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100);
       label += " " + std::to_string(percent) + "%";
@@ -128,6 +128,7 @@ void ScreenRecoveryUI::DrawActivity() {
     percent = task.percent;
   } else if (current_icon_ == ERROR) {
     label = "Error";
+    if (!last_step_.empty()) detail = last_step_;
   }
   gr_color(38, 21, 17, 255);
   gr_fill(52, 1990, 1028, 2350);

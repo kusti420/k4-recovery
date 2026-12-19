@@ -48,6 +48,7 @@ struct ScreenRecoveryUI {
   int batt_capacity_=86, char_width_=20;
   enum {EMPTY,DETERMINATE,ERROR,ERASING};
   int progressBarType=EMPTY,current_icon_=EMPTY;
+  std::string last_step_;
   float progressScopeStart=0,progress=.5,progressScopeSize=1;
   Surface tiles_=load("res-xxhdpi/images/custom_tiles.png");
   Surface title_=load("res-xxhdpi/images/custom_title.png");

@@ -50,6 +50,7 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   if (p.progress >= 0) {
     ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
     ui.progress = p.progress / 100.f;
+    ui.last_step_ = "Installing system (2.1 / 6.0 GiB)";
     text(ui, 380, 1100, "[stock animation]", 120, 120, 120);
   } else {
     ui.progressBarType = ScreenRecoveryUI::EMPTY;
