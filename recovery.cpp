@@ -63,6 +63,7 @@
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
 #include "recovery_ui/custom_settings_page.h"
+#include "recovery_ui/mount_status.h"
 #include "recovery_utils/battery_utils.h"
 #include "recovery_utils/logging.h"
 #include "recovery_utils/roots.h"
@@ -788,16 +789,19 @@ static void ShowMountPage(Device* device) {
     const Row& row = rows[chosen];
     const bool on = IsMountedAt(row.mount_point);
     bool ok = false;
+    int err = 0;  // errno of a direct mount()/umount() only (mount_status.h)
     if (on) {
       if (android::base::StartsWith(row.source, "@vol:")) {
         ok = VolumeManager::Instance()->volumeUnmount(row.source.substr(5));
       } else {
         ok = umount(row.mount_point.c_str()) == 0;
+        if (!ok) err = errno;
       }
     } else if (row.source == "@efs") {
       mkdir(row.mount_point.c_str(), 0700);
       ok = mount("/dev/block/bootdevice/by-name/efs", row.mount_point.c_str(), "ext4",
                  MS_RDONLY | MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC, nullptr) == 0;
+      if (!ok) err = errno;
     } else if (android::base::StartsWith(row.source, "@vol:")) {
       ok = VolumeManager::Instance()->volumeMount(row.source.substr(5));
     } else {
@@ -811,8 +815,7 @@ static void ShowMountPage(Device* device) {
       ok = (row.mount_point == row.source ? ensure_path_mounted(row.source)
                                           : ensure_path_mounted_at(row.source, row.mount_point)) == 0;
     }
-    status = std::string(ok ? (on ? "Unmounted " : "Mounted ") : (on ? "Could not unmount " : "Could not mount ")) +
-             row.mount_point + (ok ? "" : ": " + std::string(strerror(errno)));
+    status = MountStatusText(ok, on, row.mount_point, err);
     ui->Print("%s\n", status.c_str());
   }
 }
