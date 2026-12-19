@@ -63,4 +63,9 @@ inline bool StayAfterFailure(bool retry_reboot) {
   return !retry_reboot;
 }
 
+// After a command-file install: the menu stays only when it failed or was
+// skipped. A success reboots like stock, even though the unlock prompt turned
+// the text screen on (9.3.230 on the daily: installed, then sat in the menu).
+inline bool ShowMenuAfter(bool success) { return !success; }
+
 }  // namespace command_unlock

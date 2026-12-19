@@ -5,7 +5,7 @@ int main() {
   int mounts = 0, prompts = 0;
   bool locked = true, answer = true;
   Hooks h{ [&](std::string*) { ++mounts; return true; }, [&] { return locked; },
-           [&] { ++prompts; if (answer) locked = false; return answer; } };
+           [&] { ++prompts; if (answer) locked = false; return answer; }, nullptr };
   std::string msg;
   // Locked phone, package on internal storage: the unlock prompt comes first.
   assert(Prepare("/data/media/0/Download/K4_230.zip", h, &msg) == Gate::kInstall);
@@ -26,4 +26,7 @@ int main() {
   assert(prompts == 3 && msg.find("skipped") != std::string::npos);
   assert(StayAfterFailure(false));
   assert(!StayAfterFailure(true));
+  // After the unlock: a successful install reboots, a failed or skipped one stays.
+  assert(!ShowMenuAfter(true));
+  assert(ShowMenuAfter(false));
 }

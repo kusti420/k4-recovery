@@ -1454,7 +1454,10 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
     }
     // Any failed or skipped command-file install (lock skipped, low battery,
     // bad package) stays in recovery with the error on screen: the menu waits.
-    if (status != INSTALL_SUCCESS && command_unlock::StayAfterFailure(false)) ui->ShowText(true);
+    // A success reboots: the unlock prompt left the text screen on, which
+    // otherwise keeps the menu up (command_unlock::ShowMenuAfter).
+    ui->ShowText(command_unlock::ShowMenuAfter(status == INSTALL_SUCCESS) &&
+                 command_unlock::StayAfterFailure(false));
   } else if (should_wipe_data) {
     save_current_log = true;
     CHECK(device->GetReason().has_value());
