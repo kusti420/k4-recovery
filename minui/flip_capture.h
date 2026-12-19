@@ -6,7 +6,8 @@
 // size) as 3-byte RGB into a small in-memory ring on the draw path, and a writer
 // thread saves them as /tmp/flips/NNNN.raw ("MINUIRAW W H ROW_BYTES 3 0\n" then
 // the rows, the screenshot format with RGB order). /tmp/flips/index.txt gets one
-// line per frame: "seq monotonic_us copy_us"; /tmp/flips/done is written at the
+// line per frame: "seq flip_us wait_us copy_us" (wait: what the draw path paid;
+// copy: the off-path read of the shown buffer); /tmp/flips/done is written at the
 // end with "captured N dropped D". A request that does not fit in /tmp (free
 // space minus a margin) is refused with /tmp/flips/error and nothing is copied.
 // Header only so tests/custom/flip_capture.cpp can test it on the host.

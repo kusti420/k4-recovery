@@ -436,8 +436,12 @@ static void maybe_dump_frame() {
   rename("/tmp/screenshot.raw.part", "/tmp/screenshot.raw");
 }
 
-// Flip capture (flip_capture.h): the draw path only copies into a ring slot;
-// a writer thread saves the files. A full ring drops the frame (counted), it never waits.
+// Flip capture (flip_capture.h). The display buffer is uncached: reading one
+// frame takes ~20 ms, more than a frame. So the draw path copies nothing: after
+// Flip() a copier thread reads the buffer just shown while the next frame is
+// drawn into the other one, and gr_flip waits only when that buffer comes back
+// as gr_draw before its copy is done (the wait is the draw-path cost, logged per
+// frame). A writer thread converts and saves. A full ring drops the frame (counted).
 namespace {
 struct FlipRec {
   std::mutex mu;
@@ -446,11 +450,14 @@ struct FlipRec {
   std::vector<std::vector<uint8_t>> ring;  // staged rows (flip_capture::Stage)
   std::vector<uint8_t> out;                 // one converted frame (writer only)
   int pb = 4, fmt = 0;
-  std::vector<long long> t_us, cost_us;
+  size_t row_bytes = 0;
+  std::vector<const uint8_t*> src;
+  std::vector<long long> t_us, wait_us, copy_us;
   std::vector<int> seq;
-  int head = 0, tail = 0;  // slots filled (head) and written (tail), ever increasing
+  // Slots reserved (head), copied (copied) and written (tail), ever increasing.
+  int head = 0, copied = 0, tail = 0;
   int taken = 0, dropped = 0;
-  bool armed = false, writer = false;
+  bool armed = false, writer = false, copier = false;
 };
 FlipRec flip_rec;
 
@@ -469,16 +476,37 @@ void flips_write_text(const char* name, const std::string& text) {
   rename((path + ".part").c_str(), path.c_str());
 }
 
+void flips_copier() {
+  FlipRec& r = flip_rec;
+  std::unique_lock<std::mutex> lk(r.mu);
+  for (;;) {
+    r.cv.wait(lk, [&] { return r.copied < r.head || !r.armed; });
+    if (r.copied == r.head && !r.armed) break;
+    int slot = r.copied % flip_capture::kRing;
+    const uint8_t* src = r.src[slot];
+    lk.unlock();
+    long long t0 = now_us();
+    flip_capture::Stage(r.plan, src, r.row_bytes, r.pb, r.ring[slot].data());
+    long long c = now_us() - t0;
+    lk.lock();
+    r.copy_us[slot] = c;
+    r.copied++;
+    r.cv.notify_all();
+  }
+  r.copier = false;
+  r.cv.notify_all();
+}
+
 void flips_writer() {
   FlipRec& r = flip_rec;
   FILE* index = fopen((std::string(flip_capture::kDir) + "/index.txt").c_str(), "we");
   std::unique_lock<std::mutex> lk(r.mu);
   for (;;) {
-    r.cv.wait(lk, [&] { return r.tail < r.head || !r.armed; });
-    if (r.tail == r.head && !r.armed) break;
+    r.cv.wait(lk, [&] { return r.tail < r.copied || (!r.armed && !r.copier); });
+    if (r.tail == r.copied && !r.armed && !r.copier) break;
     int slot = r.tail % flip_capture::kRing;
     int seq = r.seq[slot];
-    long long t = r.t_us[slot], c = r.cost_us[slot];
+    long long t = r.t_us[slot], w = r.wait_us[slot], c = r.copy_us[slot];
     lk.unlock();
     char name[64];
     snprintf(name, sizeof(name), "%s/%04d.raw", flip_capture::kDir, seq);
@@ -491,12 +519,14 @@ void flips_writer() {
       fclose(f);
       rename(part.c_str(), name);
     }
-    if (index) fprintf(index, "%04d %lld %lld\n", seq, t, c), fflush(index);
+    if (index) fprintf(index, "%04d %lld %lld %lld\n", seq, t, w, c), fflush(index);
     lk.lock();
     r.tail++;
+    r.cv.notify_all();
   }
   if (index) fclose(index);
-  flips_write_text("done", "captured " + std::to_string(r.taken) + " dropped " + std::to_string(r.dropped) + "\n");
+  flips_write_text("done", "captured " + std::to_string(r.taken - r.dropped) + " dropped " +
+                               std::to_string(r.dropped) + "\n");
   r.ring.clear();
   r.ring.shrink_to_fit();
   r.out.clear();
@@ -514,7 +544,7 @@ void flips_arm() {
   FlipRec& r = flip_rec;
   {
     std::lock_guard<std::mutex> lk(r.mu);
-    if (r.armed || r.writer) return;  // one capture at a time
+    if (r.armed || r.writer || r.copier) return;  // one capture at a time
   }
   mkdir(flip_capture::kDir, 0755);
   if (DIR* d = opendir(flip_capture::kDir)) {  // a fresh ring
@@ -536,42 +566,60 @@ void flips_arm() {
   r.plan = plan;
   r.pb = gr_draw->pixel_bytes;
   r.fmt = static_cast<int>(pixel_format);
+  r.row_bytes = gr_draw->row_bytes;
   r.ring.assign(flip_capture::kRing, std::vector<uint8_t>(flip_capture::StageBytes(plan, r.pb)));
   r.out.assign(plan.frame_bytes, 0);
+  r.src.assign(flip_capture::kRing, nullptr);
   r.t_us.assign(flip_capture::kRing, 0);
-  r.cost_us.assign(flip_capture::kRing, 0);
+  r.wait_us.assign(flip_capture::kRing, 0);
+  r.copy_us.assign(flip_capture::kRing, 0);
   r.seq.assign(flip_capture::kRing, 0);
-  r.head = r.tail = r.taken = r.dropped = 0;
-  r.armed = r.writer = true;
+  r.head = r.copied = r.tail = r.taken = r.dropped = 0;
+  r.armed = r.writer = r.copier = true;
+  std::thread(flips_copier).detach();
   std::thread(flips_writer).detach();
 }
 
-void maybe_capture_flip() {
+// Before Flip(): arms a waiting request. True when this flip is captured.
+bool flips_before() {
   FlipRec& r = flip_rec;
-  if (!gr_draw) return;
+  if (!gr_draw) return false;
   if (!r.armed) {
-    if (access(flip_capture::kRequest, F_OK) != 0) return;
+    if (access(flip_capture::kRequest, F_OK) != 0) return false;
     flips_arm();
-    if (!r.armed) return;
   }
-  long long t0 = now_us();
+  return r.armed;
+}
+
+// After Flip(): |shown| is on screen, gr_draw is the buffer we draw next.
+void flips_after(bool capture, const uint8_t* shown, long long t_flip) {
+  FlipRec& r = flip_rec;
   std::unique_lock<std::mutex> lk(r.mu);
+  if (!r.copier) return;
+  long long t0 = now_us();
+  // The copy of the frame that was in the buffer we now draw into must be done first.
+  const uint8_t* next = gr_draw ? gr_draw->data() : nullptr;
+  r.cv.wait(lk, [&] {
+    for (int k = r.copied; k < r.head; ++k)
+      if (r.src[k % flip_capture::kRing] == next) return false;
+    return true;
+  });
+  long long waited = now_us() - t0;
+  if (!capture || !r.armed) return;
   int seq = r.taken++;
   if (r.head - r.tail >= flip_capture::kRing) {
     r.dropped++;
   } else {
     int slot = r.head % flip_capture::kRing;
-    lk.unlock();  // the writer never touches slots at or past head
-    flip_capture::Stage(r.plan, gr_draw->data(), gr_draw->row_bytes, r.pb, r.ring[slot].data());
-    lk.lock();
+    r.src[slot] = shown;
     r.seq[slot] = seq;
-    r.t_us[slot] = t0;
-    r.cost_us[slot] = now_us() - t0;
+    r.t_us[slot] = t_flip;
+    r.wait_us[slot] = waited;
     r.head++;
   }
   if (r.taken >= r.plan.n) r.armed = false;
   lk.unlock();
-  r.cv.notify_one();
+  r.cv.notify_all();
 }
 }  // namespace
 
@@ -601,8 +649,11 @@ bool gr_restore_rows(const GRSurface* src, int y0, int y1) {
 
 void gr_flip() {
   maybe_dump_frame();
-  maybe_capture_flip();
+  bool capture = flips_before();
+  const uint8_t* shown = gr_draw ? gr_draw->data() : nullptr;
+  long long t = now_us();
   gr_draw = gr_backend->Flip();
+  flips_after(capture, shown, t);
 }
 
 std::unique_ptr<MinuiBackend> create_backend(GraphicsBackend backend) {
