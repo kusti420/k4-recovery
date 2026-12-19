@@ -25,6 +25,7 @@ void text(ScreenRecoveryUI& ui, int x, int y, const std::string& s, int r, int g
 void draw(ScreenRecoveryUI& ui, const Page& p) {
   gr_color(0, 0, 0, 255);
   cairo_paint(ctx);
+  ui.DrawBackdrop();
   const bool menu = !p.items.empty();
   ui.DrawPageHeader(menu, menu && p.selection == -1);
   int y = kPageTop, x = 24;
@@ -35,7 +36,9 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
     y += 12;
     for (size_t i = 0; i < p.items.size(); ++i) {
       const bool sel = static_cast<int>(i) == p.selection;
-      ui.DrawCard(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, sel ? (p.long_press ? 2 : 1) : 0);
+      const bool danger = p.items[i].find("Format") != std::string::npos;
+      const int kind = sel ? (p.long_press ? 2 : 1) + (danger ? 2 : 0) : 0;
+      ui.DrawCard(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, kind);
       // Touch row from SelectMenu for the card centre must be this item.
       assert((y + kItemH / 2 - start) / (kItemH + kSpacing) == static_cast<int>(i));
       if (sel) text(ui, kPad * 2 + x, y + kPad, p.items[i], 255, 255, 255);
@@ -51,7 +54,7 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
     ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
     ui.progress = p.progress / 100.f;
     ui.last_step_ = "Installing system (2.1 / 6.0 GiB)";
-    text(ui, 380, 1100, "[stock animation]", 120, 120, 120);
+    ui.DrawInstallHero();
   } else {
     ui.progressBarType = ScreenRecoveryUI::EMPTY;
   }
@@ -72,6 +75,7 @@ int main(int argc, char** argv) {
       {"sideload", {"Now send the package you want to apply", "to the device with \"adb sideload <filename>\"..."}, {"Cancel sideload"}},
       {"install-log", {}, {}, {"Supported API: 3", "Finding update package...", "Opening update package...", "Verifying update package...", "Update package verification took 2.1 s (result 0).", "Installing update...", "Install completed with status 0."}},
       {"install-progress", {}, {}, {}, 0, false, 42},
+      {"install-done", {}, {}, {}, 0, false, 100},
       {"wipe", {"Factory reset"}, {"Format data/factory reset", "Format cache partition", "Format system"}},
       {"wipe-confirm", {"Format user data?", "This can't be undone!"}, {"Cancel", "Format data"}, {}, 1},
       {"wipe-longpress", {"Format user data?"}, {"Cancel", "Format data"}, {}, 1, true},

@@ -755,10 +755,19 @@ int ScreenRecoveryUI::DrawHorizontalRule(int y) const {
 void ScreenRecoveryUI::DrawHighlightBar(int x, int y, int width, int height) const {
   if (Styled()) {
     // Same box as the stock bar, so touch rows and key paging are unchanged.
-    DrawCard(x, y, width, height,
-             last_color_ == UIElement::MENU_SEL_BG_ACTIVE ? 2
-             : last_color_ == UIElement::MENU_SEL_BG      ? 1
-                                                          : 0);
+    // A selected destructive item (format / wipe / erase) is drawn in red.
+    bool danger = false;
+    if (auto* text = dynamic_cast<const TextMenu*>(menu_.get());
+        text && menu_->selection() >= 0 && static_cast<size_t>(menu_->selection()) < text->ItemsCount()) {
+      std::string l = text->TextItem(menu_->selection());
+      std::transform(l.begin(), l.end(), l.begin(), ::tolower);
+      danger = l.find("format") != std::string::npos || l.find("wipe") != std::string::npos ||
+               l.find("erase") != std::string::npos;
+    }
+    const int kind = last_color_ == UIElement::MENU_SEL_BG_ACTIVE ? 2
+                     : last_color_ == UIElement::MENU_SEL_BG      ? 1
+                                                                  : 0;
+    DrawCard(x, y, width, height, danger && kind ? kind + 2 : kind);
     return;
   }
   if (y + height > ScreenHeight())
@@ -847,11 +856,19 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
 // locked.
 void ScreenRecoveryUI::draw_screen_locked() {
   if (!show_text) {
-    draw_background_locked();
-    if (Styled()) {
+    if (Styled() && max_stage == -1) {
+      // Our own progress page replaces the stock text image and animation.
+      gr_color(0, 0, 0, 255);
+      gr_clear();
+      pagesIdentical = false;
+      DrawBackdrop();
       DrawPageHeader(false, false);
-      if (max_stage == -1) DrawActivity();
+      DrawInstallHero();
+      DrawActivity();
+      return;
     }
+    draw_background_locked();
+    if (Styled()) DrawPageHeader(false, false);
     draw_foreground_locked();
     return;
   }
@@ -875,6 +892,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   int y = margin_height_;
 
   if (Styled()) {
+    DrawBackdrop();
     DrawPageHeader(menu_ && !menu_->IsMain(), menu_ && menu_->selection() == -1);
     y = kPageTop;
     if (!menu_) DrawCard(0, y - 16, ScreenWidth(), bottom - y + 16, 0);

@@ -75,5 +75,7 @@ struct ScreenRecoveryUI {
   void DrawCard(int x, int y, int w, int h, int kind) const;
   void DrawDashboard();
   void DrawActivity();
+  void DrawBackdrop() const;
+  void DrawInstallHero();
 };
 #include "../../recovery_ui/dashboard.inc"
