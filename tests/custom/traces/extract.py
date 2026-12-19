@@ -207,7 +207,7 @@ def main():
         ev.append((t, "upd ui_print " + clean(text)))
     if recorded:
         for t, text in body:
-            if not text.startswith(("I:", "W:", "E:", "[lib", "about to run program", "aroma/s:")):
+            if not text.startswith(("I:", "W:", "E:", "[lib", "about to run program", "aroma/s:")) and not internal.match(text):
                 ev.append((t, "upd ui_print " + clean(text)))
     ok = not any(re.match(r"(Installation aborted|E:Error in )", x) for _, x in log if x)
     ev.append((end, "side %s 0 0 %s" % ("Done" if ok else "Failed", "package.zip")))
