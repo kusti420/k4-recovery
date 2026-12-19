@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 export ART_STRICT_THEMES="${ART_STRICT_THEMES-brutalist-type default terminal-cli material-you-pills retro-crt timeline-stepper dashboard-gauges card-stack dot-matrix ios-sheets minimal-mono bottom-sheet-activity split-console radial-menu e-ink-paper industrial-hud oneui-native memeui}"
 work=$(mktemp -d tests/custom/run.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
-for test in home manual image backup backup_set files file_ops install_queue terminal install_ux menu_rows input_wait durable mount_status logical_mount page_switch key_nav shot_request flip_capture size_text arbiter command_unlock run_child volume_use; do
+for test in clock home manual image backup backup_set files file_ops install_queue terminal install_ux menu_rows input_wait durable mount_status logical_mount page_switch key_nav shot_request flip_capture size_text arbiter command_unlock run_child volume_use; do
   g++ -fno-rtti -Irecovery_ui/include -Wall -Wextra -Werror -std=c++17 "tests/custom/$test.cpp" -o "$work/$test" -lcrypto
   "$work/$test"
   echo "PASS $test"

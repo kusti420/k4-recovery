@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include "recovery_ui/clock_fix.h"
+
 // Theme engine API (screen_ui.cpp); weak so builds without it still link.
 // ApplyTheme("") reloads the stored choice; any other id applies and stores it.
 std::vector<std::string> ThemeList() __attribute__((weak));
@@ -27,8 +29,11 @@ namespace custom_settings {
 constexpr const char* kFile = "/cache/recovery/settings";
 
 // Named zones map to POSIX TZ strings, so no tzdata is needed in recovery.
+// "Phone" follows the phone's own zone (persist.sys.timezone, clock_fix.h).
 struct Zone { const char* name; const char* tz; };
+constexpr const char* kPhoneZone = "Phone";
 constexpr Zone kZones[] = {
+    {kPhoneZone, "UTC0"},  // tz: only until the phone's zone is known, with the clock hidden
     {"UTC", "UTC0"},
     {"London", "GMT0BST,M3.5.0/1,M10.5.0"},
     {"Berlin", "CET-1CEST,M3.5.0,M10.5.0/3"},
@@ -49,7 +54,7 @@ constexpr int kDim[] = {0, 15, 30, 60, 120, 300, 600};  // seconds, 0 = never
 enum SaveLog { kLogOff = 0, kLogCache = 1, kLogSdcard = 2 };
 
 struct Settings {
-  std::string zone = "UTC";
+  std::string zone = kPhoneZone;
   bool clock24 = true;
   int brightness = 0;  // 0 = device default (ro.recovery.ui.brightness_normal_percent)
   int dim = 120;
@@ -89,6 +94,10 @@ inline void ThemeAtStart(Settings& s) {
 }
 
 inline const char* ZoneTz(const std::string& name) {
+  if (name == kPhoneZone) {
+    const auto& k = clock_fix::Known();
+    return k.posix.empty() ? "UTC0" : k.posix.c_str();
+  }
   for (auto& z : kZones)
     if (name == z.name) return z.tz;
   return "UTC0";
@@ -115,6 +124,7 @@ inline int ParseChoice(const std::string& v, const int (&allowed)[N], int def) {
 inline Settings Parse(const std::string& text) {
   Settings s;
   const Settings d;
+  bool zone_v2 = false;
   size_t pos = 0;
   while (pos < text.size()) {
     size_t nl = text.find('\n', pos);
@@ -125,7 +135,8 @@ inline Settings Parse(const std::string& text) {
     size_t eq = line.find('=');
     if (eq == std::string::npos) continue;
     std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-    if (k == "zone") {
+    if (k == "zone_v") zone_v2 = v == "2";
+    else if (k == "zone") {
       for (auto& z : kZones)
         if (v == z.name) s.zone = v;
     } else if (k == "clock24") s.clock24 = ParseBool(v, d.clock24);
@@ -144,13 +155,16 @@ inline Settings Parse(const std::string& text) {
       s.save_log = ParseChoice(v, allowed, d.save_log);
     }
   }
+  // Files from before the Phone zone wrote the old default, zone=UTC, without
+  // anyone picking it: they follow the phone. A UTC picked now is kept (zone_v=2).
+  if (!zone_v2 && s.zone == "UTC") s.zone = kPhoneZone;
   return s;
 }
 
 inline std::string Serialize(const Settings& s) {
   auto b = [](bool v) { return v ? "1" : "0"; };
   std::string out = "# k4 recovery settings\n";
-  out += "zone=" + s.zone + "\n";
+  out += "zone_v=2\nzone=" + s.zone + "\n";
   out += std::string("clock24=") + b(s.clock24) + "\n";
   out += "brightness=" + std::to_string(s.brightness) + "\n";
   out += "dim=" + std::to_string(s.dim) + "\n";
@@ -220,6 +234,13 @@ inline T Next(const T (&list)[N], const T& v) {
     if (list[i] == v) return list[(i + 1) % N];
   return list[0];
 }
+// The status bar shows a clock only when it is right: the system time came
+// from the phone's offset, and the zone is known (picked, or the phone's).
+inline bool ClockKnown(const std::string& zone) {
+  const auto& k = clock_fix::Known();
+  return k.time_ok && (zone != kPhoneZone || !k.posix.empty());
+}
+
 inline std::string NextZone(const std::string& z) {
   constexpr size_t n = sizeof(kZones) / sizeof(kZones[0]);
   for (size_t i = 0; i < n; ++i)

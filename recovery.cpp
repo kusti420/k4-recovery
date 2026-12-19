@@ -963,7 +963,12 @@ static bool DataLockGate(Device* device) {
 // Mounts one row; firmware partitions read-only under /mnt, efs read-only.
 // |err| (optional) gets errno of a direct mount()/umount() only (mount_status.h).
 static bool MountOne(const MountRow& row, std::string* why, int* err = nullptr) {
-  if (row.mount_point == "/data" && mount_data) return mount_data(why);
+  if (row.mount_point == "/data" && mount_data) {
+    const bool ok = mount_data(why);
+    // The phone's time offset and zone are in device-encrypted /data.
+    if (ok) custom_settings::SyncClock("data mounted");
+    return ok;
+  }
   if (row.source == "@efs") {
     mkdir(row.mount_point.c_str(), 0700);
     const bool ok = mount("/dev/block/bootdevice/by-name/efs", row.mount_point.c_str(), "ext4",
