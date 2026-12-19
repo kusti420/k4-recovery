@@ -70,7 +70,8 @@ on init
 on boot
     # a52sxq touch (stm_ts on i2c 25-0049) always defers its first probe and waits for a
     # later bind that never comes in recovery. Ask for the retry once the modules are in.
-    write /sys/bus/i2c/drivers_probe 25-0049
+    # init itself may not write this sysfs node; the debuggable su domain may.
+    exec u:r:su:s0 root root -- /system/bin/sh -c "echo 25-0049 > /sys/bus/i2c/drivers_probe"
 
     ifup lo
     hostname localhost
