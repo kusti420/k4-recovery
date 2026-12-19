@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <string>
 
@@ -81,8 +82,35 @@ inline void Order(int fmt, int o[3]) {
   o[0] = s[0], o[1] = s[1], o[2] = s[2];
 }
 
-// Copies one frame into |dst| (frame_bytes): the rect at full size, or every
-// second pixel of every second row. Loads and stores only, no arithmetic on pixels.
+// The draw path: memcpy of the rows the frame needs (every second row, or the
+// rect's rows and columns) into |stage| (StageBytes). The display buffer is
+// uncached on the phone, so per-pixel reads there cost 14 ms a frame; long row
+// copies are a fraction of that. Convert() makes the stored frame off the draw path.
+inline size_t StageRowBytes(const Plan& p, int pb) {
+  return static_cast<size_t>(p.w) * pb;
+}
+inline size_t StageBytes(const Plan& p, int pb) {
+  return StageRowBytes(p, pb) * p.out_h;
+}
+inline void Stage(const Plan& p, const uint8_t* src, size_t row_bytes, int pb, uint8_t* stage) {
+  const int step = p.rect ? 1 : 2;
+  const size_t n = StageRowBytes(p, pb);
+  for (int y = 0; y < p.out_h; ++y)
+    memcpy(stage + y * n, src + static_cast<size_t>(p.y + y * step) * row_bytes + static_cast<size_t>(p.x) * pb, n);
+}
+// Staged rows to 3-byte RGB (every second pixel unless rect).
+inline void Convert(const Plan& p, const uint8_t* stage, int pb, int fmt, uint8_t* dst) {
+  int o[3];
+  Order(fmt, o);
+  const size_t adv = static_cast<size_t>(pb) * (p.rect ? 1 : 2), n = StageRowBytes(p, pb);
+  for (int y = 0; y < p.out_h; ++y) {
+    const uint8_t* s = stage + y * n;
+    uint8_t* d = dst + static_cast<size_t>(y) * p.out_w * 3;
+    for (int x = 0; x < p.out_w; ++x, s += adv, d += 3) d[0] = s[o[0]], d[1] = s[o[1]], d[2] = s[o[2]];
+  }
+}
+
+// Both steps at once (host tests): the rect at full size, or every second pixel of every second row.
 inline void Copy(const Plan& p, const uint8_t* src, size_t row_bytes, int pb, int fmt, uint8_t* dst) {
   int o[3];
   Order(fmt, o);

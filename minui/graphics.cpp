@@ -443,7 +443,9 @@ struct FlipRec {
   std::mutex mu;
   std::condition_variable cv;
   flip_capture::Plan plan;
-  std::vector<std::vector<uint8_t>> ring;
+  std::vector<std::vector<uint8_t>> ring;  // staged rows (flip_capture::Stage)
+  std::vector<uint8_t> out;                 // one converted frame (writer only)
+  int pb = 4, fmt = 0;
   std::vector<long long> t_us, cost_us;
   std::vector<int> seq;
   int head = 0, tail = 0;  // slots filled (head) and written (tail), ever increasing
@@ -484,7 +486,8 @@ void flips_writer() {
     if (FILE* f = fopen(part.c_str(), "we")) {
       std::string h = flip_capture::Header(r.plan);
       fwrite(h.data(), 1, h.size(), f);
-      fwrite(r.ring[slot].data(), 1, r.plan.frame_bytes, f);
+      flip_capture::Convert(r.plan, r.ring[slot].data(), r.pb, r.fmt, r.out.data());
+      fwrite(r.out.data(), 1, r.plan.frame_bytes, f);
       fclose(f);
       rename(part.c_str(), name);
     }
@@ -496,6 +499,8 @@ void flips_writer() {
   flips_write_text("done", "captured " + std::to_string(r.taken) + " dropped " + std::to_string(r.dropped) + "\n");
   r.ring.clear();
   r.ring.shrink_to_fit();
+  r.out.clear();
+  r.out.shrink_to_fit();
   r.writer = false;
 }
 
@@ -529,7 +534,10 @@ void flips_arm() {
   }
   std::lock_guard<std::mutex> lk(r.mu);
   r.plan = plan;
-  r.ring.assign(flip_capture::kRing, std::vector<uint8_t>(plan.frame_bytes));
+  r.pb = gr_draw->pixel_bytes;
+  r.fmt = static_cast<int>(pixel_format);
+  r.ring.assign(flip_capture::kRing, std::vector<uint8_t>(flip_capture::StageBytes(plan, r.pb)));
+  r.out.assign(plan.frame_bytes, 0);
   r.t_us.assign(flip_capture::kRing, 0);
   r.cost_us.assign(flip_capture::kRing, 0);
   r.seq.assign(flip_capture::kRing, 0);
@@ -554,8 +562,7 @@ void maybe_capture_flip() {
   } else {
     int slot = r.head % flip_capture::kRing;
     lk.unlock();  // the writer never touches slots at or past head
-    flip_capture::Copy(r.plan, gr_draw->data(), gr_draw->row_bytes, gr_draw->pixel_bytes,
-                       static_cast<int>(pixel_format), r.ring[slot].data());
+    flip_capture::Stage(r.plan, gr_draw->data(), gr_draw->row_bytes, r.pb, r.ring[slot].data());
     lk.lock();
     r.seq[slot] = seq;
     r.t_us[slot] = t0;

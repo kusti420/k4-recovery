@@ -47,14 +47,25 @@ int main() {
   const uint8_t* last = &dst[(59 * 50 + 49) * 3];
   assert(last[0] == 149 && last[1] == ((259) & 255));
 
+  // Stage (draw path, memcpy) + Convert (writer) gives the same frame as Copy.
+  for (const char* req : { "1", "1\nrect=100,200,50,60" }) {
+    flip_capture::Parse(req, W, H, &p);
+    std::vector<uint8_t> a(p.frame_bytes), b(p.frame_bytes), st(flip_capture::StageBytes(p, PB));
+    flip_capture::Copy(p, src.data(), rb, PB, 3, a.data());
+    flip_capture::Stage(p, src.data(), rb, PB, st.data());
+    flip_capture::Convert(p, st.data(), PB, 3, b.data());
+    assert(a == b);
+  }
+
   // Cost on the draw path: a half frame copy is far under the 8 ms frame budget on this PC
   // (the phone's number comes from index.txt on every capture).
   flip_capture::Parse("1", W, H, &p);
   dst.assign(p.frame_bytes, 0);
   auto t0 = std::chrono::steady_clock::now();
-  for (int i = 0; i < 20; ++i) flip_capture::Copy(p, src.data(), rb, PB, 3, dst.data());
+  std::vector<uint8_t> st(flip_capture::StageBytes(p, PB));
+  for (int i = 0; i < 20; ++i) flip_capture::Stage(p, src.data(), rb, PB, st.data());
   double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
-  printf("half frame copy %.2f ms\n", ms);
+  printf("half frame stage %.2f ms\n", ms);
   assert(ms < 4);
   return 0;
 }
