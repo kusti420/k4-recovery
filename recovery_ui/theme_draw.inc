@@ -471,6 +471,22 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     case theme::Activity::Slab: {
       if (!baked || a.state) Patch(r.x, r.y, r.x + r.w, r.y + r.h, body);
       int y = r.y + 30;
+      if (!act_home_ && theme::PageBar(t) && mid_font_w_) {
+        // Edge-to-edge slab as on home: the state in display type (grey when
+        // idle, like home's IDLE.), USB on the right, the step in body type,
+        // the bar along the foot. The console bar below is drawn further down.
+        const bool done = a.state != 3 && a.show_percent && a.percent >= 100;
+        const std::string word = done ? "DONE" : !pct.empty() ? pct : Upper(a.label) + ".";
+        Col(a.state ? ink : theme::Readable(t.mute, body, 3.0));
+        MidT(40, r.y + 14, word);
+        Col(ink);
+        MidT(1040 - MidW(Upper(adb)), r.y + 14, Upper(adb));
+        Col(mute);
+        const std::string step = done ? "Complete" : a.detail.empty() ? a.label : a.detail;
+        PropT(40, r.y + 14 + mid_font_h_ + 4, PropFit(step, 1000), false);
+        live_bar_ = { 40, r.y + r.h - 22, 1000, 10 };
+        break;
+      }
       if (r.h < 480 && mid_font_w_ && big_font_w_) {
         // Short poster slab (sub pages): state and percent in display type,
         // the step on one line, the bar, the USB line beside the console button.
@@ -628,7 +644,20 @@ void ScreenRecoveryUI::DrawActivityThemed() {
       act_style_ == theme::Activity::Slab)
     DrawActivityLiveThemed();
   // The console button inside the panel, also its touch target.
-  if (inner_console) {
+  if (!act_home_ && theme::PageBar(t)) {
+    // Home's console bar, the same place and look: ink slab, the word and an arrow.
+    const Rect c = theme::PageConsoleOf(t);
+    const theme::Rgb fill = console_open_ ? t.accent : t.ink;
+    Patch(c.x, c.y, c.x + c.w, c.y + c.h, fill);
+    Col(theme::Readable(t.bg, fill, 4.5));
+    MidT(40, c.y + (c.h - mid_font_h_) / 2, "CONSOLE");
+    const int ax = 40 + MidW("CONSOLE") + 24, ay = c.y + c.h / 2;
+    gr_fill(ax, ay - 4, ax + 44, ay + 4);
+    for (int k = 0; k < 18; ++k) {
+      gr_fill(ax + 26 + k, ay - 22 + k, ax + 34 + k, ay - 14 + k);
+      gr_fill(ax + 26 + k, ay + 14 - k, ax + 34 + k, ay + 22 - k);
+    }
+  } else if (inner_console) {
     const Rect c = act_home_ ? geo_.console : theme::kPageConsole;
     const int rr = std::min(t.radius, c.h / 2);
     RoundRect(c.x, c.y, c.w, c.h, rr, console_open_ ? t.sel : Mix(body, t.ink, 1, 8),
@@ -870,10 +899,12 @@ void ScreenRecoveryUI::DrawRowTextThemed(int x, int y, int w, int h, const std::
   else if (t.row_marker == theme::RowMarker::Index && idx >= 0)
     marker = (idx + 1 < 10 ? "0" : "") + std::to_string(idx + 1);
   const int right = (t.row_style == theme::RowStyle::List ? 1080 - 40 : x + w - 40);
-  const int mw = static_cast<int>(marker.size()) * TCW();
+  // Index numbers keep their cells (right edges line up); values read as words.
+  const int mw = value.empty() ? static_cast<int>(marker.size()) * TCW() : PropW(marker);
   if (!marker.empty()) {
     Col(theme::Readable(selected ? t.ink : t.mute, ground));
-    TText(right - mw, y + (h - TCH()) / 2, marker, false);
+    if (value.empty()) TText(right - mw, y + (h - TCH()) / 2, marker, false);
+    else PropT(right - mw, y + (h - TCH()) / 2, marker, false);
   }
   // File and path names keep their case.
   const bool name_like = title.find('.') != std::string::npos || (!title.empty() && (title[0] == '/' || title.back() == '/'));
@@ -911,7 +942,7 @@ int ScreenRecoveryUI::DrawPageHeadings(int x, int y, const std::vector<std::stri
         const size_t sp = h.rfind(' ', at + n);
         if (sp != std::string::npos && sp > at) n = sp - at;
       }
-      TText(x, y + dy, h.substr(at, n), ask);
+      PropT(x, y + dy, h.substr(at, n), ask);
       dy += TCH() + 8;
       at += n;
       while (at < h.size() && h[at] == ' ') ++at;

@@ -353,8 +353,26 @@ static int DumpGeometry(const char* conf) {
   return 0;
 }
 
+// For tools/themes/build.py: the theme's idle home screen, full size, for
+// its picker thumbnail. Usage: themes --thumb ID OUT.png
+static int DumpHome(const std::string& id, const char* png) {
+  buffer = Surface(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
+  ctx = cairo_create(buffer.get());
+  ScreenRecoveryUI ui;
+  if (!LoadThemeHost(ui, id == "default" ? "themes/default" : "themes/" + id, id)) return 1;
+  ui.home.dashboard = true;
+  ui.home.sel = 0;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.console_log_ = "tests/custom/fakeroot/console.log";
+  Clear();
+  ui.DrawDashboard();
+  cairo_surface_flush(buffer.get());
+  return cairo_surface_write_to_png(buffer.get(), png) ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
   if (argc == 3 && std::string(argv[1]) == "--geometry") return DumpGeometry(argv[2]);
+  if (argc == 4 && std::string(argv[1]) == "--thumb") return DumpHome(argv[2], argv[3]);
   const std::string out = argc > 1 ? argv[1] : "";
   setvbuf(stdout, nullptr, _IOLBF, 0);
   if (!out.empty()) mkdir(out.c_str(), 0755);

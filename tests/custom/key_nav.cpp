@@ -35,6 +35,12 @@ int main() {
   const std::string screen = Slurp("recovery_ui/screen_ui.cpp");
   assert(screen.find("ui_strings::kKeyHint") != std::string::npos);
   const size_t picker = screen.find("void ScreenRecoveryUI::ShowThemePicker()");
-  assert(screen.find("KEY_BACK", picker) < screen.find("\n}\n", picker));
+  // The gallery's keys are theme_picker::OnKey (driven in picker.cpp); the
+  // stock list keeps its own loop.
+  assert(screen.find("theme_picker::OnKey(", picker) < screen.find("\n}\n", picker));
+  const std::string tp = Slurp("recovery_ui/include/recovery_ui/theme_picker.h");
+  assert(tp.find("key == KEY_BACK", tp.find("inline Action OnKey(")) != std::string::npos);
+  const size_t list = screen.find("void ScreenRecoveryUI::ShowThemeList()");
+  assert(screen.find("KEY_BACK", list) < screen.find("\n}\n", list));
   return 0;
 }

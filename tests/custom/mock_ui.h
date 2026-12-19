@@ -17,6 +17,7 @@
 #include "../../recovery_ui/theme.h"
 #include "../../recovery_ui/include/recovery_ui/sideload_status.h"
 #include "../../recovery_ui/include/recovery_ui/credential_pad.h"
+#include "../../recovery_ui/include/recovery_ui/theme_picker.h"
 namespace android::base {
 std::map<std::string, std::string> props{{"sys.usb.state", "adb"}};
 std::string GetProperty(const char* k, const char* d) { auto it = props.find(k); return it == props.end() ? d : it->second; }
@@ -269,7 +270,34 @@ struct ScreenRecoveryUI {
   credential::Pad cred_pad_;
   std::string cred_title_, cred_msg_, cred_err_;
   int cred_attempts_ = 0;
+  // Theme picker (picker.inc).
+  using GRSurfaceT = cairo_surface_t;
+  theme_picker::State* picker_ = nullptr;
+  Menu* picker_home_ = &home;
+  bool picker_preview_ = false;
+  std::map<std::string, Surface> thumbs_;
+  std::string thumb_dir_ = "themes";
+  GRSurfaceT* PickerThumb(const std::string& id) {
+    auto it = thumbs_.find(id);
+    if (it == thumbs_.end()) {
+      const std::string f = id == "default" ? "res-xxhdpi/images/theme_thumb_default.png" : thumb_dir_ + "/" + id + "/thumb.png";
+      Surface s(cairo_image_surface_create_from_png(f.c_str()), cairo_surface_destroy);
+      if (cairo_surface_status(s.get()) || cairo_image_surface_get_width(s.get()) != theme_picker::kThumbW ||
+          cairo_image_surface_get_height(s.get()) != theme_picker::kThumbH) s = nullptr;
+      it = thumbs_.emplace(id, s).first;
+    }
+    return it->second.get();
+  }
+  std::vector<int> text_left_, text_adv_;
+  int PropW(const std::string& s) const;
+  void PropT(int x, int y, const std::string& s, bool bold) const;
+  std::string PropFit(const std::string& s, int px) const;
+  void DrawThemePicker();
+  void DrawPickerThumb(const theme_picker::State& s, size_t i);
+  void DrawPickerBar();
 };
 #include "../../recovery_ui/dashboard.inc"
 #include "../../recovery_ui/credential.inc"
+#include "../../recovery_ui/include/recovery_ui/ui_strings.h"
+#include "../../recovery_ui/picker.inc"
 custom_settings::Settings& custom_settings::Current() { static Settings s; return s; }

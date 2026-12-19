@@ -463,6 +463,7 @@ void ScreenRecoveryUI::DrawActivityLive() {
 
 void ScreenRecoveryUI::DrawActivity() {
   using namespace style;
+  if (picker_preview_) return;  // the theme picker's bar takes its place
   activity_ = ComputeActivity();
   // The console covers home: its Activity sits where a sub page has it, not in
   // the home art (whose card is part of the home image).
@@ -473,7 +474,7 @@ void ScreenRecoveryUI::DrawActivity() {
       act_rect_ = geo_.activity;
       act_style_ = theme_.activity;
     } else {
-      act_rect_ = theme::kPageActivity;
+      act_rect_ = theme::PageActivityOf(theme_);
       act_style_ = PageStyle(theme_.activity);
     }
     return DrawActivityThemed();
@@ -606,6 +607,8 @@ void ScreenRecoveryUI::DrawFish() {
 // working, and the ring on the install page while it runs indeterminate.
 // Returns false when the page content changed and needs a full redraw instead.
 bool ScreenRecoveryUI::DrawAnimationFrame(bool install_page) {
+  // The theme picker's pages have no live parts: nothing paints over them.
+  if (picker_) return anim_drew_ = false, true;
   const double t = now();
   if (t >= anim_poll_at_) {
     anim_poll_at_ = t + 0.5;
