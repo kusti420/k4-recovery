@@ -528,6 +528,8 @@ void flips_writer() {
 }
 
 void flips_arm() {
+  // Every frame comes here: no request, no lock.
+  if (access(flip_capture::kRequest, F_OK) != 0) return;
   FlipRec& r = flip_rec;
   {
     // One capture at a time. A request made while the last writer is still
