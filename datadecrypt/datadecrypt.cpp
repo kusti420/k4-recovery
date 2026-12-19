@@ -572,12 +572,24 @@ static int GatekeeperVerify(const std::string& handle, const std::string& gk_pas
   return rc;
 }
 
+// The LSKF protector of user 0: an spblob of type 0 (token protectors are
+// type 1); one with password data first.
 static std::string Protector(const std::string& spdir) {
   std::string handle;
+  bool with_pwd = false;
   if (DIR* d = opendir(spdir.c_str())) {
     while (dirent* e = readdir(d)) {
-      std::string n = e->d_name;
-      if (android::base::EndsWith(n, ".spblob")) handle = n.substr(0, n.size() - 7);
+      std::string n = e->d_name, blob;
+      if (!android::base::EndsWith(n, ".spblob")) continue;
+      const std::string h = n.substr(0, n.size() - 7);
+      lskf::SpBlob sb;
+      if (!ReadFile(spdir + n, &blob) || !lskf::ParseSpBlob(blob, &sb)) {
+        say("info: protector " + h + " skipped (not LSKF based)");
+        continue;
+      }
+      struct stat st;
+      const bool pwd = stat((spdir + h + ".pwd").c_str(), &st) == 0;
+      if (handle.empty() || (pwd && !with_pwd)) handle = h, with_pwd = pwd;
     }
     closedir(d);
   }
