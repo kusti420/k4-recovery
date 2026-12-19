@@ -60,7 +60,7 @@ prebuilt_etc {
     name: "recovery-theme-material-you-pills",
     recovery: true,
     sub_dir: "recovery-themes/material-you-pills",
-    srcs: ["material-you-pills/body.metrics", "material-you-pills/body.png", "material-you-pills/font.png", "material-you-pills/home.png", "material-you-pills/home_sel.png", "material-you-pills/mid.png", "material-you-pills/name.png", "material-you-pills/theme.conf", "material-you-pills/thumb.png", "material-you-pills/title.png"],
+    srcs: ["material-you-pills/body.metrics", "material-you-pills/body.png", "material-you-pills/font.png", "material-you-pills/home.png", "material-you-pills/home_sel.png", "material-you-pills/mid.png", "material-you-pills/name.png", "material-you-pills/page.png", "material-you-pills/theme.conf", "material-you-pills/thumb.png"],
 }
 
 prebuilt_etc {
