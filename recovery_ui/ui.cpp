@@ -480,8 +480,15 @@ int RecoveryUI::OnInputEvent(int fd, uint32_t epevents) {
         break;
 
       case ABS_MT_TRACKING_ID:
-        // Protocol B: -1 marks lifting the contact.
-        if (ev.value < 0) touch_finger_down_ = false;
+        // Protocol B: -1 marks lifting the contact. A new contact keeps the slot's
+        // last position: the kernel leaves out an axis whose value equals it, so
+        // a touch landing on the same X or Y as the last one reports only the other.
+        if (ev.value < 0) {
+          touch_finger_down_ = false;
+        } else {
+          touch_finger_down_ = true;
+          touch_saw_x_ = touch_saw_y_ = true;
+        }
         break;
     }
     return 0;
