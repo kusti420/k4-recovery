@@ -745,10 +745,12 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         hero_cx_ = 540, hero_cy_ = 1080, hero_r_ = 300;
       }
       DrawHeroRing();
+      // Finished: say so; the last step and the warning are over.
+      const bool done = determinate && percent >= 100 && !error;
       Col(t.text);
-      TCenter(540, hero_cy_ + hero_r_ + 100, Fit(step, 960, cw), false);
+      TCenter(540, hero_cy_ + hero_r_ + 100, done ? "Complete" : Fit(step, 960, cw), false);
       Col(t.mute);
-      TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
+      if (!done) TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
       break;
     }
     case theme::Install::Steps: {
@@ -763,7 +765,12 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         Dot(x, y, 28, now_step && error ? t.danger : t.accent);
         Dot(x, y, 20, now_step ? t.bg : t.accent);
         Col(now_step ? t.ink : t.mute);
-        TText(x + 70, y - ch / 2, Fit(steps_[i], 1080 - x - 130, cw), now_step);
+        // Steps behind the running one are over: "Installing x" reads "Installed x";
+        // when the whole install is done the running node says "Complete".
+        const bool done = determinate && percent >= 100 && !error;
+        std::string label = now_step && done ? "Complete" : steps_[i];
+        if ((!now_step || done) && label.rfind("Installing ", 0) == 0) label = "Installed " + label.substr(11);
+        TText(x + 70, y - ch / 2, Fit(label, 1080 - x - 130, cw), now_step);
         if (now_step) {
           RoundRect(x + 70, y + ch, 800, 18, 9, t.track, t.track);
           if (determinate && percent) RoundRect(x + 70, y + ch, std::max(18, 800 * percent / 100), 18, 9, t.accent, t.accent);
