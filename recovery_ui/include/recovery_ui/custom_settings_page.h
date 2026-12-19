@@ -124,6 +124,7 @@ inline void SettingsPage(Device* device) {
       case kAwake: s.install_awake = !s.install_awake; break;
       case kVerbose: s.verbose = !s.verbose; break;
       case kSaveLog: s.save_log = (s.save_log + 1) % 3; break;
+      case kJoel: s.joel = !s.joel; break;
       case kReset:
         s = Settings();
         if (ApplyTheme) ApplyTheme("default");

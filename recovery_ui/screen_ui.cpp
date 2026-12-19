@@ -1455,9 +1455,9 @@ void ScreenRecoveryUI::BattMonitorThreadLoop() {
 }
 
 void ScreenRecoveryUI::ProgressThreadLoop() {
-  double interval = fish_ ? 1.0 / 24 : 1.0 / animation_fps_;
   double next_poll = 0;
   while (!progress_thread_stopped_) {
+    const double interval = FishOn() || activity_.state == 1 ? 1.0 / 24 : 1.0 / animation_fps_;
     double start = now();
     bool redraw = false;
     {
@@ -1477,7 +1477,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
           --full_pending_;
         } else if (!DrawAnimationFrame(install_page)) {
           update_screen_locked();
-        } else {
+        } else if (anim_drew_) {
           TimedFlip();
         }
       }

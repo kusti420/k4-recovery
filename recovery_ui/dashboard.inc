@@ -45,7 +45,7 @@ void ScreenRecoveryUI::DrawStatusBar() {
   int level = std::clamp<int>(batt_capacity_, 0, 100);
   if (level > 1) gr_fill(bx + 8, b.y + 8, bx + 8 + 53 * level / 100, b.y + 32);
   drawn_minute_ = t / 60;
-  if (theme_.fish) DrawFish();
+  if (FishOn()) DrawFish();
 }
 
 // ---- Drawing helpers: only gr_color/gr_fill, so they cost a few hundred fills.
@@ -480,6 +480,9 @@ void ScreenRecoveryUI::DrawInstallHero() {
   DrawTextLine(cx - static_cast<int>(hint.size()) * char_width_ / 2, below + 170, hint, false);
 }
 
+// Off with the Joel setting or a theme without fish: no sprite, no redraws.
+bool ScreenRecoveryUI::FishOn() const { return fish_ && theme_.fish && custom_settings::Current().joel; }
+
 void ScreenRecoveryUI::DrawFish() {
   // The sprite is opaque, so a frame is a plain blit.
   int frame = static_cast<int64_t>(now() * 24) % 29;
@@ -504,10 +507,11 @@ bool ScreenRecoveryUI::DrawAnimationFrame(bool install_page) {
       if (stat(console_log_.c_str(), &st) == 0 && st.st_size != console_size_) return false;
     }
   }
-  DrawFish();
-  if (activity_.state == 1) DrawActivityLive();
+  anim_drew_ = false;
+  if (FishOn()) DrawFish(), anim_drew_ = true;
+  if (activity_.state == 1) DrawActivityLive(), anim_drew_ = true;
   const bool ring = theme_.install == theme::Install::Ring || theme_.install == theme::Install::Sheet;
-  if (install_page && ring && progressBarType == INDETERMINATE && current_icon_ != ERROR) DrawHeroRing();
+  if (install_page && ring && progressBarType == INDETERMINATE && current_icon_ != ERROR) DrawHeroRing(), anim_drew_ = true;
   return true;
 }
 

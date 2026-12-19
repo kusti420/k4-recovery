@@ -93,18 +93,24 @@ static void UnitTests(const std::string& dir) {
   const Settings d;
   // Defaults: ADB open, 24 h clock, stock dim time, nothing saved on exit.
   assert(d.install_awake && d.adb && d.clock24 && d.dim == 120 && d.brightness == 0 && d.theme == "Default" &&
-         d.save_log == kLogOff && d.zone == "UTC");
+         d.save_log == kLogOff && d.zone == "UTC" && d.joel);
+  // Joel: on by default, joel=0 turns the fish off, junk keeps it on.
+  assert(!Parse("joel=0\n").joel && Parse("joel=1\n").joel && Parse("joel=fish\n").joel);
   // Missing file gives defaults.
   assert(Load(dir + "/missing") == d);
   // Round trip of every non-default value.
   Settings s;
   s.zone = "Tallinn"; s.clock24 = false; s.brightness = 40; s.dim = 30; s.vibrate = true;
   s.theme = "Ocean"; s.adb = false; s.sideload_reboot = true; s.install_awake = false; s.verbose = true; s.save_log = kLogSdcard;
+  s.joel = false;
   const std::string path = dir + "/settings";
   assert(Save(s, path));
   assert(access((path + ".tmp").c_str(), F_OK) != 0);
   assert(Load(path) == s);
   assert(Read(path).find("zone=Tallinn\n") != std::string::npos);
+  assert(Read(path).find("joel=0\n") != std::string::npos);
+  assert(Rows(s, true)[kJoel].find("Joel") == 0 && Rows(s, true)[kJoel].find("Off") != std::string::npos);
+  assert(Rows(d, true)[kJoel].find("On") != std::string::npos);
   // Garbage and out-of-range values keep defaults, known keys still parse, CRLF ok.
   Settings g = Parse("junk\nzone=Mars\nbrightness=55\ndim=-1\nadb=maybe\nsave_log=7\n"
                      "theme=\nclock24=0\r\nvibrate=on\n#dim=30\nbrightness=abc\n");
