@@ -16,6 +16,7 @@
 
 #include "recovery_ui/screen_ui.h"
 #include "custom_home.h"
+#include "recovery_ui/sideload_status.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -1499,6 +1500,7 @@ void ScreenRecoveryUI::SetBackground(Icon icon) {
   std::lock_guard<std::mutex> lg(updateMutex);
 
   current_icon_ = icon;
+  if (icon == INSTALLING_UPDATE) first_error_.clear();  // a new install starts
   update_screen_locked();
 }
 
@@ -1554,6 +1556,16 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
   }
 
   std::lock_guard<std::mutex> lg(updateMutex);
+  // The first error line of an install says why it stopped; the result shows it.
+  if (first_error_.empty()) {
+    for (const auto& piece : android::base::Split(str, "\n")) {
+      std::string line = android::base::Trim(piece);
+      if (sideload_status::IsErrorLine(line)) {
+        first_error_ = line;
+        break;
+      }
+    }
+  }
   // The newest non-empty printed line names the step that is running now (the
   // installer's ui_print text); the Activity panel shows it.
   for (size_t end = str.size(); end > 0;) {

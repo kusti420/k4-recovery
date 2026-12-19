@@ -58,6 +58,7 @@
 #include "otautil/verifier.h"
 #include "private/setup_commands.h"
 #include "recovery_ui/device.h"
+#include "recovery_ui/sideload_status.h"
 #include "recovery_ui/ui.h"
 #include "recovery_utils/roots.h"
 #include "recovery_utils/thermalutil.h"
@@ -689,6 +690,14 @@ InstallResult InstallPackage(Package* package, const std::string_view package_id
   InstallResult result;
   std::vector<std::string> log_buffer;
 
+  // A result from an earlier install must not cover this one on the screen.
+  {
+    std::string line;
+    android::base::ReadFileToString(sideload_status::Path(), &line);
+    const auto old = sideload_status::Parse(line, time(nullptr));
+    if (old.state == "Done" || old.state == "Failed") sideload_status::Clear();
+  }
+
   ui->Print("Supported API: %d\n", kRecoveryApiVersion);
 
   ui->Print("Finding update package...\n");
@@ -709,6 +718,16 @@ InstallResult InstallPackage(Package* package, const std::string_view package_id
   // Measure the time spent to apply OTA update in seconds.
   std::chrono::duration<double> duration = std::chrono::system_clock::now() - start;
   int time_total = static_cast<int>(duration.count());
+
+  {
+    // The screen keeps the outcome (and the first error line it printed).
+    sideload_status::Status done;
+    done.state = result == INSTALL_SUCCESS ? "Done" : "Failed";
+    const std::string id(package_id);
+    done.name = id.substr(id.find_last_of('/') + 1);
+    done.message = result == INSTALL_SUCCESS ? "" : "status " + std::to_string(result);
+    sideload_status::Write(done);
+  }
 
   bool has_cache = volume_for_mount_point("/cache") != nullptr;
   // Skip logging the uncrypt_status on devices without /cache.
