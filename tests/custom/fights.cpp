@@ -64,6 +64,12 @@ int main(int argc, char** argv) {
     ScreenRecoveryUI ui;
     ui.tmp_dir_ = push_dir;
     if (!LoadThemeHost(ui, "themes/" + id, id)) { fprintf(stderr, "%s: theme does not load\n", id.c_str()); return 1; }
+    // A rain step is always a full frame on both buffers; live frames run
+    // between steps and while the rain is paused: hold it there, and require
+    // that live frames over the rain were compared.
+    const bool rain = ui.RainOn();
+    if (rain) FreezeRain(ui);
+    const long checked0 = checked;
     ui.console_log_ = "tests/custom/fakeroot/console.log";
     struct Page { const char* name; bool install; std::function<void()> draw; };
     const Page pages[] = {
@@ -150,6 +156,7 @@ int main(int argc, char** argv) {
           }
         }
       }
+    if (rain && checked == checked0) { fprintf(stderr, "%s: no live frame over the rain was compared\n", id.c_str()); return 1; }
   }
   unlink(push_file.c_str());
   rmdir(push_dir.c_str());

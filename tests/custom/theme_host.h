@@ -122,3 +122,11 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
   return true;
 }
 
+
+// Hold the rain at one step (as the install pause does on the phone): live
+// frames then run over rain, so tests of live frames see them.
+inline void FreezeRain(ScreenRecoveryUI& ui, int tick = 100) {
+  ui.rain_pause_until_ = 1e18;
+  ui.rain_drawn_tick_ = ui.rain_seen_tick_ = tick;
+  ui.rain_owed_ = 0;
+}

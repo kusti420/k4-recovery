@@ -20,6 +20,7 @@ int main() {
   for (const std::string id : { "default", "retro-crt", "terminal-cli" }) {
     ScreenRecoveryUI ui;
     assert(LoadThemeHost(ui, "themes/" + id, id));
+    FreezeRain(ui);  // rain steps are full frames; between them, live frames
     const bool theme_fish = ui.theme_.fish;
     for (bool home : { true, false }) {
       ui.home.dashboard = home;

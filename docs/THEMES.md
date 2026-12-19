@@ -114,6 +114,9 @@ from your palette, not taken from the default theme.
 | `ring_arc` | `ring` Activity and the install ring draw a continuous arc instead of beads; while idle the hub is copied from `home_sel_image` | off |
 | `hazard` | a hazard stripe in accent above the big word of a working poster `slab` | off |
 | `bar_segments` | the Activity progress bar as this many opaque blocks (0 = solid, max 40) | 0 |
+| `rain_font` | background animation layer (capability, off without it): a 96-cell minui font atlas whose cells `!`..`~` are rain glyphs. Falling streams (theme.h `RainDrops`) are drawn last, only into cells of the finished frame that are bare background with a 12 px margin, so they never touch text or a control. Every rain step is a full frame on both buffers; a full frame over 8 ms while a job runs holds the rain for 3 s | none |
+| `rain_fps` | rain steps per second (1..30) | 12 |
+| `rain_peak` | rain tail brightness, % of `accent` (the head is brighter) | 45 |
 | `ring_digits` | `x,y,w,h` in `home_sel_image` holding 11 equal cells `0123456789%`: the big percent in the ring, on the ring's colour | none |
 
 ### Typography

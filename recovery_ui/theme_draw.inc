@@ -1190,9 +1190,9 @@ void ScreenRecoveryUI::DrawRain() {
     bool bare = true;
     for (const auto& k : block)
       if (l < k.x + k.w && k.x < r && t < k.y + k.h && k.y < b) { bare = false; break; }
-    for (int y = t; y < b && bare; y += 3) {
+    for (int y = t; y < b && bare; ++y) {
       const unsigned char* row = px + static_cast<long>(y) * stride;
-      for (int x = l; x < r; x += 3) {
+      for (int x = l; x < r; ++x) {
         const unsigned char* p = row + x * 4;
         if (p[0] > lim || p[1] > lim || p[2] > lim) { bare = false; break; }
       }

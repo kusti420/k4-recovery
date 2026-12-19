@@ -279,7 +279,9 @@ struct ScreenRecoveryUI {
   }
   // The phone reads text from the pixels; the host's art check draws frames
   // without glyphs (no_text), so the recorded spans stand in for them.
+  bool rain_spans_ = true;  // false: avoid text by its pixels only, as the phone does
   void RainBlockText(std::vector<theme::Rect>* out) const {
+    if (!rain_spans_) return;
     for (const auto& s : spans) out->push_back({ s.x, s.y, s.r - s.x, s.h });
   }
   int big_font_w_ = 0, big_font_h_ = 0;
