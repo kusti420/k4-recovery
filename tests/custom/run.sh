@@ -20,3 +20,7 @@ echo "PASS sub page rendering, row pitch and camera clearance"
 g++ -fno-rtti -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/bench.cpp -o "$work/bench" $(pkg-config --cflags --libs cairo)
 "$work/bench"
 echo "PASS draw cost budget"
+g++ -fno-rtti -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/themes.cpp -o "$work/themes" $(pkg-config --cflags --libs cairo)
+# THEMES_OUT=dir keeps the renders (home, install, sub page, console per theme).
+"$work/themes" ${THEMES_OUT:-}
+echo "PASS every theme: geometry, keys and touch, Activity, camera clearance, draw budget"

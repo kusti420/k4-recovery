@@ -146,15 +146,20 @@ void ScreenRecoveryUI::DrawBackArrow(bool selected) const {
   if (selected) Rim(cx - 52, cy - 52, 104, 104, 52, 3, t.accent);
   Col(t.ink);
   for (int i = 0; i < 24; ++i) {
-    gr_fill(cx - 12 + i, cy - 24 + i, cx - 6 + i, cy - 18 + i);
-    gr_fill(cx - 12 + i, cy + 18 - i, cx - 6 + i, cy + 24 - i);
+    gr_fill(cx + 10 - i, cy - 24 + i, cx + 16 - i, cy - 18 + i);
+    gr_fill(cx + 10 - i, cy + 18 - i, cx + 16 - i, cy + 24 - i);
   }
 }
 
 void ScreenRecoveryUI::DrawPageHeaderThemed(bool back, bool back_selected) {
   const theme::Theme& t = theme_;
   DrawStatusBar();
-  if (!page_img_) {
+  if (!page_img_ && title_img_) {
+    // Pre-rendered title, shifted right of the back arrow.
+    const int x = back ? kBackX + kBackSize + 16 : 0;
+    const int w = std::min<int>(gr_get_width(title_img_.get()), 1080 - x);
+    DrawSurface(title_img_.get(), 0, 0, w, std::min<int>(gr_get_height(title_img_.get()), 244), x, 150);
+  } else if (!page_img_) {
     const int x = back ? kBackX + kBackSize + 40 : 60;
     Col(t.ink);
     TText(x, 200, t.title_text, true);
@@ -242,7 +247,10 @@ void ScreenRecoveryUI::DrawConsoleButtonThemed(const Rect& r) const {
 void ScreenRecoveryUI::DrawDashboardThemed() {
   geo_ = theme::HomeGeometry(theme_);
   DrawBackdropThemed(true);
-  if (!home_img_ && theme_.layout != theme::Layout::StatusbarActivity) {
+  if (!home_img_ && title_img_) {
+    DrawSurface(title_img_.get(), 0, 0, gr_get_width(title_img_.get()),
+                std::min<int>(gr_get_height(title_img_.get()), geo_.title.h), 0, geo_.title.y);
+  } else if (!home_img_) {
     Col(theme_.ink);
     TText(60, geo_.title.y + 54, theme_.title_text, true);
     if (!theme_.subtitle_text.empty()) {

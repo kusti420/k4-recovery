@@ -551,7 +551,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawActivityLiveThemed();
   void DrawInstallThemed();
   void ReadConsole(int cols);
-  std::unique_ptr<GRSurface> home_img_, home_sel_img_, page_img_;
+  std::unique_ptr<GRSurface> home_img_, home_sel_img_, page_img_, title_img_;
   GRFont* theme_font_ = nullptr;
   bool LoadTheme(const std::string& id);
 
@@ -657,5 +657,11 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void SelectAndShowBackgroundText(const std::vector<std::string>& locales_entries, size_t sel);
 
 };
+
+// Themes for a settings page, acting on the running ScreenRecoveryUI: theme
+// ids ("default" first), apply and keep one for the next boot, the active id.
+std::vector<std::string> ThemeList();
+bool ApplyTheme(const std::string& id);
+std::string CurrentTheme();
 
 #endif  // RECOVERY_UI_H

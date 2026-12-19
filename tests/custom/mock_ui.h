@@ -160,7 +160,7 @@ struct ScreenRecoveryUI {
   void DrawActivityLiveThemed();
   void DrawInstallThemed();
   void ReadConsole(int cols);
-  Surface home_img_, home_sel_img_, page_img_, theme_font_;
+  Surface home_img_, home_sel_img_, page_img_, title_img_, theme_font_;
   bool console_open_ = false;
   double console_px_ = 0;
   std::string console_title_ = "CONSOLE";

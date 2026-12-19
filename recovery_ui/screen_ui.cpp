@@ -589,6 +589,28 @@ void ScreenRecoveryUI::draw_foreground_locked() {
    fastboot light: #FDD835 */
 void ScreenRecoveryUI::SetColor(UIElement e) const {
   last_color_ = e;
+  if (!theme_.is_default() && !fastbootd_logo_enabled_ && Styled()) {
+    // Themed sub pages: text colours from the palette.
+    const theme::Theme& t = theme_;
+    theme::Rgb c = t.ink;
+    int a = 255;
+    switch (e) {
+      case UIElement::INFO: c = t.mute; break;
+      case UIElement::HEADER: c = t.accent2; break;
+      case UIElement::MENU: c = t.text; break;
+      case UIElement::MENU_SEL_FG: c = t.ink; break;
+      case UIElement::LOG: c = t.text; break;
+      case UIElement::MENU_BG: c = t.surface; break;
+      case UIElement::MENU_SEL_BG:
+      case UIElement::SCROLLBAR: c = t.accent; break;
+      case UIElement::MENU_SEL_BG_ACTIVE: c = t.ok; break;
+      case UIElement::BATTERY_LOW: c = t.danger; break;
+      case UIElement::TEXT_FILL: c = t.bg, a = 160; break;
+      default: break;
+    }
+    gr_color(c.r, c.g, c.b, a);
+    return;
+  }
   switch (e) {
     case UIElement::BATTERY_LOW:
       if (fastbootd_logo_enabled_)
@@ -887,7 +909,7 @@ static bool ReadSmall(const std::string& path, std::string* out) {
 // current theme stays and false comes back.
 bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   theme::Theme t;
-  std::unique_ptr<GRSurface> home, sel, page;
+  std::unique_ptr<GRSurface> home, sel, page, title;
   GRFont* font = nullptr;
   if (!id.empty() && id != "default") {
     const std::string dir = ThemeDir(id);
@@ -911,6 +933,13 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
         return false;
       }
     }
+    if (!t.title_image.empty()) {
+      title = LoadBitmap(dir + "/" + t.title_image);
+      if (!title || title->width > 1080 || title->height > 250) {
+        LOG(ERROR) << "Theme " << id << ": " << t.title_image << " missing or over 1080x250";
+        return false;
+      }
+    }
     if (!t.font.empty()) {
       if (gr_init_font((dir + "/" + t.font).c_str(), &font) != 0 || font->char_width < 8 ||
           font->char_height < 16) {
@@ -930,6 +959,7 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   home_img_ = std::move(home);
   home_sel_img_ = std::move(sel);
   page_img_ = std::move(page);
+  title_img_ = std::move(title);
   geo_ = theme::HomeGeometry(theme_);
   steps_.clear();
   console_read_at_ = 0;
@@ -987,6 +1017,17 @@ bool ScreenRecoveryUI::ApplyTheme(const std::string& id, bool persist) {
   }
   return true;
 }
+
+static ScreenRecoveryUI* g_themed_ui = nullptr;
+
+std::vector<std::string> ThemeList() {
+  std::vector<std::string> ids;
+  if (g_themed_ui)
+    for (const auto& t : g_themed_ui->ThemeList()) ids.push_back(t.first);
+  return ids;
+}
+bool ApplyTheme(const std::string& id) { return g_themed_ui && g_themed_ui->ApplyTheme(id, true); }
+std::string CurrentTheme() { return g_themed_ui ? g_themed_ui->CurrentTheme() : "default"; }
 
 // Advanced -> Theme. Moving the highlight previews the theme at once; the
 // previewed row tapped again, or power/enter, keeps it; back restores.
@@ -1504,6 +1545,7 @@ bool ScreenRecoveryUI::Init(const std::string& locale) {
     title_ = sprite("custom_title", 1080, 250);
     fish_ = sprite("custom_fish", 256, 128 * 29);
     if (title_ && fish_) tiles_ = sprite("custom_tiles", 474, 360 * 8);
+    g_themed_ui = this;
     // The theme chosen in Advanced -> Theme; the default when it cannot load.
     std::string choice;
     if (tiles_ && ReadSmall(kThemeChoice, &choice)) {
@@ -2031,8 +2073,10 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
   std::lock_guard<std::mutex> lg(updateMutex);
   if (menu_) {
     if (HasDashboard()) {
-      int index = custom::hit(point.x(), point.y());
-      if (index < 0) return Device::kNoAction;
+      // The theme's layout table; index 9 is the console button (ShowMenu).
+      int index = theme_.is_default() ? custom::hit(point.x(), point.y())
+                                      : theme::Hit(theme::HomeGeometry(theme_), point.x(), point.y());
+      if (index < 0 || index > 8) return Device::kNoAction;
       return menu_->Select(index);
     }
     if (tiles_ && !fastbootd_logo_enabled_ && point.y() >= kActivityTop) return Device::kNoAction;
@@ -2134,7 +2178,10 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
       bool open_console = false;
       if (evt.type() == EventType::TOUCH) {
         const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
-        open_console = InConsoleButton(p.x(), p.y());
+        std::lock_guard<std::mutex> lg(updateMutex);
+        open_console = HasDashboard() && !theme_.is_default()
+                           ? theme::HomeGeometry(theme_).console.in(p.x(), p.y())
+                           : InConsoleButton(p.x(), p.y());
       } else if (evt.type() == EventType::KEY) {
         open_console = evt.key() == KEY_POWER && IsKeyPressed(KEY_VOLUMEUP);
       }

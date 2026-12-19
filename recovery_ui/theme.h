@@ -66,7 +66,7 @@ struct Theme {
   // Text drawn by the engine when the theme has no title sprite.
   std::string title_text = "Recovery", subtitle_text;
   // Optional assets, paths relative to dir.
-  std::string home_image, home_sel_image, page_image, font, tiles;
+  std::string home_image, home_sel_image, page_image, title_image, font, tiles;
   // Layout parameters (0 = preset default).
   int cols = 0, top = 0, item_h = 0, gap = -1, margin = -1;
   Rect activity_rect, console_rect;
@@ -172,7 +172,8 @@ inline bool Parse(const std::string& text, Theme* t) {
                                       { "big_dots", &t->big_dots } };
   std::map<std::string, std::string*> assets{ { "home_image", &t->home_image },
                                               { "home_sel_image", &t->home_sel_image },
-                                              { "page_image", &t->page_image }, { "font", &t->font } };
+                                              { "page_image", &t->page_image }, { "font", &t->font },
+                                              { "title_image", &t->title_image } };
   // Unset sub page card colours derive from the palette, not the default theme.
   if (!kv.count("sel") && kv.count("surface")) {
     Rgb s{}, a{}, ok{}, d{};
@@ -212,7 +213,7 @@ inline bool Parse(const std::string& text, Theme* t) {
     if (auto c = colors.find(k); c != colors.end()) {
       if (!ParseColor(v, c->second)) bad(k, v);
     } else if (auto i = ints.find(k); i != ints.end()) {
-      if (!ParseInt(v, k == "gap" || k == "margin" ? 0 : k == "radius" || k == "act_radius" ? 0 : 1,
+      if (!ParseInt(v, k == "cols" || k == "top" || k == "item_h" ? 1 : 0,
                     k == "top" ? 2200 : k == "item_h" ? 800 : k == "cols" ? 4 : 400, i->second))
         bad(k, v);
     } else if (auto b = bools.find(k); b != bools.end()) {
@@ -291,7 +292,7 @@ inline Geometry HomeGeometry(const Theme& t) {
       g.activity = { 52, 1990, 976, 360 };
       break;
     case Layout::SingleList:
-      rows(0, 400, 140, 10, 1080);
+      rows(0, 400, 1080, 140, 10);
       g.activity = { 0, 1600, 1080, 560 };
       break;
     case Layout::CardStack:
@@ -304,12 +305,12 @@ inline Geometry HomeGeometry(const Theme& t) {
       static const int dx[8] = { 0, 304, 430, 304, 0, -304, -430, -304 };
       static const int dy[8] = { -430, -304, 0, 304, 430, 304, 0, -304 };
       for (int i = 0; i < 8; ++i) g.item[i] = { 540 + dx[i] - 100, 1060 + dy[i] - 100, 200, 200 };
-      g.activity = { 310, 830, 460, 460 };
+      g.activity = { 345, 865, 390, 390 };
       g.console = { 300, 2160, 480, 120 };
       break;
     }
     case Layout::Timeline:
-      rows(60, 360, 130, 30, 960);
+      rows(60, 360, 960, 130, 30);
       g.activity = { 60, 1840, 960, 280 };
       g.console = { 60, 2160, 960, 120 };
       break;
@@ -331,7 +332,7 @@ inline Geometry HomeGeometry(const Theme& t) {
       g.title = { 0, 146, 1080, 110 };
       break;
     case Layout::Terminal:
-      rows(40, 290, 100, 20, 1000);
+      rows(40, 290, 1000, 100, 20);
       g.activity = { 40, 1290, 1000, 820 };
       g.console = { 40, 2160, 1000, 140 };
       break;
