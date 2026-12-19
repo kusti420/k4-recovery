@@ -86,7 +86,7 @@ struct ScreenRecoveryUI {
   enum {EMPTY,DETERMINATE,INDETERMINATE,ERROR,ERASING};
   int progressBarType=EMPTY,current_icon_=EMPTY;
   std::string last_step_, first_error_;
-  std::string sideload_path_ = "/tmp/sideload.progress";
+  std::string sideload_path_ = "tests/custom/fakeroot/tmp/sideload.progress";  // private: the host /tmp is shared
   float progressScopeStart=0,progress=.5,progressScopeSize=1;
   Surface tiles_=load("res-xxhdpi/images/custom_tiles.png");
   Surface title_=load("res-xxhdpi/images/custom_title.png");
@@ -278,7 +278,7 @@ struct ScreenRecoveryUI {
   std::vector<ConsoleRow> console_lines_;
   int console_line_h_ = 36;
   int console_pill_x_ = 0, console_pill_y_ = 0, console_pill_w_ = 0, console_pill_h_ = 0;
-  std::string console_log_ = "/tmp/recovery.log";
+  std::string console_log_ = "tests/custom/fakeroot/tmp/recovery.log";  // private (absent): the host /tmp is shared
   std::string sys_root_ = "tests/custom/fakeroot/ready";
   // Directory of the harness and adb push progress files (host tests: a private one).
   std::string tmp_dir_ = "tests/custom/fakeroot/tmp";

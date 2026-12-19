@@ -100,4 +100,6 @@ echo "PASS volumes that automount holds are reused, not mounted twice"
 # progress files below tmp_dir_ (a private dir in tests), never a literal /tmp path.
 if grep -n 'read_activity("/tmp/' recovery_ui/dashboard.inc; then
   echo "FAIL dashboard.inc reads a progress file from the host /tmp (flaky host tests)" >&2; exit 1; fi
-echo "PASS progress files read below tmp_dir_"
+if grep -n '= "/tmp/' tests/custom/mock_ui.h; then
+  echo "FAIL mock_ui.h reads a file from the host /tmp (other runs write there)" >&2; exit 1; fi
+echo "PASS progress files read below tmp_dir_, mock files private"
