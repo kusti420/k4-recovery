@@ -126,3 +126,16 @@ echo "PASS progress files read below tmp_dir_, mock files private"
 if grep -n 'sideload_status::Write(' tests/custom/*.cpp | grep -v 'wall_now()'; then
   echo "FAIL a host test writes sideload status with the real clock (pass wall_now())" >&2; exit 1; fi
 echo "PASS host tests stamp status lines with the simulated clock"
+# Real installs replayed (traces/*.trace from extract.py: the update-binary's
+# command stream with its timing) through the real Activity, arbiter and the
+# progress bodies of screen_ui.cpp, every theme, simulated clock: no visible
+# attribute may go A->B->A within 3 s or change more than twice a second
+# (oscillation.h). The planted trace must stay red: the check can see a flip.
+bash tests/custom/screen_progress.sh > "$work/screen_progress.inc"
+g++ -fno-rtti -Irecovery_ui/include -I"$work" -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/replay.cpp -o "$work/replay" $(pkg-config --cflags --libs cairo)
+all_themes="default $(cd themes && ls -d */ | tr -d / | tr '\n' ' ')"
+"$work/replay" $(ls tests/custom/traces/*.trace | grep -v /plant-) -- $all_themes
+if "$work/replay" --quiet tests/custom/traces/plant-*.trace -- default >"$work/plant.out" 2>&1 ||
+   ! grep -q '^HITS ' "$work/plant.out"; then
+  echo "FAIL replay: the planted flip trace is not caught (oscillation check blind)" >&2; exit 1; fi
+echo "PASS replayed installs: no visible attribute flips back and forth (planted flip caught)"
