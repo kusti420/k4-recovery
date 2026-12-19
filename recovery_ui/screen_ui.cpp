@@ -15,6 +15,7 @@
  */
 
 #include "recovery_ui/screen_ui.h"
+#include "recovery_ui/log_layout.h"
 #include "recovery_ui/key_nav.h"
 #include "recovery_ui/theme_picker.h"
 #include "recovery_ui/ui_strings.h"
@@ -1628,20 +1629,26 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   if (Styled() && !menu_) {
     // Text page (install log, error): a card sized to the log, read from the
     // top, newest line last; older lines drop off the top when it is full.
-    std::vector<const char*> rows;
-    const int pitch = LogPitch();
-    const int fit = std::max(1, (bottom - 8 - y - 48) / std::max(1, pitch));
-    for (int r = text_row_; static_cast<int>(rows.size()) < fit && count < text_rows_; ++count) {
-      rows.push_back(text_[r]);
+    // Tight rows, one half-row gap per run of blank lines, art blocks whole
+    // (log_layout.h).
+    std::vector<std::string> all;
+    for (int r = text_row_; count < text_rows_; ++count) {
+      all.push_back(text_[r]);
       if (--r < 0) r = text_rows_ - 1;
     }
-    while (!rows.empty() && !rows.back()[0]) rows.pop_back();  // unused rows above the log
+    while (!all.empty() && all.back().empty()) all.pop_back();  // unused rows above the log
+    const int pitch = LogPitch();
+    const auto rows = log_layout::Fit(all, pitch, std::max(pitch, bottom - 8 - y - 48));
     if (rows.empty()) return;
-    const int h = static_cast<int>(rows.size()) * pitch + 48;
+    int h = 48;
+    for (const auto& r : rows) h += r.h;
     DrawLogPanel(24, y - 16, ScreenWidth() - 48, h);
     SetColor(UIElement::LOG);
     int ty = y + 8;
-    for (auto it = rows.rbegin(); it != rows.rend(); ++it, ty += pitch) DrawLogRow(56, ty, *it);
+    for (const auto& r : rows) {
+      if (!r.text.empty()) DrawLogRow(56, ty, r.text);
+      ty += r.h;
+    }
     return;
   }
   // Styled pages: the log sits inside the card, clear of its edges.
@@ -2238,12 +2245,11 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
         continue;
       }
       if (*ptr != '\n' && text_col_ >= WrapCols()) {
-        // Wrap at the last space of the row, so no word (or a lone ")") is split
-        // off; a row without a usable space is broken where it is full.
+        // Wrap after the last space, '/', ',' or ':' of the row, so no word or
+        // build id is split; a row without one is broken where it is full.
         char* row = text_[text_row_];
-        size_t sp = text_col_;
-        while (sp > WrapCols() / 2 && row[sp - 1] != ' ') --sp;
-        std::string carry = sp > WrapCols() / 2 ? std::string(row + sp, text_col_ - sp) : std::string();
+        const size_t sp = log_layout::WrapAt(row, text_col_);
+        std::string carry = sp < text_col_ ? std::string(row + sp, text_col_ - sp) : std::string();
         row[carry.empty() ? text_col_ : sp] = '\0';
         text_row_ = (text_row_ + 1) % text_rows_;
         text_col_ = carry.copy(text_[text_row_], WrapCols());

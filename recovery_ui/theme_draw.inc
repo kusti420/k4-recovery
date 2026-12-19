@@ -684,12 +684,14 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         y += 10;
       }
       // Tail of the recovery log, dimmer.
-      ReadConsole(std::max(12, (r.w - 2 * ix) / std::max(1, cw)), line_h);
+      // Tight rows: installer art stays one picture (log_layout.h).
+      const int tail_h = log_layout::Pitch(ch);
+      ReadConsole(std::max(12, (r.w - 2 * ix) / std::max(1, cw)), tail_h);
       const int tail_bottom = !act_home_ && inner_console && r.h <= 900 ? theme::kPageConsole.y - 8 : r.y + r.h - 20;
-      const int rows = std::max(0, (tail_bottom - y) / line_h);
+      const int rows = std::max(0, (tail_bottom - y) / tail_h);
       const int total = static_cast<int>(console_lines_.size());
       Col(t.mute);
-      for (int i = std::max(0, total - rows); i < total; ++i, y += line_h) TText(r.x + ix + (console_lines_[i].first ? 0 : 2 * cw), y, console_lines_[i].text, false);
+      for (int i = std::max(0, total - rows); i < total; ++i, y += tail_h) TText(r.x + ix + (console_lines_[i].first ? 0 : 2 * cw), y, console_lines_[i].text, false);
       if (rows) live_bar_ = { r.x + ix, y, cw, ch };
       break;
     }
@@ -1098,7 +1100,8 @@ void ScreenRecoveryUI::DrawLogPanel(int x, int y, int w, int h) const {
   gr_fill(52, y, 1028, y + std::max(1, t.rim_width));
 }
 int ScreenRecoveryUI::LogPitch() const {
-  return theme_.is_default() ? char_height_ : std::max(char_height_, TCH() + 8);
+  // Log rows are the fixed font: tight, so installer art stays one picture.
+  return log_layout::Pitch(mono_h_);
 }
 // One log row: errors in danger, warnings in warn, the rest in text, every
 // ink readable on the page; fixed font, so installer columns line up.

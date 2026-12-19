@@ -949,7 +949,7 @@ void ScreenRecoveryUI::DrawConsole() {
   using namespace style;
   constexpr int kTextX = 64, kTextR = 1028;
   const int cols = std::max(10, (kTextR - kTextX) / std::max(1, mono_w_));
-  const int line_h = std::max(1, mono_h_ + 14);
+  const int line_h = std::max(1, log_layout::Pitch(mono_h_));
   console_line_h_ = line_h;
   ReadConsole(cols, line_h);
   const int top = kPageTop, bottom = kActivityTop - 30;
@@ -1004,20 +1004,20 @@ void ScreenRecoveryUI::DrawConsole() {
     if (themed && row.kind == ConsoleRow::kStep) mark = th.accent, ink = th.accent2;
     if (mark.r || mark.g || mark.b) {
       Color(mark);
-      gr_fill(40, ly + 4, row.first ? 46 : 43, ly + line_h - 4);
+      gr_fill(40, ly + 1, row.first ? 46 : 43, ly + line_h - 1);
     }
     Color(theme::Readable(ink, ground));
     // Wrapped rows hang under the console title (x 86), clear of the 64 px log column.
     const int indent = row.first ? 0 : 86 - kTextX;
-    DrawMonoLine(kTextX + indent, ly + 7, row.text, bold);
+    DrawMonoLine(kTextX + indent, ly + (line_h - mono_h_) / 2, row.text, bold);
     if (row.repeat > 1) {
       const std::string n = "x" + std::to_string(std::min(row.repeat, 999));
       const int w = static_cast<int>(n.size()) * mono_w_ + 16;
       const Rgb pill = themed ? th.track : Rgb{ 62, 54, 54 };
-      RoundRect(kTextR - w, ly + 4, w, line_h - 8, (line_h - 8) / 2, pill, pill);
+      RoundRect(kTextR - w, ly + 1, w, line_h - 2, (line_h - 2) / 2, pill, pill);
       gr_color(190, 182, 180, 255);
       if (themed) Color(th.text);
-      DrawMonoLine(kTextR - w + 8, ly + 7, n, false);
+      DrawMonoLine(kTextR - w + 8, ly + (line_h - mono_h_) / 2, n, false);
     }
   }
   // Scroll thumb.

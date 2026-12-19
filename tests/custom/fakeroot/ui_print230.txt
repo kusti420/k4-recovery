@@ -1,0 +1,26 @@
+ 
+****************************************
+ 
+  ___      _____     ____   _____   ___ 
+ / _ \    |___ /    |___ \ |___ /  / _ \
+| (_) |     |_ \      __) |  |_ \ | | | |
+ \__, | _  ___) | _  / __/  ___) || |_| |
+   /_/ (_)|____/ (_)|_____||____/  \___/
+ 
+K4_UN1CA 9.3.230-e6df8e5e for Galaxy A52s 5G
+K4 fork - based on UN1CA
+UN1CA coded by salvo_giangri @XDAforums
+****************************************
+One UI version: 9.0
+Source: samsung/m3qxxx/qssi_64:17/CP2A.260605.016/S948BXXS4BZIG:user/release-keys
+Target: samsung/a52sxqxx/a52sxq:14/UP1A.231005.007/A528BXXU5FWK4:user/release-keys
+****************************************
+
+
+WARNING: Cannot verify active Tethering. Switching to 5.4 is unsafe. Hotspot and USB tethering may not work on 5.4; you can switch back in Settings > Kernel.
+
+
+Kernel chosen in the installer: 6.12 + SUSFS (KernelSU root): default, recommended
+
+
+Patching system image unconditionally...

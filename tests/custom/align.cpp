@@ -5,6 +5,9 @@
 //  - right-aligned Activity text (ADB on/off, percent) keeps its right edge in
 //    every Activity style of every theme, bold advances included;
 //  - centred labels are centred within 1 px for short and long strings.
+//  - the log page with the real 9.3.230 installer output: rows at most 1.2x
+//    the glyph height apart, one half-row gap for a run of blank lines, the
+//    banner whole, in one column and inside the screen, no token split.
 // Prints "align <theme> <what>: ..." per hit; any hit fails.
 #include <cstdio>
 #include <dirent.h>
@@ -182,6 +185,77 @@ static void Centred(ScreenRecoveryUI& ui, const std::string& id) {
     }
 }
 
+// The phone's text buffer: ui_print rows wrapped the way PrintV does.
+static std::vector<std::string> Wrapped(const std::vector<std::string>& lines, size_t cols) {
+  std::vector<std::string> rows;
+  for (const auto& l : lines) {
+    std::string row;
+    for (char c : l) {
+      if (row.size() >= cols && log_layout::ArtRow(row)) {
+        row.replace(cols - 3, 3, "...");
+        continue;
+      }
+      if (row.size() >= cols) {
+        const size_t sp = log_layout::WrapAt(row.c_str(), row.size());
+        rows.push_back(row.substr(0, sp));
+        row = row.substr(sp);
+      }
+      row += c;
+    }
+    rows.push_back(row);
+  }
+  return rows;
+}
+
+static void LogPage(ScreenRecoveryUI& ui, const std::string& id) {
+  std::ifstream f("tests/custom/fakeroot/ui_print230.txt");
+  std::vector<std::string> lines;
+  for (std::string l; std::getline(f, l);) {
+    const std::string cmd = "ui_print " + l + "\n";
+    lines.push_back(ui_print::Payload(cmd, 8));
+  }
+  assert(lines.size() > 20);
+  const size_t cols = (1080 - 2 * 56) / ui.mono_w_;
+  const auto rows = Wrapped(lines, cols);
+  // No token split: a wrapped row ends at a separator when its line had one.
+  for (size_t i = 0; i + 1 < rows.size(); ++i) {
+    const std::string& a = rows[i];
+    if (a.size() < cols || a.empty() || rows[i + 1].empty()) continue;
+    if (!strchr(" /,:", a.back()) && a.substr(a.size() / 2).find_first_of(" /,:") != std::string::npos)
+      HIT("%s log: token split \"%s|%s\"\n", id.c_str(), a.c_str(), rows[i + 1].c_str());
+  }
+  std::vector<std::string> newest(rows.rbegin(), rows.rend());
+  const int pitch = ui.LogPitch();
+  if (pitch * 10 > ui.mono_h_ * 12) HIT("%s log: row pitch %d > 1.2 x glyph %d\n", id.c_str(), pitch, ui.mono_h_);
+  const auto shown = log_layout::Fit(newest, pitch, 1500);
+  int blank_run = 0;
+  for (const auto& r : shown) {
+    blank_run = r.text.empty() ? blank_run + 1 : 0;
+    if (blank_run > 1) HIT("%s log: two blank rows in a row\n", id.c_str());
+    if (r.text.empty() && r.h * 2 > pitch) HIT("%s log: blank row %d px > half a row\n", id.c_str(), r.h);
+  }
+  ui.spans.clear();
+  int ty = 400;
+  for (const auto& r : shown) {
+    if (!r.text.empty()) ui.DrawLogRow(56, ty, r.text);
+    ty += r.h;
+  }
+  std::vector<std::string> banner;
+  for (const auto& l : lines)
+    if (log_layout::ArtRow(l) && l.find('_') != std::string::npos) banner.push_back(l);
+  if (banner.size() != 5) HIT("%s log: banner rows %zu\n", id.c_str(), banner.size());
+  Pixels(ui, id, banner, "230", "log", ui.mono_w_);
+  for (auto& s : ui.spans)
+    if (s.x < 0 || s.r > 1080 - 24) HIT("%s log: [%s] outside the screen %d..%d\n", id.c_str(), s.text.c_str(), s.x, s.r);
+  // Cut at the top: an art block shows whole or not at all.
+  for (int room = pitch * 3; room < pitch * 30; room += pitch / 3) {
+    const auto part = log_layout::Fit(newest, pitch, room);
+    int art = 0;
+    for (const auto& r : part) art += log_layout::ArtRow(r.text) && r.text.find('_') != std::string::npos;
+    if (art && art != 5) HIT("%s log: %d of 5 banner rows shown (room %d)\n", id.c_str(), art, room);
+  }
+}
+
 int main() {
   Surface buffer(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
   ctx = cairo_create(buffer.get());
@@ -237,6 +311,7 @@ int main() {
     }
     ui.console_log_ = "/tmp/recovery.log";
     ActivityEdges(ui, id);
+    LogPage(ui, id);
     Centred(ui, id);
     printf("%s\n", id.c_str());
   }

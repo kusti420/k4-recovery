@@ -19,6 +19,7 @@
 #include "../../recovery_ui/include/recovery_ui/size_text.h"
 #include "../../recovery_ui/include/recovery_ui/credential_pad.h"
 #include "../../recovery_ui/include/recovery_ui/theme_picker.h"
+#include "../../recovery_ui/include/recovery_ui/log_layout.h"
 namespace android::base {
 std::map<std::string, std::string> props{{"sys.usb.state", "adb"}};
 std::string GetProperty(const char* k, const char* d) { auto it = props.find(k); return it == props.end() ? d : it->second; }
