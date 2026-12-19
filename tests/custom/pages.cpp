@@ -7,6 +7,7 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "theme_host.h"
 #include "corner_check.h"
+#include "art_check.h"
 
 // font_menu.png is 2592x96: 48 px glyphs. MenuItemPadding() = char height, spacing 8.
 constexpr int kCharH = 48, kPad = kCharH, kSpacing = 8, kItemH = kCharH + 2 * kPad;
@@ -59,7 +60,8 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   }
   const bool menu = !p.items.empty();
   ui.DrawPageHeader(menu, menu && p.selection == -1);
-  int y = kPageTop, x = 24;
+  // Header x = margin_width_ (at least 40) + kMenuIndent, as on the phone.
+  int y = kPageTop, x = 40 + 24;
   if (!menu && p.progress < 0) ui.DrawCard(24, y - 16, 1032, kActivityTop - y - 8, 0);
   // Headers wrap like DrawWrappedTextLines: (width - 2x) / char width columns.
   // Menu headers use the menu font (MenuDrawFunctions::DrawWrappedTextLines).
@@ -194,7 +196,16 @@ int main(int argc, char** argv) {
     mkdir((std::string(argv[1]) + "/" + id).c_str(), 0755);
   }
   for (auto& p : pages) {
-    draw(ui, p);
+    // Art check (contrast, decor, side margin, clip) on the glyph-free frame.
+    no_text = true; draw(ui, p); no_text = false;
+    {
+      Surface bare(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
+      cairo_surface_flush(buffer.get());
+      cairo_t* c = cairo_create(bare.get()); cairo_set_source_surface(c, buffer.get(), 0, 0); cairo_paint(c); cairo_destroy(c);
+      const auto spans = ui.spans;
+      draw(ui, p);
+      art::Report(buffer.get(), art::Check(bare.get(), spans, {}), id.empty() ? "default" : id, std::string("pages-") + p.name);
+    }
     // No text may run past the right edge of the innermost card it starts in.
     for (auto& s : ui.spans) {
       const Box* in = nullptr;
@@ -223,6 +234,8 @@ int main(int argc, char** argv) {
     assert(!cairo_surface_write_to_png(buffer.get(), out.c_str()));
   }
   }
+  art::Summary();
+  if (getenv("ART_STRICT") && art::Total("edge") + art::Total("contrast") + art::Total("clip") + art::Total("decor")) abort();
   assert(!overflow);
   if (corners::hits) {
     fprintf(stderr, "%ld boxes in the rounded corners or the camera hole\n", corners::hits);

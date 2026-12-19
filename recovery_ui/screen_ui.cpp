@@ -426,8 +426,8 @@ constexpr int kDefaultMarginWidth = 0;
 constexpr int kDefaultAnimationFps = 30;
 
 ScreenRecoveryUI::ScreenRecoveryUI()
-    : margin_width_(
-          android::base::GetIntProperty("ro.recovery.ui.margin_width", kDefaultMarginWidth)),
+    : // Text never touches the side edges (rounded panel): at least 40 px.
+      margin_width_(std::max(40, android::base::GetIntProperty("ro.recovery.ui.margin_width", kDefaultMarginWidth))),
       margin_height_(
           android::base::GetIntProperty("ro.recovery.ui.margin_height", kDefaultMarginHeight)),
       animation_fps_(

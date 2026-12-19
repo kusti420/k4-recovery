@@ -318,7 +318,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
   const Rect r = act_rect_;
   const theme::Rgb body = ActBody(), tint = StateTint(t, a.state);
   const bool on_body = act_style_ == theme::Activity::Slab && a.state;
-  const theme::Rgb ink = on_body ? t.bg : t.ink, mute = on_body ? t.bg : t.mute;
+  const theme::Rgb ink = theme::Readable(on_body ? t.bg : t.ink, body, 3.0),
+                   mute = theme::Readable(on_body ? t.bg : t.mute, body);
   const std::string pct = a.show_percent ? std::to_string(a.percent) + "%" : "";
   const std::string adb = a.usb ? "ADB on" : "ADB off";
   const bool baked = theme_.activity_image && (act_home_ ? home_img_ : page_img_);
@@ -380,16 +381,19 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     case theme::Activity::Statusbar: {
       live_bar_ = r;
       Patch(r.x, r.y, r.x + r.w, r.y + r.h, t.track);
+      // Progress runs along the bottom edge, like the pulse: never under text.
       if (a.percent && !a.pulse) {
         Col(tint);
-        gr_fill(r.x, r.y, r.x + r.w * a.percent / 100, r.y + r.h);
+        gr_fill(r.x, r.y + r.h - 10, r.x + r.w * a.percent / 100, r.y + r.h);
       }
       Col(t.ink);
       TText(r.x + 40, r.y + 28, Fit((pct.empty() ? "" : pct + "  -  ") + a.label, r.w - 80, cw), true);
-      TText(r.x + 40, r.y + 28 + ch + 16, Fit(adb + "  -  " + a.detail, r.w - 80, cw), false);
+      TText(r.x + 40, std::min(r.y + 28 + ch + 16, r.y + r.h - 10 - 8 - ch), Fit(adb + "  -  " + a.detail, r.w - 80, cw), false);
       break;
     }
     case theme::Activity::ConsoleTail: {
+      // Text inset: 20 px in the panel, never nearer than 40 px to the screen edge.
+      const int ix = std::max(r.x + 20, 40) - r.x;
       if (!baked) Patch(r.x, r.y, r.x + r.w, r.y + r.h, t.bg);
       const int line_h = ch + 14;
       int y = r.y + 20;
@@ -410,12 +414,12 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         // Lines stay inside the panel and left of a console button in it.
         const int bottom = r.y + r.h - 10;
         auto room = [&](int yy) {
-          return r.w - 40 - (inner_console && yy + ch > r.y + r.h - 120 ? 320 : 0);
+          return r.w - 2 * ix - (inner_console && yy + ch > r.y + r.h - 120 ? 320 : 0);
         };
         auto line = [&](theme::Rgb c, const std::string& text, bool bold) {
           if (y + ch > bottom) return;
           Col(c);
-          TText(r.x + 20, y, Fit(text, room(y), cw), bold);
+          TText(r.x + ix, y, Fit(text, room(y), cw), bold);
           y += line_h;
         };
         line(t.text, "$ jobs", false);
@@ -429,12 +433,12 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         y += 10;
       }
       // Tail of the recovery log, dimmer.
-      ReadConsole(std::max(12, (r.w - 40) / std::max(1, cw)), line_h);
+      ReadConsole(std::max(12, (r.w - 2 * ix) / std::max(1, cw)), line_h);
       const int rows = std::max(0, (r.y + r.h - 20 - y) / line_h);
       const int total = static_cast<int>(console_lines_.size());
       Col(t.mute);
-      for (int i = std::max(0, total - rows); i < total; ++i, y += line_h) TText(r.x + 20 + (console_lines_[i].first ? 0 : 2 * cw), y, console_lines_[i].text, false);
-      if (rows) live_bar_ = { r.x + 20, y, cw, ch };
+      for (int i = std::max(0, total - rows); i < total; ++i, y += line_h) TText(r.x + ix + (console_lines_[i].first ? 0 : 2 * cw), y, console_lines_[i].text, false);
+      if (rows) live_bar_ = { r.x + ix, y, cw, ch };
       break;
     }
     case theme::Activity::Ring: {
@@ -468,7 +472,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
     RoundRect(c.x, c.y, c.w, c.h, rr, console_open_ ? t.sel : Mix(body, t.ink, 1, 8),
               console_open_ ? t.sel2 : Mix(body, t.ink, 1, 10));
     Rim(c.x, c.y, c.w, c.h, rr, 2, console_open_ ? t.accent : Mix(body, t.ink, 1, 3));
-    Col(on_body ? t.bg : t.ink);
+    const theme::Rgb pill = console_open_ ? t.sel : Mix(body, t.ink, 1, 8);
+    Col(theme::Readable(on_body && !console_open_ ? t.bg : t.ink, pill, 3.0));
     TCenter(c.x + c.w / 2, c.y + (c.h - ch) / 2, ">_ Console", true);
   }
 }

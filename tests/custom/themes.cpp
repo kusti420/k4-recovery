@@ -2,6 +2,8 @@
 // renders (home, working home, install, a sub page, console) and the draw
 // budget of each frame type. Usage: themes [out_dir] [theme_id...]
 #include <chrono>
+#include <functional>
+#include <set>
 #include <cstdio>
 #include <dirent.h>
 #include <fstream>
@@ -11,6 +13,7 @@
 
 #include "theme_host.h"
 #include "corner_check.h"
+#include "art_check.h"
 
 using theme::Overlap;
 
@@ -138,6 +141,72 @@ static void SubPage(ScreenRecoveryUI& ui) {
   ui.DrawActivity();
 }
 
+
+// Live overlap: no live element (progress bar or ring, spinner, fish, pulse,
+// Activity bar) may cover a text box or another control in any state. Each
+// page is drawn without glyphs through every state and animation phase; the
+// pixels that change are the live area. A text box or a control that any of
+// them reaches is a hit.
+static long live_hits = 0;
+static void LiveCheck(ScreenRecoveryUI& ui, const std::string& id, const char* page, bool home,
+                      const std::function<void()>& draw) {
+  struct State { int bar, icon; float p; const char* step; };
+  const State states[] = {
+    { ScreenRecoveryUI::EMPTY, ScreenRecoveryUI::EMPTY, 0, "" },
+    { ScreenRecoveryUI::DETERMINATE, ScreenRecoveryUI::EMPTY, 0, "Verifying update package" },
+    { ScreenRecoveryUI::DETERMINATE, ScreenRecoveryUI::EMPTY, .42f, "Installing system (2.1 / 6.0 GiB)" },
+    { ScreenRecoveryUI::DETERMINATE, ScreenRecoveryUI::EMPTY, 1, "Installing system (6.0 / 6.0 GiB)" },
+    { ScreenRecoveryUI::INDETERMINATE, ScreenRecoveryUI::EMPTY, 0, "Waiting for sideload" },
+    { ScreenRecoveryUI::INDETERMINATE, ScreenRecoveryUI::ERASING, 0, "Formatting /data" },
+    { ScreenRecoveryUI::EMPTY, ScreenRecoveryUI::ERROR, 0, "Installation aborted" },
+  };
+  const int stride = cairo_image_surface_get_stride(buffer.get());
+  std::vector<unsigned char> first, live(1080 * 2400, 0);
+  std::set<std::string> seen;
+  const int frame0 = frame;
+  for (const auto& st : states)
+    for (int f = 0; f < 24; f += 6) {
+      ui.progressBarType = st.bar, ui.current_icon_ = st.icon, ui.progress = st.p, ui.last_step_ = st.step;
+      frame = frame0 + f;
+      ui.spans.clear(); ui.icons.clear();
+      no_text = true; Clear(); draw(); no_text = false;
+      {
+        // Text on a busy ground in this state or phase.
+        Surface bare(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
+        cairo_surface_flush(buffer.get());
+        cairo_t* c = cairo_create(bare.get()); cairo_set_source_surface(c, buffer.get(), 0, 0); cairo_paint(c); cairo_destroy(c);
+        for (const auto& h : art::Check(bare.get(), ui.spans, {}))
+          if (h.kind == "decor" || h.kind == "contrast") {
+            const std::string key = h.what + "@" + std::to_string(h.box.x) + "," + std::to_string(h.box.y);
+            if (!seen.insert(key).second) continue;
+            ++live_hits;
+            fprintf(stderr, "live %s %s [%s %d%%]: text on a busy or moving ground \"%s\" at %d,%d %dx%d\n", id.c_str(), page,
+                    st.step, int(st.p * 100), h.what.c_str(), h.box.x, h.box.y, h.box.w, h.box.h);
+          }
+      }
+      const auto snap = Snap();
+      if (first.empty()) { first = snap; continue; }
+      for (int y = 0; y < 2400; ++y)
+        for (int x = 0; x < 1080; ++x)
+          if (memcmp(&snap[y * stride + x * 4], &first[y * stride + x * 4], 3)) live[y * 1080 + x] = 1;
+    }
+  frame = frame0;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY, ui.current_icon_ = ScreenRecoveryUI::EMPTY, ui.progress = .5f;
+  ui.last_step_.clear();
+  auto count = [&](const theme::Rect& r) {
+    long n = 0;
+    for (int y = std::max(0, r.y); y < std::min(2400, r.y + r.h); ++y)
+      for (int x = std::max(0, r.x); x < std::min(1080, r.x + r.w); ++x) n += live[y * 1080 + x];
+    return n;
+  };
+  if (home)
+    for (int i = 0; i < 8; ++i)
+      if (const long n = count(ui.geo_.item[i]); n > 0) {
+        ++live_hits;
+        fprintf(stderr, "live %s %s: moving element over action %d (%ld px)\n", id.c_str(), page, i + 1, n);
+      }
+}
+
 static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::string& id, const std::string& out) {
   printf("%s\n", id.c_str());
   assert(LoadThemeHost(ui, dir, id));
@@ -153,10 +222,29 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
 
   // Keys: every selection index 0..8 shows a visible highlight where it is.
   ui.home.sel = 0;
+  ui.home.dashboard = true;
+  LiveCheck(ui, id, "home", true, [&] { ui.DrawDashboard(); });
+  ui.home.dashboard = false;
+  LiveCheck(ui, id, "install", false, [&] { ui.DrawBackdrop(); ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
+  LiveCheck(ui, id, "page", false, [&] { SubPage(ui); });
+  ui.console_open_ = true;
+  LiveCheck(ui, id, "console", false, [&] { ui.console_read_at_ = 0; ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity(); });
+  ui.console_open_ = false;
+  ui.home.dashboard = true;
   auto corner = [&](const char* page, bool home, auto draw) {
     ui.spans.clear(); ui.icons.clear();
     Clear(); draw();
     corners::Check(ui, buffer.get(), id, page, home ? corners::HomeTargets(ui) : corners::PageTargets(), true);
+    // Art check: the same frame without glyphs, then with them for the overlay.
+    ui.spans.clear(); ui.icons.clear();
+    no_text = true; Clear(); draw(); no_text = false;
+    cairo_surface_flush(buffer.get());
+    Surface bare(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
+    { cairo_t* c = cairo_create(bare.get()); cairo_set_source_surface(c, buffer.get(), 0, 0); cairo_paint(c); cairo_destroy(c); }
+    const auto hits = art::Check(bare.get(), ui.spans, ui.icons);
+    ui.spans.clear(); ui.icons.clear();
+    Clear(); draw();
+    art::Report(buffer.get(), hits, id, page);
   };
   corner("home", true, [&] { ui.DrawDashboard(); });
   ui.home.sel = 3;
@@ -283,6 +371,10 @@ int main(int argc, char** argv) {
     fprintf(stderr, "%ld boxes in the rounded corners or the camera hole\n", corners::hits);
     abort();
   }
+  art::Summary();
+  printf("live overlap: %ld hits\n", live_hits);
+  if (getenv("ART_STRICT") && live_hits) abort();
+  if (getenv("ART_STRICT") && art::Total("decor") + art::Total("contrast") + art::Total("clip") + art::Total("grid") + art::Total("baseline")) abort();
   printf("%zu themes. Worst: %.2f ms (%s), %.3f Mpx blended (%s)\n", ids.size(), worst_ms, worst_ms_at.c_str(),
          worst_bl / 1e6, worst_bl_at.c_str());
   cairo_destroy(ctx);
