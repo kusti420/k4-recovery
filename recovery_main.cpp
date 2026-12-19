@@ -653,7 +653,9 @@ int main(int argc, char** argv) {
 
       default:
         ui->Print("Rebooting...\n");
-        Reboot("unknown" + std::to_string(ret));
+        // A bare "unknownN" matches nothing in the Samsung kernel restart table, so the
+        // previous restart reason (often recovery) would stay and the phone boots recovery.
+        Reboot("userrequested,recovery,unknown" + std::to_string(ret));
         break;
     }
   }

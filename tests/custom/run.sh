@@ -16,6 +16,7 @@ echo "PASS one confirm for every destructive action"
 python3 tests/custom/transfer.py
 bash tests/custom/init_rc.sh
 bash tests/custom/adb_setting.sh
+bash tests/custom/reboot_reason.sh
 echo "PASS ADB setting re-applied after every sideload"
 echo "PASS init.rc touch reprobe does not block init"
 g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/render.cpp -o "$work/render" $(pkg-config --cflags --libs cairo)
