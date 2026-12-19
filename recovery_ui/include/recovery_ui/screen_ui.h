@@ -129,6 +129,9 @@ class Menu {
   // Pixels the first visible row is scrolled past the top of the menu area.
   virtual int PixelOffset() const { return 0; }
   virtual bool Scrollable() const { return false; }
+  // Rows the menu area holds and the first item shown in it (touch hit test).
+  virtual size_t DisplayRows() const { return ItemsCount(); }
+  virtual size_t ShownFrom() const { return 0; }
 
  protected:
   Menu(size_t initial_selection, const DrawInterface& draw_func);
@@ -155,6 +158,8 @@ class TextMenu : public Menu {
   size_t ItemsCount() const override;
   bool ScrollPixels(int dy) override;
   int PixelOffset() const override { return offset_px_; }
+  size_t DisplayRows() const override { return calibrated_height_ ? max_display_items_ : ItemsCount(); }
+  size_t ShownFrom() const override { return MenuStart(); }
   bool Scrollable() const override { return calibrated_height_ && ItemsCount() > max_display_items_; }
 
   bool IsMain() const override {

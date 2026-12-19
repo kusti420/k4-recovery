@@ -16,6 +16,7 @@
 
 #include "recovery_ui/screen_ui.h"
 #include "custom_home.h"
+#include "menu_rows.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -226,7 +227,7 @@ int TextMenu::DrawItems(int x, int y, int screen_width, bool long_press) const {
   for (size_t i = MenuStart(); i < last; ++i) {
     const auto selected = i == selection();
     const int row_y = area_top + static_cast<int>(i - MenuStart()) * pitch - offset_px_;
-    if (row_y < area_top || row_y + pitch - spacing > area_bottom) continue;
+    if (!menu_rows::Visible(row_y, pitch - spacing, area_top, area_bottom)) continue;
     offset = row_y - y;
 
     // Draw the highlight bar.
@@ -2231,22 +2232,13 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
     const int menu_item_height = MenuItemHeight();
     const int menu_item_height_with_spacing = menu_item_height + MenuItemSpacing();
 
-    // Rows sit PixelOffset() higher while a drag has the menu between two rows.
-    const int rows_y = menu_start_y_ - menu_->PixelOffset();
-    if (point.y() >= menu_start_y_ &&
-        point.y() < rows_y + menu_->ItemsCount() * menu_item_height_with_spacing) {
+    // Only a row DrawItems drew can be hit (menu_rows.h).
+    const int relative_sel = menu_rows::RowAt(
+        point.y(), menu_start_y_, menu_item_height_with_spacing, menu_item_height,
+        menu_->PixelOffset(), static_cast<int>(menu_->DisplayRows()),
+        static_cast<int>(menu_->ItemsCount() - menu_->ShownFrom()));
+    if (relative_sel >= 0) {
       int old_sel = menu_->selection();
-      int relative_sel = (point.y() - rows_y) / menu_item_height_with_spacing;
-      int menu_item_start_y = rows_y + (relative_sel * menu_item_height_with_spacing);
-      // Between two rows of a drag, the cut rows at either end are not drawn.
-      if (menu_->PixelOffset() && (relative_sel == 0 || menu_item_start_y + menu_item_height >
-                                                         menu_start_y_ + static_cast<int>(menu_->ItemsCount()) * menu_item_height_with_spacing)) {
-        return Device::kNoAction;
-      }
-      if (point.y() > menu_item_start_y + menu_item_height) {
-        // The touch is in the spacing area between two menu items.
-        return Device::kNoAction;
-      }
       new_sel = menu_->SelectVisible(relative_sel);
       if (new_sel != -1 && new_sel != old_sel) {
         update_screen_locked();
