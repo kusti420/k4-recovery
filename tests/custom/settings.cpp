@@ -24,14 +24,14 @@ static std::string Read(const std::string& path) {
 static void UnitTests(const std::string& dir) {
   const Settings d;
   // Defaults: ADB open, 24 h clock, stock dim time, nothing saved on exit.
-  assert(d.adb && d.clock24 && d.dim == 120 && d.brightness == 0 && d.theme == "Default" &&
+  assert(d.install_awake && d.adb && d.clock24 && d.dim == 120 && d.brightness == 0 && d.theme == "Default" &&
          d.save_log == kLogOff && d.zone == "UTC");
   // Missing file gives defaults.
   assert(Load(dir + "/missing") == d);
   // Round trip of every non-default value.
   Settings s;
   s.zone = "Tallinn"; s.clock24 = false; s.brightness = 40; s.dim = 30; s.vibrate = true;
-  s.theme = "Ocean"; s.adb = false; s.sideload_reboot = true; s.verbose = true; s.save_log = kLogSdcard;
+  s.theme = "Ocean"; s.adb = false; s.sideload_reboot = true; s.install_awake = false; s.verbose = true; s.save_log = kLogSdcard;
   const std::string path = dir + "/settings";
   assert(Save(s, path));
   assert(access((path + ".tmp").c_str(), F_OK) != 0);
@@ -66,6 +66,7 @@ static void UnitTests(const std::string& dir) {
   assert(rows.size() == kRows);
   for (auto& r : rows) assert(r.size() <= 34);
   assert(rows[kAdb] == "ADB               Off (running)");
+  assert(rows[kAwake] == "Awake installing  Off");
   assert(rows[kClock] == "Clock             12 hour");
 }
 
@@ -110,7 +111,7 @@ int main(int argc, char** argv) {
   Settings s;
   Current() = s;
   Render(ui, Rows(s, true), 0, 0, out + "/settings-top.png", buffer);
-  Render(ui, Rows(s, true), 2, 10, out + "/settings-bottom.png", buffer);
+  Render(ui, Rows(s, true), 3, 11, out + "/settings-bottom.png", buffer);
   s.zone = "Tallinn"; s.clock24 = false; s.brightness = 60; s.dim = 0; s.adb = false;
   s.save_log = kLogCache; s.vibrate = true;
   Current() = s;

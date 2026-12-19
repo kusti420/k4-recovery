@@ -297,7 +297,10 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
     }
 
     if (chosen == item_sideload) {
-      status = ApplyFromAdb(device, false /* rescue_mode */, reboot_action);
+      {
+        custom_settings::AwakeWhileInstalling awake(ui);
+        status = ApplyFromAdb(device, false /* rescue_mode */, reboot_action);
+      }
       if (status == INSTALL_SUCCESS && custom_settings::RebootAfterSideload()) {
         *reboot_action = Device::REBOOT;
         status = INSTALL_REBOOT;
@@ -646,7 +649,10 @@ change_menu:
           status = ApplyFromAdb(device, true /* rescue_mode */, &reboot_action);
         } else if (chosen_action == Device::APPLY_ADB_SIDELOAD) {
           ManualInstall::Selection selection(device->manual_install);
-          status = ApplyFromAdb(device, false /* rescue_mode */, &reboot_action);
+          {
+            custom_settings::AwakeWhileInstalling awake(ui);
+            status = ApplyFromAdb(device, false /* rescue_mode */, &reboot_action);
+          }
           if (status == INSTALL_SUCCESS && custom_settings::RebootAfterSideload()) {
             reboot_action = Device::REBOOT;
             status = INSTALL_REBOOT;

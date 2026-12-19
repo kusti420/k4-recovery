@@ -26,8 +26,8 @@ void ScreenRecoveryUI::DrawStatusBar() {
   time_t t = time(nullptr);
   tm local{};
   localtime_r(&t, &local);
-  char clock[8]{};
-  strftime(clock, sizeof(clock), custom_settings::Current().clock24 ? "%H:%M" : "%I:%M", &local);
+  char clock[12]{};
+  strftime(clock, sizeof(clock), custom_settings::Current().clock24 ? "%H:%M" : "%I:%M %p", &local);
   if (!custom_settings::Current().clock24 && clock[0] == '0') clock[0] = ' ';
   gr_color(255, 255, 255, 255);
   DrawTextLine(75, 58, clock, true);

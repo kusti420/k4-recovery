@@ -603,6 +603,16 @@ void RecoveryUI::EnqueueTouch(const Point& pos) {
   }
 }
 
+custom_settings::Settings& custom_settings::Current() {
+  static Settings s;
+  return s;
+}
+
+void RecoveryUI::SetKeepAwake(bool awake) {
+  std::lock_guard<std::mutex> lg(event_queue_mutex);
+  keep_awake_ = awake;
+}
+
 void RecoveryUI::ApplyDisplaySettings(int brightness_percent, int dim_seconds) {
   {
     std::lock_guard<std::mutex> lg(event_queue_mutex);
@@ -686,7 +696,7 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
       return InputEvent(EventType::EXTRA, KeyError::INTERRUPTED);
     }
     if (screensaver_state_ != ScreensaverState::DISABLED) {
-      if (!rc && dim_seconds_ == 0) {
+      if (!rc && (dim_seconds_ == 0 || keep_awake_)) {
         // Never dim.
       } else if (!rc) {
         // Must be after a timeout. Lower the brightness level: NORMAL -> DIMMED; DIMMED -> OFF.

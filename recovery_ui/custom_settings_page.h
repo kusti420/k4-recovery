@@ -34,13 +34,13 @@ inline void SetAdb(bool on) {
   android::base::WaitForProperty("init.svc.adbd", on ? "running" : "stopped", std::chrono::seconds(3));
 }
 
-inline void Apply(RecoveryUI* ui, const Settings& s) {
+inline void Apply(RecoveryUI* ui, const Settings& s, bool adb = true) {
   Current() = s;
   setenv("TZ", ZoneTz(s.zone), 1);
   tzset();
   ui->ApplyDisplaySettings(s.brightness, s.dim);
   android::base::SetMinimumLogSeverity(s.verbose ? android::base::VERBOSE : android::base::INFO);
-  SetAdb(s.adb);
+  if (adb) SetAdb(s.adb);
   if (ApplyTheme) ApplyTheme(s.theme);
 }
 
@@ -49,7 +49,9 @@ inline void ApplyAtStart(RecoveryUI* ui) {
   Settings s;
   if (ensure_path_mounted("/cache") == 0) s = Load();
   LOG(INFO) << "Settings: zone=" << s.zone << " dim=" << s.dim << " adb=" << s.adb;
-  Apply(ui, s);
+  // ADB is open by default: touch adbd at start only when it was turned off.
+  Apply(ui, s, false);
+  if (!s.adb) SetAdb(false);
 }
 
 inline bool Store(const Settings& s) {
@@ -59,6 +61,13 @@ inline bool Store(const Settings& s) {
 }
 
 inline bool RebootAfterSideload() { return Current().sideload_reboot; }
+
+// Keeps the screen from dimming while a sideload waits on its Cancel menu.
+struct AwakeWhileInstalling {
+  explicit AwakeWhileInstalling(RecoveryUI* ui) : ui_(ui) { ui_->SetKeepAwake(Current().install_awake); }
+  ~AwakeWhileInstalling() { ui_->SetKeepAwake(false); }
+  RecoveryUI* ui_;
+};
 
 // FinishRecovery: copy this session's log when asked.
 inline void SaveLogOnExit() {
@@ -118,6 +127,7 @@ inline void SettingsPage(Device* device) {
       case kTheme: s.theme = NextTheme(s.theme); break;
       case kAdb: s.adb = !s.adb; break;
       case kSideload: s.sideload_reboot = !s.sideload_reboot; break;
+      case kAwake: s.install_awake = !s.install_awake; break;
       case kVerbose: s.verbose = !s.verbose; break;
       case kSaveLog: s.save_log = (s.save_log + 1) % 3; break;
       case kReset: s = Settings(); break;

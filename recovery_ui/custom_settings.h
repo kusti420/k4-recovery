@@ -42,12 +42,13 @@ struct Settings {
   std::string theme = "Default";
   bool adb = true;
   bool sideload_reboot = false;
+  bool install_awake = true;  // no dimming while a sideload runs
   bool verbose = false;
   int save_log = kLogOff;
   bool operator==(const Settings& o) const {
     return zone == o.zone && clock24 == o.clock24 && brightness == o.brightness && dim == o.dim &&
            vibrate == o.vibrate && theme == o.theme && adb == o.adb &&
-           sideload_reboot == o.sideload_reboot && verbose == o.verbose && save_log == o.save_log;
+           sideload_reboot == o.sideload_reboot && install_awake == o.install_awake && verbose == o.verbose && save_log == o.save_log;
   }
 };
 
@@ -99,6 +100,7 @@ inline Settings Parse(const std::string& text) {
       if (!v.empty() && v.size() < 64 && v.find_first_of("\n=") == std::string::npos) s.theme = v;
     } else if (k == "adb") s.adb = ParseBool(v, d.adb);
     else if (k == "sideload_reboot") s.sideload_reboot = ParseBool(v, d.sideload_reboot);
+    else if (k == "install_awake") s.install_awake = ParseBool(v, d.install_awake);
     else if (k == "verbose") s.verbose = ParseBool(v, d.verbose);
     else if (k == "save_log") {
       const int allowed[] = {kLogOff, kLogCache, kLogSdcard};
@@ -119,6 +121,7 @@ inline std::string Serialize(const Settings& s) {
   out += "theme=" + s.theme + "\n";
   out += std::string("adb=") + b(s.adb) + "\n";
   out += std::string("sideload_reboot=") + b(s.sideload_reboot) + "\n";
+  out += std::string("install_awake=") + b(s.install_awake) + "\n";
   out += std::string("verbose=") + b(s.verbose) + "\n";
   out += "save_log=" + std::to_string(s.save_log) + "\n";
   return out;
@@ -153,10 +156,8 @@ inline bool Save(const Settings& s, const std::string& path = kFile) {
 }
 
 // The settings in effect; read by the status bar clock and the touch handler.
-inline Settings& Current() {
-  static Settings s;
-  return s;
-}
+// Defined once in ui.cpp (librecovery_ui) so every module shares one copy.
+Settings& Current();
 
 // Next value in a cycle.
 template <typename T, size_t N>
@@ -173,7 +174,7 @@ inline std::string NextZone(const std::string& z) {
 }
 
 // Rows of the Settings page. Fixed order; the page maps a row index to an action.
-enum Row { kZone, kClock, kBright, kDimRow, kVibe, kTheme, kAdb, kSideload, kVerbose, kSaveLog, kReset, kRows };
+enum Row { kZone, kClock, kBright, kDimRow, kVibe, kTheme, kAdb, kSideload, kAwake, kVerbose, kSaveLog, kReset, kRows };
 
 inline std::string Label(const std::string& name, const std::string& value) {
   std::string s = name;
@@ -201,6 +202,7 @@ inline std::vector<std::string> Rows(const Settings& s, bool adb_running) {
       Label("Theme", s.theme),
       Label("ADB", adb),
       Label("After sideload", s.sideload_reboot ? "Reboot" : "Stay"),
+      Label("Awake installing", s.install_awake ? "On" : "Off"),
       Label("Verbose log", s.verbose ? "On" : "Off"),
       Label("Save log on exit", kLog[s.save_log]),
       "Reset settings",
