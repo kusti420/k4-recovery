@@ -1,7 +1,8 @@
-"""Split console: black top with the eight actions as 4x2 chips (orange line
-icon, white Inter label), the live console below on deep green, as in the
-concept (concepts/16-split-console.svg). Drawn at 2x and scaled down.
-Nothing sits behind text: chips are flat, labels sit on the plain chip.
+"""Split console: a live tmux session. The top pane is a control deck of
+eight chips (F-key index, cyan line icon, mono caps label), a cyan pane
+border splits it from the live log pane below, and a tmux status line sits
+at the bottom as the console button. JetBrains Mono throughout; one accent.
+Nothing is baked under engine text: chips and the log pane are flat.
 """
 import math
 
@@ -52,21 +53,50 @@ def icon(d, i, cx, cy, s, c):
 
 def scene(b, kv, geo, selected, page):
     bg, ink, accent = b.rgb(kv['bg']), b.rgb(kv['ink']), b.rgb(kv['accent'])
-    chip, top = b.rgb(kv['surface2']), (0, 0, 0)
+    chip, rim, mute = b.rgb(kv['surface2']), b.rgb(kv['rim']), b.rgb(kv['mute'])
+    dark = (6, 20, 24)
     W, H = b.W, b.H
     img = Image.new('RGB', (W * S, H * S), bg)
     d = ImageDraw.Draw(img)
     if page:
         return img.resize((W, H), Image.LANCZOS)
-    ay = geo['activity'][1]
-    d.rectangle([0, 0, W * S, ay * S - 1], fill=top)
-    d.text((60 * S, 146 * S), 'Recovery \u00b7 a52sxq', font=b.font('Inter:weight=200', 56 * S), fill=(255, 255, 255))
-    lf = b.font('Inter:weight=80', 34 * S)
+    mono = lambda wt, px: b.font('JetBrains Mono:weight=%d' % wt, px * S)
+    # Header: the session prompt, big. "a52sxq" is the dominant word.
+    t1 = mono(205, 76)
+    d.text((60 * S, 152 * S), 'a52sxq', font=t1, fill=ink)
+    tx = 60 * S + t1.getlength('a52sxq') + 22 * S
+    d.text((tx, 182 * S), ':recovery', font=mono(100, 40), fill=accent)
+    # Chips: flat panels, F-key top left, icon, caps label.
+    lf, kf = mono(200, 30), mono(100, 24)
     for i, (x, y, w, h) in enumerate(geo['items']):
-        d.rounded_rectangle([x * S, y * S, (x + w - 1) * S, (y + h - 1) * S], 28 * S, fill=chip)
+        box = [x * S, y * S, (x + w - 1) * S, (y + h - 1) * S]
+        fg = dark if selected else ink
         if selected:
-            d.rounded_rectangle([x * S, y * S, (x + w - 1) * S, (y + h - 1) * S], 28 * S, outline=accent, width=4 * S)
-        icon(d, i, (x + w / 2) * S, (y + 92) * S, 34 * S, accent)
-        lab = b.LABELS[i]
-        d.text(((x + w / 2) * S - lf.getlength(lab) / 2, (y + 152) * S), lab, font=lf, fill=(255, 255, 255))
+            d.rectangle(box, fill=accent)
+        else:
+            d.rectangle(box, fill=chip, outline=rim, width=2 * S)
+        d.text(((x + 18) * S, (y + 14) * S), 'F%d' % (i + 1), font=kf, fill=dark if selected else mute)
+        icon(d, i, (x + w / 2) * S, (y + 100) * S, 34 * S, dark if selected else accent)
+        lab = b.LABELS[i].upper()
+        d.text(((x + w / 2) * S - lf.getlength(lab) / 2, (y + 168) * S), lab, font=lf, fill=fg)
+    # Pane border: tmux draws the active pane's edge in the accent, with a
+    # pane tag riding on it.
+    ay = geo['activity'][1]
+    by = ay - 34
+    d.rectangle([0, (by - 2) * S, W * S, (by + 2) * S], fill=accent)
+    tf = mono(200, 26)
+    tag = ' 1:log ~ tail -f /tmp/recovery.log '
+    tw = tf.getlength(tag)
+    d.rectangle([60 * S, (by - 20) * S, 60 * S + tw, (by + 20) * S], fill=bg)
+    d.text((60 * S, (by - 17) * S), tag, font=tf, fill=accent)
+    # Status line at the console button: [recovery] 0:deck 1:log*  CONSOLE >
+    cx, cy, cw, ch = geo['console']
+    d.rectangle([0, cy * S, W * S, (cy + ch) * S], fill=accent)
+    sf, sb = mono(100, 34), mono(205, 40)
+    mid = (cy + ch / 2) * S
+    d.rectangle([0, cy * S, 300 * S, (cy + ch) * S], fill=dark)
+    d.text((44 * S, mid - 24 * S), '[a52sxq]', font=sb, fill=accent)
+    d.text((330 * S, mid - 20 * S), '0:deck  1:log*', font=sf, fill=dark)
+    lab = 'CONSOLE >'
+    d.text(((cx + cw - 30) * S - sb.getlength(lab), mid - 24 * S), lab, font=sb, fill=dark)
     return img.resize((W, H), Image.LANCZOS)

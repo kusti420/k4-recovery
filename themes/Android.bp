@@ -88,49 +88,49 @@ prebuilt_etc {
     name: "recovery-theme-radial-menu",
     recovery: true,
     sub_dir: "recovery-themes/radial-menu",
-    srcs: ["radial-menu/font.png", "radial-menu/home.png", "radial-menu/home_sel.png", "radial-menu/name.png", "radial-menu/page.png", "radial-menu/theme.conf", "radial-menu/thumb.png"],
+    srcs: ["radial-menu/body.metrics", "radial-menu/body.png", "radial-menu/font.png", "radial-menu/home.png", "radial-menu/home_sel.png", "radial-menu/mid.png", "radial-menu/name.png", "radial-menu/page.png", "radial-menu/theme.conf", "radial-menu/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-retro-crt",
     recovery: true,
     sub_dir: "recovery-themes/retro-crt",
-    srcs: ["retro-crt/font.png", "retro-crt/home.png", "retro-crt/home_sel.png", "retro-crt/mid.png", "retro-crt/page.png", "retro-crt/theme.conf", "retro-crt/thumb.png"],
+    srcs: ["retro-crt/big.png", "retro-crt/font.png", "retro-crt/home.png", "retro-crt/home_sel.png", "retro-crt/mid.png", "retro-crt/name.png", "retro-crt/page.png", "retro-crt/theme.conf", "retro-crt/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-single-column-list",
     recovery: true,
     sub_dir: "recovery-themes/single-column-list",
-    srcs: ["single-column-list/body.metrics", "single-column-list/body.png", "single-column-list/font.png", "single-column-list/home.png", "single-column-list/home_sel.png", "single-column-list/mid.png", "single-column-list/name.png", "single-column-list/theme.conf", "single-column-list/thumb.png"],
+    srcs: ["single-column-list/big.png", "single-column-list/body.metrics", "single-column-list/body.png", "single-column-list/font.png", "single-column-list/home.png", "single-column-list/home_sel.png", "single-column-list/mid.png", "single-column-list/name.png", "single-column-list/theme.conf", "single-column-list/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-split-console",
     recovery: true,
     sub_dir: "recovery-themes/split-console",
-    srcs: ["split-console/body.metrics", "split-console/body.png", "split-console/font.png", "split-console/home.png", "split-console/home_sel.png", "split-console/name.png", "split-console/page.png", "split-console/theme.conf", "split-console/thumb.png"],
+    srcs: ["split-console/big.png", "split-console/body.metrics", "split-console/body.png", "split-console/font.png", "split-console/home.png", "split-console/home_sel.png", "split-console/mid.png", "split-console/name.png", "split-console/page.png", "split-console/theme.conf", "split-console/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-statusbar-activity",
     recovery: true,
     sub_dir: "recovery-themes/statusbar-activity",
-    srcs: ["statusbar-activity/font.png", "statusbar-activity/home.png", "statusbar-activity/home_sel.png", "statusbar-activity/mid.png", "statusbar-activity/name.png", "statusbar-activity/page.png", "statusbar-activity/theme.conf", "statusbar-activity/thumb.png"],
+    srcs: ["statusbar-activity/big.png", "statusbar-activity/body.metrics", "statusbar-activity/body.png", "statusbar-activity/font.png", "statusbar-activity/home.png", "statusbar-activity/home_sel.png", "statusbar-activity/mid.png", "statusbar-activity/name.png", "statusbar-activity/page.png", "statusbar-activity/theme.conf", "statusbar-activity/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-terminal-cli",
     recovery: true,
     sub_dir: "recovery-themes/terminal-cli",
-    srcs: ["terminal-cli/font.png", "terminal-cli/theme.conf", "terminal-cli/thumb.png", "terminal-cli/title.png"],
+    srcs: ["terminal-cli/big.png", "terminal-cli/font.png", "terminal-cli/home.png", "terminal-cli/home_sel.png", "terminal-cli/mid.png", "terminal-cli/name.png", "terminal-cli/page.png", "terminal-cli/theme.conf", "terminal-cli/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-timeline-stepper",
     recovery: true,
     sub_dir: "recovery-themes/timeline-stepper",
-    srcs: ["timeline-stepper/body.metrics", "timeline-stepper/body.png", "timeline-stepper/font.png", "timeline-stepper/mid.png", "timeline-stepper/name.png", "timeline-stepper/theme.conf", "timeline-stepper/thumb.png", "timeline-stepper/title.png"],
+    srcs: ["timeline-stepper/body.metrics", "timeline-stepper/body.png", "timeline-stepper/font.png", "timeline-stepper/home.png", "timeline-stepper/home_sel.png", "timeline-stepper/mid.png", "timeline-stepper/name.png", "timeline-stepper/page.png", "timeline-stepper/theme.conf", "timeline-stepper/thumb.png"],
 }
 
 phony {
