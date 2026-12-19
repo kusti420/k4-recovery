@@ -67,7 +67,7 @@ prebuilt_etc {
     name: "recovery-theme-memeui",
     recovery: true,
     sub_dir: "recovery-themes/memeui",
-    srcs: ["memeui/body.metrics", "memeui/body.png", "memeui/font.png", "memeui/home.png", "memeui/home_sel.png", "memeui/mid.png", "memeui/page.png", "memeui/theme.conf", "memeui/thumb.png"],
+    srcs: ["memeui/big.png", "memeui/body.metrics", "memeui/body.png", "memeui/font.png", "memeui/home.png", "memeui/home_sel.png", "memeui/mid.png", "memeui/name.png", "memeui/page.png", "memeui/theme.conf", "memeui/thumb.png"],
 }
 
 prebuilt_etc {
