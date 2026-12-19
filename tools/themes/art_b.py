@@ -245,10 +245,27 @@ def ios_sheets(geo, sel, page):
           chevron(x + w - 44, y + h / 2, '#5a5a5e', 0.9, 5)]
     return o
 
+# ---------------------------------------------------------------- 02 material pills
+def material_you_pills(geo, sel, page):
+    """Tonal pills, each with its icon in a round chip; the title is baked too."""
+    o = [R(0, 0, W, H, '#1a1110')]
+    if page:
+        return o
+    o += [T(60, 268, 'Recovery', '#ffdad2', 96, 400), T(62, 330, 'Galaxy A52s 5G · a52sxq', '#d8c2bc', 38)]
+    for i, a in enumerate(A):
+        x, y, w, h = geo['items'][i]
+        r = h // 2
+        o.append(R(x, y, w, h, '#8c2a12' if sel else '#3b2b27', r))
+        cr = h * 0.27
+        o += [C(x + r, y + h / 2, cr, '#ffdad2' if sel else '#5a4540'),
+              T(x + r, y + h / 2 + 17, G[i], '#8c2a12' if sel else '#ffdad2', 44, font=SYM, a='middle'),
+              T(x + r + cr + 28, y + h / 2 + 17, a, '#ffffff' if sel else '#ffdad2', 50, 500)]
+    return o
+
 
 SCENES = {
     'dashboard-gauges': dashboard_gauges, 'single-column-list': single_column_list, 'card-stack': card_stack,
-    'minimal-mono': minimal_mono, 'dot-matrix': dot_matrix, 'ios-sheets': ios_sheets,
+    'material-you-pills': material_you_pills, 'minimal-mono': minimal_mono, 'dot-matrix': dot_matrix, 'ios-sheets': ios_sheets,
 }
 
 

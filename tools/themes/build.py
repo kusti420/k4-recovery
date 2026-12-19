@@ -247,7 +247,14 @@ def scene(kv, geo, selected, page):
     # Title: home at the layout's title box, pages right of the back arrow.
     if page:
         # page_title = name: the engine draws the headline itself.
-        if kv.get('page_title') != 'name':
+        if kind == 'crt':
+            # The CRT title bar: an amber band with dark type, right of the back arrow.
+            amber, dark = rgb('#ffb000'), rgb('#120a00')
+            d.rectangle([140, 176, W - 64, 256], fill=amber)
+            tf = font(kv.get('art.title_font', 'Noto Sans Mono'), 44, True)
+            t = kv.get('art.title', 'Recovery')
+            d.text((140 + (W - 64 - 140 - tf.getlength(t)) / 2, 216 - 30), t, font=tf, fill=dark)
+        elif kv.get('page_title') != 'name':
             draw_title(img, kv, 150, 150, W - 150, align='left')
     elif kv.get('art.title'):
         draw_title(img, kv, 0, geo['title'][1], W)
@@ -327,9 +334,9 @@ def scene(kv, geo, selected, page):
     if kind == 'crt':
         # Scanlines and a phosphor frame over everything baked.
         d = ImageDraw.Draw(img)
-        d.rounded_rectangle([60, (BAND + 20) if page else geo['items'][0][1] - 40, W - 60,
-                             (H - 40) if page else geo['items'][7][1] + geo['items'][7][3] + 40], 0,
-                            outline=rgb('#ffb000'), width=4)
+        if not page:
+            d.rounded_rectangle([60, geo['items'][0][1] - 40, W - 60,
+                                 geo['items'][7][1] + geo['items'][7][3] + 40], 0, outline=rgb('#ffb000'), width=4)
         dark = Image.new('RGB', (W, H), (0, 0, 0))
         mask = Image.new('L', (W, H), 0)
         md = ImageDraw.Draw(mask)
