@@ -124,6 +124,37 @@ inline std::vector<Hit> Check(cairo_surface_t* bare, const std::vector<ScreenRec
       if (!apart && dx > 0 && dx < 8 && std::abs(a.y - c.y) < 4 * a.h)
         out.push_back({ "grid", "column " + a.text + " / " + c.text, InkBox(c) });
     }
+  // A wrapped line may not start with punctuation alone (an orphan ")." row).
+  for (const auto& s : spans) {
+    const size_t a = s.text.find_first_not_of(' '), z = s.text.find_last_not_of(' ');
+    if (a == std::string::npos || z - a > 2) continue;
+    bool punct = true;
+    for (size_t k = a; k <= z; ++k) punct = punct && strchr(").,;:]!?", s.text[k]);
+    if (s.text.substr(a, z - a + 1) == "...") punct = false;  // a literal ellipsis line
+    if (punct) out.push_back({ "orphan", s.text, InkBox(s) });
+  }
+  // Distinct text blocks never touch: the inked pixels of two spans (frame with
+  // glyphs vs without) may not overlap; without the full frame, their cells.
+  auto Ink = [&](const ScreenRecoveryUI::Span& sp) {
+    theme::Rect b = InkBox(sp);
+    if (!full || b.w <= 0 || b.h <= 0) return b;
+    const unsigned char* f = cairo_image_surface_get_data(full);
+    int l = 1080, t = 2400, r = -1, bt = -1;
+    for (int y = b.y; y < b.y + b.h; ++y)
+      for (int x = b.x; x < b.x + b.w; ++x)
+        if (memcmp(f + y * stride + x * 4, d + y * stride + x * 4, 3))
+          l = std::min(l, x), r = std::max(r, x), t = std::min(t, y), bt = std::max(bt, y);
+    return r < 0 ? theme::Rect{ b.x, b.y, 0, 0 } : theme::Rect{ l, t, r - l + 1, bt - t + 1 };
+  };
+  // Distinct text blocks never touch.
+  for (size_t i = 0; i < spans.size(); ++i)
+    for (size_t j = i + 1; j < spans.size(); ++j) {
+      const auto &a = spans[i], &c = spans[j];
+      if (Blank(a.text) || Blank(c.text)) continue;
+      const theme::Rect p = Ink(a), q = Ink(c);
+      const bool cross = p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+      if (cross && p.h > 0 && q.h > 0) out.push_back({ "collide", a.text + " / " + c.text, q });
+    }
   // Left column of the page: text that starts near the left edge shares one x
   // (within 2 px) with every other such line, whatever its font.
   for (size_t i = 0; i < spans.size(); ++i)
@@ -183,7 +214,7 @@ inline void Report(cairo_surface_t* full, const std::vector<Hit>& h, const std::
 inline long Total(const char* kind) { auto it = hits.find(kind); return it == hits.end() ? 0 : it->second; }
 
 inline void Summary() {
-  printf("art check: %ld frames; decor %ld, contrast %ld, clip %ld, edge %ld, grid %ld, baseline %ld, align %ld\n", frames, Total("decor"),
-         Total("contrast"), Total("clip"), Total("edge"), Total("grid"), Total("baseline"), Total("align"));
+  printf("art check: %ld frames; decor %ld, contrast %ld, clip %ld, edge %ld, grid %ld, baseline %ld, align %ld, orphan %ld, collide %ld\n", frames, Total("decor"),
+         Total("contrast"), Total("clip"), Total("edge"), Total("grid"), Total("baseline"), Total("align"), Total("orphan"), Total("collide"));
 }
 }  // namespace art

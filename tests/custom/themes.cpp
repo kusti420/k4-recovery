@@ -125,17 +125,30 @@ static Cost Bench(const std::string& id, const char* name, F draw) {
 }
 
 static void SubPage(ScreenRecoveryUI& ui) {
+  // The Factory reset page as the phone draws it (draw_menu_and_text_buffer_locked).
+  constexpr int kCharH = 48, kPad = kCharH, kSpacing = 8, kItemH = kCharH + 2 * kPad;
+  const std::vector<std::string> headers{ "Factory reset" };
+  const std::vector<std::string> items{ "Format data/factory reset", "Format cache partition", "Format system partition" };
+  ui.page_name_ = ScreenRecoveryUI::PageNameOf(headers);
+  ui.page_items_ = items;
   ui.DrawBackdrop();
   ui.DrawPageHeader(true, false);
-  const char* items[] = { "Format data/factory reset", "Format cache partition", "Format system partition" };
-  gr_color(ui.theme_.accent2.r, ui.theme_.accent2.g, ui.theme_.accent2.b, 255);
-  ui.DrawTextLine(24, 444, "Factory reset", false);
-  for (int i = 0; i < 3; ++i) {
-    const int y = 552 + i * 152;
-    ui.DrawCard(72, y, 936, 144, i == 1 ? 1 : 0);
-    const auto c = i == 1 ? ui.theme_.ink : ui.theme_.text;
-    gr_color(c.r, c.g, c.b, 255);
-    ui.DrawTextLine(120, y + 52, items[i], false);
+  const int x = 40 + 24;
+  int y = 420;
+  if (!ui.theme_.is_default()) {
+    y += ui.DrawPageHeadings(x, y, headers);
+  } else {
+    gr_color(0xff, 0x71, 0x4a, 255);
+    ui.MenuText(x, y + kPad / 2, headers[0], false);
+    y += kCharH + kPad;
+  }
+  y += 12;
+  for (size_t i = 0; i < items.size(); ++i) {
+    const int kind = i == 1 ? 3 : 0;
+    if (ui.theme_.is_default()) ui.DrawCard(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, kind);
+    else ui.DrawRowThemed(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, kind);
+    ui.DrawMenuRow(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, items[i], i == 1);
+    y += kItemH + kSpacing;
   }
   ui.progressBarType = ScreenRecoveryUI::EMPTY;
   ui.DrawActivity();

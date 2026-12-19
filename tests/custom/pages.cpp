@@ -61,7 +61,7 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   }
   const bool menu = !p.items.empty();
   // As draw_menu_and_text_buffer_locked: page name and items for the header and markers.
-  ui.page_name_ = menu ? ScreenRecoveryUI::PageNameOf(p.headers) : "";
+  ui.page_name_ = menu ? ScreenRecoveryUI::PageNameOf(p.headers) : p.progress < 0 ? "Log" : "Install";
   ui.page_items_ = p.items;
   ui.DrawPageHeader(menu, menu && p.selection == -1);
   // x = margin_width_ (at least 40) + kMenuIndent, as on the phone.
@@ -113,8 +113,18 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   // The text buffer wraps at print time to text_cols_ (screen width / char width).
   std::vector<std::string> rows;
   const size_t tcols = (1080 - 2 * 56) / ui.char_width_;  // text_cols_
+  // As ScreenRecoveryUI::PrintV: wrap at the last space past half the row.
   for (auto& l : p.log)
-    for (size_t at = 0; at < l.size(); at += tcols) rows.push_back(l.substr(at, tcols));
+    for (size_t at = 0; at < l.size();) {
+      size_t n = std::min(tcols, l.size() - at);
+      if (at + n < l.size()) {
+        size_t sp = n;
+        while (sp > tcols / 2 && l[at + sp - 1] != ' ') --sp;
+        if (sp > tcols / 2) n = sp;
+      }
+      rows.push_back(l.substr(at, n));
+      at += n;
+    }
   if (!menu && p.progress < 0 && !rows.empty()) {
     // As draw_menu_and_text_buffer_locked: a card sized to the log, from the top.
     const size_t fit = std::max(1, (kActivityTop - 8 - y - 48) / kCharH);
@@ -239,7 +249,12 @@ int main(int argc, char** argv) {
       cairo_t* c = cairo_create(bare.get()); cairo_set_source_surface(c, buffer.get(), 0, 0); cairo_paint(c); cairo_destroy(c);
       const auto spans = ui.spans;
       draw(ui, p);
-      art::Report(buffer.get(), art::Check(bare.get(), spans, {}, buffer.get()), id.empty() ? "default" : id, std::string("pages-") + p.name);
+      auto found = art::Check(bare.get(), spans, {}, buffer.get());
+      // A finished install says so: no step text left over from the work.
+      if (p.progress >= 100 && !id.empty() && id != "default")  // default keeps its stock panel
+        for (const auto& sp : spans)
+          if (sp.text.find("nstalling") != std::string::npos) found.push_back({ "stale", sp.text, art::InkBox(sp) });
+      art::Report(buffer.get(), found, id.empty() ? "default" : id, std::string("pages-") + p.name);
     }
     // No text may run past the right edge of the innermost card it starts in.
     for (auto& s : ui.spans) {

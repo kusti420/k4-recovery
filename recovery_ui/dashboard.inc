@@ -837,16 +837,23 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
     gr_color(255, 255, 255, 255);
     if (!selected) gr_color(0xe8, 0xe4, 0xe2, 255);
     if (pal) Col(theme::Readable(selected ? theme_.ink : theme_.text, card));
+    int path_y = top + ch + 6;
     if (pal) {
-      // Theme type for the volume name, as on every other row.
+      // Theme type for the volume name, as on every other row; in display type
+      // the two lines are laid out by the display cell so they never touch.
       const std::string n = theme_.row_upper ? Upper(name) : name;
-      if (theme_.row_display && mid_font_w_ && MidW(n) <= text_w) MidT(x + lpad, top - (mid_font_h_ - ch) / 2, n);
-      else TText(x + lpad, top, Fit(n, text_w, TCW()), true);
+      if (theme_.row_display && mid_font_w_ && MidW(n) <= text_w) {
+        const int block = mid_font_h_ + 2 + char_height_, nt = y + (h - block) / 2;
+        MidT(x + lpad, nt, n);
+        path_y = nt + mid_font_h_ + 2;
+      } else {
+        TText(x + lpad, top, Fit(n, text_w, TCW()), true);
+      }
     } else {
       MenuText(x + pad, top, FitEnd(name, text_w / cw), true);
     }
     Col(theme::Readable(pal ? theme_.mute : Rgb{ 150, 142, 140 }, card));
-    DrawTextLine(x + lpad, top + ch + 6, FitMiddle(point, text_w / std::max(1, char_width_)), false);
+    DrawTextLine(x + lpad, path_y, FitMiddle(point, text_w / std::max(1, char_width_)), false);
     return;
   }
   if (!theme_.is_default()) return DrawRowTextThemed(x, y, w, h, item, selected);

@@ -152,6 +152,19 @@ static std::string FitWords(const std::string& s, int px, int cw) {
   const size_t sp = s.rfind(' ', n - 3);
   return (sp == std::string::npos || sp == 0 ? s.substr(0, n - 3) : s.substr(0, sp)) + "...";
 }
+// A step for one short line: whole if it fits, else without its "(...)" or
+// "from ..." tail, else cut between words.
+static std::string FitWords(const std::string& s, int px, int cw);
+static std::string ShortStep(const std::string& s, int px, int cw) {
+  const size_t n = static_cast<size_t>(std::max(0, px / std::max(1, cw)));
+  if (s.size() <= n) return s;
+  std::string t = s;
+  if (const size_t f = t.find(" from "); f != std::string::npos) t = t.substr(0, f);
+  if (t.size() > n) {
+    if (const size_t b = t.find(" ("); b != std::string::npos) t = t.substr(0, b);
+  }
+  return FitWords(t, px, cw);
+}
 static std::string Fit(const std::string& s, int px, int cw) {
   const size_t n = static_cast<size_t>(std::max(0, px / std::max(1, cw)));
   return s.size() <= n ? s : n > 3 ? s.substr(0, n - 3) + "..." : s.substr(0, n);
@@ -471,7 +484,7 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         if (!pct.empty()) MidT(r.x + r.w - 40 - MidW(pct), y - 6, pct);
         y += mid_font_h_ - 2;
         Col(mute);
-        TText(r.x + 40, y, FitWords(a.detail, w, cw), false);
+        TText(r.x + 40, y, done ? "Complete" : ShortStep(a.detail, w, cw), false);
         live_bar_ = { r.x + 40, y + ch + 22, w, 16 };
         Col(ink);
         MidT(r.x + 40, r.y + r.h - mid_font_h_ - 18, Upper(adb));
@@ -485,7 +498,8 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         BigT(r.x + 40, y, big, 1, false);
         y += BigH(1) + 8;
         const int w = r.w - 80;
-        std::string line = a.state ? Upper(a.detail.empty() ? a.label : a.detail) : "";
+        const bool done = a.state != 3 && a.show_percent && a.percent >= 100;
+        std::string line = done ? "COMPLETE" : a.state ? Upper(a.detail.empty() ? a.label : a.detail) : "";
         Col(ink);
         for (int n = 0; n < 2 && !line.empty(); ++n) {
           size_t cut = line.size();

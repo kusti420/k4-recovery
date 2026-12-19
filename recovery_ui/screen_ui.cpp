@@ -1314,6 +1314,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     // Sub page name and items for the themed header and row markers.
     page_name_.clear();
     page_items_.clear();
+    if (!menu_) page_name_ = "Log";  // text page: the install log or an error
     if (menu_ && !menu_->IsMain()) {
       page_name_ = PageNameOf(menu_->TextHeaders());
       for (size_t i = 0; i < menu_->ItemsCount(); ++i) page_items_.push_back(menu_->TextItem(i));
@@ -1926,7 +1927,17 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
   }
   if (text_rows_ > 0 && text_cols_ > 0) {
     for (const char* ptr = str.c_str(); *ptr != '\0'; ++ptr) {
-      if (*ptr == '\n' || text_col_ >= text_cols_) {
+      if (*ptr != '\n' && text_col_ >= text_cols_) {
+        // Wrap at the last space of the row, so no word (or a lone ")") is split
+        // off; a row without a usable space is broken where it is full.
+        char* row = text_[text_row_];
+        size_t sp = text_col_;
+        while (sp > text_cols_ / 2 && row[sp - 1] != ' ') --sp;
+        std::string carry = sp > text_cols_ / 2 ? std::string(row + sp, text_col_ - sp) : std::string();
+        row[carry.empty() ? text_col_ : sp] = '\0';
+        text_row_ = (text_row_ + 1) % text_rows_;
+        text_col_ = carry.copy(text_[text_row_], text_cols_);
+      } else if (*ptr == '\n') {
         text_[text_row_][text_col_] = '\0';
         text_col_ = 0;
         text_row_ = (text_row_ + 1) % text_rows_;
