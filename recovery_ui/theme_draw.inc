@@ -176,10 +176,7 @@ void ScreenRecoveryUI::DrawCardThemed(int x, int y, int w, int h, int kind) cons
   if (kind == 3) top = t.dsel, bottom = t.dsel2, rim = t.danger;
   if (kind == 4) top = t.dpress, bottom = t.dpress2, rim = t.danger;
   if (t.shadow)
-    for (int k = 0; k < 3 && y + h + k * 2 + 2 <= 2400; ++k) {
-      gr_color(0, 0, 0, 110 - k * 30);
-      gr_fill(x + r, y + h + k * 2, x + w - r, y + h + k * 2 + 2);
-    }
+    SoftShadow(x, y, w, h, r);
   if (kind && t.glow) Glow(x, y, w, h, r, rim, 90);
   RoundRect(x, y, w, h, r, top, bottom);
   if (t.rim_width || kind) Rim(x, y, w, h, r, kind ? std::max(3, t.rim_width) : t.rim_width, rim);
