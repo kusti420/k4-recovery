@@ -92,11 +92,18 @@ static bool WriteStatusToFd(MinadbdCommandStatus status, int fd) {
 }
 
 // What happened in the current sideload round, for the page that follows it.
-static struct {
-  bool started = false;       // the PC sent an install command
-  bool fuse_timeout = false;  // ... but never started serving the package
-  bool cancelled = false;     // the person pressed Cancel
-  bool old_adb = false;       // minadbd refused the host's adb version
+// The listener thread writes these while the page thread reads them.
+static struct Round {
+  std::atomic<bool> started{ false };       // the PC sent an install command
+  std::atomic<bool> fuse_timeout{ false };  // ... but never started serving the package
+  std::atomic<bool> usb_after{ true };      // cable state when the install ended
+  bool cancelled = false;                   // the person pressed Cancel
+  void Reset() {
+    started = false;
+    fuse_timeout = false;
+    usb_after = true;
+    cancelled = false;
+  }
 } sideload_round;
 
 // Installs the package from FUSE. Returns the installation result and whether it should continue
@@ -120,6 +127,7 @@ static auto AdbInstallPackageHandler(Device* device, InstallResult* result) {
       } else {
         should_continue = false;
         sideload_round.fuse_timeout = true;
+        sideload_round.usb_after = install_ux::UsbState() != 0;
         LOG(ERROR) << "Timed out waiting for fuse to be ready.";
         ui->Print("\nThe PC did not start sending the package.\n\n");
         break;
@@ -131,6 +139,8 @@ static auto AdbInstallPackageHandler(Device* device, InstallResult* result) {
         Package::CreateFilePackage(FUSE_SIDELOAD_HOST_PATHNAME,
                                    std::bind(&RecoveryUI::SetProgress, ui, std::placeholders::_1));
     *result = InstallPackage(package.get(), FUSE_SIDELOAD_HOST_PATHNAME, false, 0, device);
+    // Sampled now, before the USB config is torn down (that reads as unplugged).
+    sideload_round.usb_after = install_ux::UsbState() != 0;
     break;
   }
 
@@ -365,6 +375,11 @@ static void CreateMinadbdServiceAndExecuteCommands(
           std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2),
           true /* refreshable */);
       if (chosen_item != static_cast<size_t>(Device::kRefresh)) break;
+      // The install began while redrawing; its KEY_AGAIN may have been flushed.
+      if (sideload_round.started) {
+        chosen_item = Device::kDoSideload;
+        break;
+      }
     }
     stop = true;
     watcher.join();
@@ -385,7 +400,6 @@ static void CreateMinadbdServiceAndExecuteCommands(
   if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
     if (WEXITSTATUS(status) == MinadbdErrorCode::kMinadbdAdbVersionError) {
       LOG(ERROR) << "\nYou need adb 1.0.32 or newer to sideload\nto this device.\n";
-      sideload_round.old_adb = true;
       device->GetUI()->Print("\nThe adb on the PC is too old. Update it to 1.0.32 or newer.\n");
     } else if (!WIFSIGNALED(status)) {
       LOG(ERROR) << "\n(adbd status " << WEXITSTATUS(status) << ")";
@@ -439,7 +453,7 @@ InstallResult ApplyFromAdb(Device* device, bool rescue_mode, Device::BuiltinActi
   // failed package end it.
   install_ux::Link link = install_ux::Link::kUnknown;
   for (;;) {
-    sideload_round = {};
+    sideload_round.Reset();
     install_result = INSTALL_NONE;
     CreateMinadbdServiceAndExecuteCommands(device, command_map, rescue_mode, link);
 
@@ -451,7 +465,7 @@ InstallResult ApplyFromAdb(Device* device, bool rescue_mode, Device::BuiltinActi
     if (rescue_mode || !ui->IsTextVisible() || ui->IsSideloadAutoReboot()) break;
     bool installed = install_result == INSTALL_SUCCESS || install_result == INSTALL_REBOOT;
     if (install_ux::AfterSideload(installed, sideload_round.started, sideload_round.fuse_timeout,
-                                  install_ux::UsbState() != 0, sideload_round.cancelled,
+                                  sideload_round.usb_after, sideload_round.cancelled,
                                   &link) != install_ux::Next::kWaitAgain)
       break;
     ui->Print("\n%s\n", install_ux::SideloadHeaders(link).back().c_str());

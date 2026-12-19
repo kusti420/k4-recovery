@@ -69,6 +69,11 @@ int main() {
   Script k{ { "[IMG] boot.img", "Cancel", "Close" } };
   c = Browse(r, {}, true, std::ref(k), "t");
   assert(c.kind == Choice::kLeave && k.items[1][1] == "Choose partition");
+  // Started in a sub-folder (Download, the last folder): ".." still reaches the
+  // volume root, and Back leaves only there.
+  Script d{ { "BACK", "BACK" } };
+  c = Browse(r + "/zdir", { { "Internal storage", r } }, true, std::ref(d), "t");
+  assert(c.kind == Choice::kLeave && d.next == 2 && d.headers[1][1] == r && d.items[1][0] == "Close");
   // Image: the second confirm names the partition and the consequence.
   ImageTarget t{ "Boot", "/dev/x", "This replaces the kernel." };
   auto h = ImageConfirmHeaders("/sdcard/boot.img", t);

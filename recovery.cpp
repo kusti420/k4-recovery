@@ -238,8 +238,12 @@ static std::vector<custom_files::Place> StoragePlaces(std::vector<std::string>* 
   VolumeManager::Instance()->getVolumeInfo(volumes);
   for (auto& vol : volumes) {
     if (!vol.mMountable) continue;
-    if (!VolumeManager::Instance()->volumeMount(vol.mId)) continue;
-    mounted->push_back(vol.mId);
+    // Mounted here: released later. Already mounted (mount refuses): kept as is.
+    if (VolumeManager::Instance()->volumeMount(vol.mId)) {
+      mounted->push_back(vol.mId);
+    } else if (install_ux::StartDir({ vol.mPath }) != vol.mPath) {
+      continue;
+    }
     places.push_back({ vol.mLabel.empty() ? "SD card" : vol.mLabel, vol.mPath });
   }
   places.push_back({ "Root (/)", "/" });
@@ -310,7 +314,7 @@ static InstallResult InstallLocal(Device* device) {
   struct stat st{};
   if (input.get() < 0 || output.get() < 0 || fstat(output.get(), &st) || !S_ISBLK(st.st_mode) ||
       ioctl(output.get(), BLKGETSIZE64, &capacity)) {
-    ui->Print("Could not open image or target.\n");
+    LOG(ERROR) << "Could not open " << path << " or the " << image_target.label << " partition.";
     return INSTALL_ERROR;
   }
   ui->SetEnableReboot(false);
@@ -320,19 +324,28 @@ static InstallResult InstallLocal(Device* device) {
   bool ok = custom::flash(input.get(), output.get(), capacity, [ui](float p) { ui->SetProgress(p); });
   ui->SetProgressType(RecoveryUI::EMPTY);
   ui->SetEnableReboot(true);
-  ui->Print("%s\n", ok ? "Image verified" : "Image write failed. Check target before reboot.");
+  if (ok) {
+    ui->Print("Image verified\n");
+  } else {
+    LOG(ERROR) << "Writing " << path << " to " << image_target.label
+               << " failed. Check the partition before you reboot.";
+    ui->Print("Image write failed. Check target before reboot.\n");
+  }
   return ok ? INSTALL_SUCCESS : INSTALL_ERROR;
 }
 
 // Result page after an install: what happened in plain words, the installer's
 // abort reason, then Reboot system / View log / Save log / Back. Returns true
 // for Reboot system.
-static bool ShowInstallResult(Device* device, bool ok) {
+static bool ShowInstallResult(Device* device, bool ok, size_t log_start) {
   auto ui = device->GetUI();
   const std::string log = Paths::Get().temporary_log_file();
+  // Only what this install wrote: older errors are not its reason.
+  std::string text = install_ux::ReadAll(log);
+  text = log_start < text.size() ? text.substr(log_start) : "";
   auto headers = install_ux::ResultHeaders(
       ok ? install_ux::Outcome::kSuccess : install_ux::Outcome::kFailed,
-      ok ? "" : install_ux::AbortReason(install_ux::ReadAll(log)));
+      ok ? "" : install_ux::AbortReason(text));
   std::string note;
   size_t selected = 0;
   for (;;) {
@@ -756,6 +769,9 @@ change_menu:
         WriteUpdateInProgress();
 
         Device::BuiltinAction reboot_action{};
+        struct stat log_st{};
+        const size_t log_start =
+            stat(Paths::Get().temporary_log_file().c_str(), &log_st) == 0 ? log_st.st_size : 0;
         if (chosen_action == Device::ENTER_RESCUE) {
           // Switch to graphics screen.
           ui->ShowText(false);
@@ -802,7 +818,7 @@ change_menu:
           copy_logs(save_current_log);
         }
         if (chosen_action != Device::ENTER_RESCUE && ui->IsTextVisible() &&
-            ShowInstallResult(device, status == INSTALL_SUCCESS)) {
+            ShowInstallResult(device, status == INSTALL_SUCCESS, log_start)) {
           return Device::REBOOT;
         }
         break;

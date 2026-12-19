@@ -156,7 +156,14 @@ constexpr size_t kHomeKey = static_cast<size_t>(-6);
 
 inline Choice Browse(const std::string& start, const std::vector<Shortcut>& shortcuts,
                      bool images, const ShowFn& show, const std::string& title) {
-  std::string top = start, path = start;
+  // The top is the root of the volume holding 'start' (longest shortcut that
+  // contains it), so ".." from Download still reaches internal storage.
+  std::string top = start, path = start, best;
+  for (const auto& s : shortcuts) {
+    bool inside = s.path == "/" || start == s.path || start.rfind(s.path + "/", 0) == 0;
+    if (inside && s.path.size() > best.size()) best = s.path;
+  }
+  if (!best.empty()) top = best;
   size_t initial = 0;
   for (;;) {
     auto entries = List(path, images);
@@ -173,7 +180,6 @@ inline Choice Browse(const std::string& start, const std::vector<Shortcut>& shor
     if (chosen == kBack || chosen == 0) {
       if (at_top) return {};
       path = Parent(path);
-      if (path.size() < top.size()) top = path;  // walked above via a shortcut
       continue;
     }
     if (chosen >= items.size()) return {};
