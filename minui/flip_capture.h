@@ -9,6 +9,14 @@
 // line per frame: "seq monotonic_us copy_us"; /tmp/flips/done is written at the
 // end with "captured N dropped D". A request that does not fit in /tmp (free
 // space minus a margin) is refused with /tmp/flips/error and nothing is copied.
+//
+// Streaming (no /tmp needed: an install leaves ~35 MB there): a line
+// "stream=/tmp/<fifo>" names a FIFO the PC is already reading (exec-out cat).
+// The writer thread then sends every frame through it as a record
+// "FLIP seq monotonic_us copy_us BYTES\n" + the raw file bytes, and ends with
+// "END captured N dropped D [failed F]\n". A slow reader blocks only the writer;
+// the draw path never waits (a full ring drops the frame, counted). No reader
+// on the FIFO: refused with /tmp/flips/error.
 // Header only so tests/custom/flip_capture.cpp can test it on the host.
 #include <stddef.h>
 #include <stdint.h>
@@ -33,7 +41,14 @@ struct Plan {
   int out_w = 0, out_h = 0;        // stored frame
   size_t frame_bytes = 0;          // stored pixel bytes per frame
   size_t file_bytes = 0;           // with header
+  std::string stream;              // FIFO path, or "" for files in kDir
 };
+
+inline std::string Record(int seq, long long t_us, long long cost_us, size_t bytes) {
+  char b[96];
+  snprintf(b, sizeof(b), "FLIP %04d %lld %lld %zu\n", seq, t_us, cost_us, bytes);
+  return b;
+}
 
 inline std::string Header(const Plan& p) {
   char b[96];
@@ -60,6 +75,13 @@ inline std::string Parse(const std::string& text, int sw, int sh, Plan* p) {
     p->out_w = sw / 2;
     p->out_h = sh / 2;
   }
+  size_t st = text.find("stream=");
+  if (st != std::string::npos) {
+    size_t e = text.find_first_of(" \n", st);
+    p->stream = text.substr(st + 7, e == std::string::npos ? std::string::npos : e - st - 7);
+    if (p->stream.rfind("/tmp/", 0) != 0 || p->stream.find("..") != std::string::npos || p->stream.size() < 6)
+      return "stream=PATH must name a FIFO below /tmp/";
+  }
   p->frame_bytes = static_cast<size_t>(p->out_w) * p->out_h * 3;
   p->file_bytes = p->frame_bytes + Header(*p).size();
   return "";
@@ -67,6 +89,7 @@ inline std::string Parse(const std::string& text, int sw, int sh, Plan* p) {
 
 // "" when N frames fit in |free_bytes| of /tmp with kMargin to spare.
 inline std::string Fits(const Plan& p, uint64_t free_bytes) {
+  if (!p.stream.empty()) return "";  // frames leave the phone as they are made
   uint64_t need = static_cast<uint64_t>(p.n) * (p.file_bytes + 64) + kMargin;
   if (need <= free_bytes) return "";
   return "needs " + std::to_string(need >> 20) + " MB of /tmp, " + std::to_string(free_bytes >> 20) +

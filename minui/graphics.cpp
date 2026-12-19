@@ -23,8 +23,11 @@
 #include <unistd.h>
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <signal.h>
+#include <pthread.h>
 #include <sys/statvfs.h>
 #include <time.h>
 
@@ -489,10 +492,30 @@ void flips_write_text(const char* name, const std::string& text) {
   publish(f, ok, path + ".part", path);
 }
 
-void flips_writer() {
+// All of |n| bytes to |fd| (a FIFO: the PC may read slowly; only this thread waits).
+bool write_all(int fd, const void* data, size_t n) {
+  const char* p = static_cast<const char*>(data);
+  while (n) {
+    ssize_t w = write(fd, p, n);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) return false;
+    p += w, n -= static_cast<size_t>(w);
+  }
+  return true;
+}
+
+void flips_writer(int stream_fd) {
   FlipRec& r = flip_rec;
-  FILE* index = create_0644((std::string(flip_capture::kDir) + "/index.txt").c_str());
-  int failed = index ? 0 : 1;  // frames (or the index) not saved whole
+  if (stream_fd >= 0) {
+    // A reader that went away gives EPIPE here, never a SIGPIPE that kills the recovery.
+    sigset_t s;
+    sigemptyset(&s);
+    sigaddset(&s, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &s, nullptr);
+  }
+  FILE* index = stream_fd >= 0 ? nullptr : create_0644((std::string(flip_capture::kDir) + "/index.txt").c_str());
+  int failed = (index || stream_fd >= 0) ? 0 : 1;  // frames (or the index) not saved whole
+  bool broken = false;                             // the stream reader went away
   std::unique_lock<std::mutex> lk(r.mu);
   for (;;) {
     r.cv.wait(lk, [&] { return r.tail < r.head || !r.armed; });
@@ -501,6 +524,19 @@ void flips_writer() {
     int seq = r.seq[slot];
     long long t = r.t_us[slot], c = r.cost_us[slot];
     lk.unlock();
+    if (stream_fd >= 0) {
+      if (!broken) {
+        std::string h = flip_capture::Header(r.plan);
+        flip_capture::Convert(r.plan, r.ring[slot].data(), r.pb, r.fmt, r.out.data());
+        std::string rec = flip_capture::Record(seq, t, c, h.size() + r.plan.frame_bytes) + h;
+        broken = !write_all(stream_fd, rec.data(), rec.size()) ||
+                 !write_all(stream_fd, r.out.data(), r.plan.frame_bytes);
+      }
+      if (broken) ++failed;
+      lk.lock();
+      r.tail++;
+      continue;
+    }
     char name[64];
     snprintf(name, sizeof(name), "%s/%04d.raw", flip_capture::kDir, seq);
     std::string part = std::string(name) + ".part";
@@ -518,8 +554,13 @@ void flips_writer() {
     r.tail++;
   }
   if (index && fclose(index) != 0) ++failed;
-  flips_write_text("done", "captured " + std::to_string(r.taken) + " dropped " + std::to_string(r.dropped) +
-                               (failed ? " failed " + std::to_string(failed) : "") + "\n");
+  const std::string done = "captured " + std::to_string(r.taken) + " dropped " + std::to_string(r.dropped) +
+                           (failed ? " failed " + std::to_string(failed) : "") + "\n";
+  if (stream_fd >= 0) {
+    if (!broken) write_all(stream_fd, ("END " + done).data(), done.size() + 4);
+    close(stream_fd);
+  }
+  flips_write_text("done", done);
   r.ring.clear();
   r.ring.shrink_to_fit();
   r.out.clear();
@@ -555,6 +596,19 @@ void flips_arm() {
   if (err.empty())
     err = statvfs("/tmp", &vfs) != 0 ? "statvfs /tmp failed"
                                      : flip_capture::Fits(plan, static_cast<uint64_t>(vfs.f_bavail) * vfs.f_frsize);
+  int stream_fd = -1;
+  if (err.empty() && !plan.stream.empty()) {
+    // Non-blocking open: ENXIO when nobody reads the FIFO (never wait on the draw path).
+    struct stat st;
+    stream_fd = lstat(plan.stream.c_str(), &st) == 0 && S_ISFIFO(st.st_mode)
+                    ? open(plan.stream.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
+                    : -1;
+    if (stream_fd < 0) {
+      err = "stream " + plan.stream + ": not a FIFO with a reader";
+    } else {
+      fcntl(stream_fd, F_SETFL, fcntl(stream_fd, F_GETFL) & ~O_NONBLOCK);  // the writer thread may wait
+    }
+  }
   if (!err.empty()) {
     flips_write_text("error", err + "\n");
     return;
@@ -570,7 +624,7 @@ void flips_arm() {
   r.seq.assign(flip_capture::kRing, 0);
   r.head = r.tail = r.taken = r.dropped = 0;
   r.armed = r.writer = true;
-  std::thread(flips_writer).detach();
+  std::thread(flips_writer, stream_fd).detach();
 }
 
 void maybe_capture_flip() {

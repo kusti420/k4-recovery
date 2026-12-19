@@ -57,17 +57,6 @@ struct ReplayUI : ScreenRecoveryUI {
   }
 };
 
-// Which operation the panel shows, from what it shows: an A->B->A across two
-// different operations (a wipe, then a push) is two things happening, not a
-// flicker; inside one operation it is.
-static std::string Family(const ScreenRecoveryUI::Activity& a) {
-  if (a.state == 3) return "error";
-  if (a.label.rfind("Push", 0) == 0 || a.label.rfind("ADB push", 0) == 0) return "push";
-  if (a.label.rfind("Receiving", 0) == 0 || a.label.rfind("Waiting for adb", 0) == 0) return "sideload";
-  if (a.state == 0 || a.label == "Ready") return "rest";
-  return "task";
-}
-
 struct Event { double t; std::string src, cmd, args; };
 
 static std::vector<Event> LoadTrace(const std::string& path) {
@@ -98,6 +87,40 @@ static int Type(const std::string& s) {
          : s == "INDETERMINATE" ? ScreenRecoveryUI::INDETERMINATE : ScreenRecoveryUI::EMPTY;
 }
 
+// Background writers: what other processes write to the files the panel reads,
+// modelled from their code, not from UI calls (2026-12-19: fuse_sideload.cpp's
+// report_received and install.cpp both write the sideload status).
+// fuse_sideload.cpp: a block fetched for the first time adds to |received| and
+// writes "Receiving" when the whole percent or the second changed.
+struct FuseProvider {
+  static constexpr int kBlocks = 1000;
+  bool on = false;
+  std::vector<bool> fetched;
+  long long received = 0;
+  int reported_percent = -1;
+  long reported = -1;
+  std::string name;
+  void Start(const std::string& n, const std::string& path) {
+    on = true, name = n, fetched.assign(kBlocks, false), received = 0, reported_percent = -1, reported = -1;
+    Report(path, true);
+  }
+  void Read(double from, double to, const std::string& path) {
+    if (!on) return;
+    for (int b = std::max(0, static_cast<int>(from * kBlocks)); b < std::min(kBlocks, static_cast<int>(to * kBlocks + 0.5)); ++b)
+      if (!fetched[b]) fetched[b] = true, ++received, Report(path, false);
+  }
+  void Report(const std::string& path, bool force) {
+    const long now_s = static_cast<long>(wall_now());
+    const int percent = static_cast<int>(received * 100 / kBlocks);
+    if (!force && percent == reported_percent && now_s == reported) return;
+    reported = now_s, reported_percent = percent;
+    sideload_status::Status s;
+    s.state = "Receiving", s.done = received, s.total = kBlocks, s.name = name;
+    sideload_status::Write(s, path.c_str(), wall_now());
+  }
+};
+static FuseProvider fuse;
+
 static void Apply(ReplayUI& ui, const Event& e) {
   if (e.src == "ui") {
     if (e.cmd == "SetBackground") ui.SetBackground(Icon(e.args));
@@ -121,6 +144,10 @@ static void Apply(ReplayUI& ui, const Event& e) {
     } else if (e.cmd == "clear_display") {
       ui.SetBackground(ReplayUI::NONE);
     }
+  } else if (e.src == "fuse") {
+    if (e.cmd == "start") fuse.Start(e.args, ui.sideload_path_);
+    else if (e.cmd == "stop") fuse.on = false;
+    else if (e.cmd == "read") { double a = 0, b = 0; sscanf(e.args.c_str(), "%lf %lf", &a, &b); fuse.Read(a, b, ui.sideload_path_); }
   } else if (e.src == "side" && e.cmd == "Clear") {  // install.cpp: a new install drops an old result
     std::string line;
     if (FILE* f = fopen(ui.sideload_path_.c_str(), "r")) {
@@ -210,23 +237,37 @@ int main(int argc, char** argv) {
         if (ui.RainOn()) FreezeRain(ui);
       }
       oscillation::Check check;
+      fuse = FuseProvider();
       size_t next = 0;
+      // A finished operation's result (install.cpp wrote Done/Failed) stays on the panel until a new
+      // operation starts: a running look after it is a writer overwriting the result.
+      double result_at = -1;
+      std::string result_label;
+      long replaced = 0;
       const double end = events.back().t;
       std::string drawn;
       for (frame = 0; now() <= end + 0.5; ++frame) {
         const double t = now();
-        while (next < events.size() && events[next].t <= t) Apply(ui, events[next++]);
+        while (next < events.size() && events[next].t <= t) {
+          const Event& e = events[next++];
+          if (e.src == "side" && (e.cmd == "Done" || e.cmd == "Failed")) result_at = e.t;
+          if ((e.src == "side" && e.cmd == "Clear") || (e.src == "ui" && e.cmd == "SetProgressType" && e.args != "EMPTY") ||
+              (e.src == "fuse" && e.cmd == "start"))
+            result_at = -1;
+          Apply(ui, e);
+        }
         ui.TimedAdvance();
         const auto a = ui.ComputeActivity();
         ++frames;
+        if (result_at >= 0 && t > result_at + 0.2) {
+          if (a.state == 2 || a.state == 3) result_label = a.label;
+          else if (!result_label.empty() && !replaced++)
+            fprintf(stderr, "RESULT LOST %s%s at %.2f s: \"%s\" replaced by \"%s\" (%s) with no new operation\n",
+                    name.c_str(), id.empty() ? "" : (" [" + id + "]").c_str(), t, result_label.c_str(), a.label.c_str(),
+                    a.detail.c_str());
+        }
         using K = oscillation::Kind;
-        const std::string el = "activity[" + Family(a) + "].";
-        check.Feed("activity.operation", Family(a), t, K::kText);
-        check.Feed(el + "state", std::to_string(a.state), t);
-        check.Feed(el + "label", a.label, t);
-        check.Feed(el + "show_percent", a.show_percent ? "1" : "0", t);
-        check.Feed(el + "pulse", a.pulse ? "1" : "0", t);
-        check.Feed(el + "detail", a.detail, t, K::kText);
+        const std::string el = oscillation::FeedActivity(check, a, t);
         check.Feed("page", ui.text_shown ? "log" : "install", t);
         if (a.show_percent) check.Feed(el + "percent", std::to_string(a.percent), t, K::kNumber);
         if (getenv("REPLAY_DEBUG") && id == themes[0]) {
@@ -259,10 +300,10 @@ int main(int argc, char** argv) {
         const theme::Rect act = ui.theme_.is_default() ? theme::Rect{ 40, kActivityTop, 1000, 2400 - kActivityTop - 40 } : ui.act_rect_;
         const theme::Rect hero{ ui.hero_cx_ - ui.hero_r_ - 60, ui.hero_cy_ - ui.hero_r_ - 60, 2 * ui.hero_r_ + 120, 2 * ui.hero_r_ + 120 };
         check.Feed(el + "colour", Colours(buf.get(), act), t);
-        check.Feed("hero[" + Family(a) + "].colour", Colours(buf.get(), hero), t);
+        check.Feed("hero[" + oscillation::Family(a) + "].colour", Colours(buf.get(), hero), t);
       }
       const std::string where = name + (id.empty() ? "" : " [" + id + "]");
-      const size_t n = quiet ? check.hits().size() : check.Report(where);
+      const size_t n = (quiet ? check.hits().size() : check.Report(where)) + (replaced ? 1 : 0);
       if (n && quiet) printf("HITS %s %zu\n", where.c_str(), n);
       total_hits += n;
     }

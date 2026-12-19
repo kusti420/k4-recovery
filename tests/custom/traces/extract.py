@@ -79,7 +79,7 @@ def main():
             pkg = m.group(1).rsplit("/", 1)[-1]
             ev.append((t, "mark install_start"))
             ev.append((t + 0.0005, "side Clear"))
-            ev.append((t + 0.001, "side Receiving 0 1 package.zip"))
+            ev.append((t + 0.001, "fuse start package.zip"))
         if text.startswith("Supported API"):
             ev.append((t, "ui Print " + text))
         if text.startswith("Finding update package"):
@@ -99,7 +99,9 @@ def main():
             for i in range(1, n + 1):
                 tt = verify_from + (t - verify_from) * i / n
                 ev.append((tt, "pkg SetProgress %.4f" % (i / n)))
-                ev.append((tt + 0.0005, "side Receiving %d 1000 package.zip" % (1000 * i // n)))
+                # The fuse provider (fuse_sideload.cpp, another process) fetches each block the
+                # verifier reads for the first time and reports it (background writer).
+                ev.append((tt + 0.0005, "fuse read %.4f %.4f" % ((i - 1) / n, i / n)))
         if text.startswith("Installing update..."):
             ev.append((t, "ui Print Installing update..."))
             ev.append((t, "mark updater_start"))

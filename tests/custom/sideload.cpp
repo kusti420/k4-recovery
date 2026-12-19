@@ -5,6 +5,19 @@
 #include <cstdio>
 #include <string>
 #include "mock_ui.h"
+#include "oscillation.h"
+
+// Every frame of a 2 s step, through the oscillation check (a panel that flips
+// back and forth between the phases is a flicker even when each phase is right).
+static oscillation::Check osc;
+static void Advance(ScreenRecoveryUI& ui, int frames) {
+  for (int i = 0; i < frames; ++i) {
+    ++frame;
+    const auto a = ui.ComputeActivity();
+    oscillation::FeedActivity(osc, a, now());
+    if (getenv("SIDELOAD_DEBUG")) printf("%7.3f %d %s | %s\n", now(), a.state, a.label.c_str(), a.detail.c_str());
+  }
+}
 
 static int failures;
 static void expect(bool ok, const char* phase, const std::string& what) {
@@ -68,7 +81,7 @@ int main(int argc, char** argv) {
     sideload_status::Status s;
     s.state = "Waiting";
     sideload_status::Write(s, path.c_str(), wall_now());
-    frame += 48;  // 2 s on: past the panel hold of the previous phase
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     auto a = ui.ComputeActivity();
     expect(a.label == "Waiting for adb sideload from PC", mode, "waiting label: " + a.label);
     expect(a.detail.find("adb sideload") != std::string::npos, mode, "waiting command: " + a.detail);
@@ -80,7 +93,7 @@ int main(int argc, char** argv) {
     s.total = 4939212390LL;
     s.done = (s.total * 46 + 99) / 100;
     sideload_status::Write(s, path.c_str(), wall_now());
-    frame += 48;  // 2 s on: past the panel hold of the previous phase
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Receiving package", mode, "receiving label: " + a.label);
     expect(a.show_percent && a.percent == 46, mode, "receiving percent " + std::to_string(a.percent));
@@ -93,7 +106,7 @@ int main(int argc, char** argv) {
     ui.progressScopeSize = 0.5;
     ui.progress = 0.5; ui.op_.Progress(static_cast<int>((0.5) * 100));
     ui.last_step_ = "Patching system image unconditionally..."; ui.op_.Step("Patching system image unconditionally...");
-    frame += 48;  // 2 s on: past the panel hold of the previous phase
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.detail == ui.last_step_, mode, "install step: " + a.detail);
     expect(a.show_percent && a.percent == 50, mode, "install percent " + std::to_string(a.percent));
@@ -110,7 +123,7 @@ int main(int argc, char** argv) {
     s.message = "status 1";
     sideload_status::Write(s, path.c_str(), wall_now());
     ui.op_.End(false, "status 1", now());  // install.cpp: the result
-    frame += 48;  // 2 s on: past the panel hold of the previous phase
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Install failed" && a.state == 3, mode, "failed label: " + a.label);
     expect(a.detail == abort_line, mode, "failed detail: " + a.detail);
@@ -124,7 +137,7 @@ int main(int argc, char** argv) {
     s.state = "Done";
     s.message.clear();
     sideload_status::Write(s, path.c_str(), wall_now());
-    frame += 48;  // 2 s on: past the panel hold of the previous phase
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Install complete" && a.state == 2 && a.percent == 100, mode, "done: " + a.label);
     render(ui, buffer.get(), png((std::string(mode) + "-5-done").c_str()), hero);
@@ -135,7 +148,7 @@ int main(int argc, char** argv) {
   ui.show_text = true;
   ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
   ui.last_step_ = "Verifying update package..."; ui.op_.Step("Verifying update package...");
-  frame += 48;  // 2 s on: past the panel hold of the previous phase
+  Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
   auto a = ui.ComputeActivity();
   expect(a.detail == ui.last_step_ && a.show_percent, "storage", "install step: " + a.detail);
   // A stale or garbled status never shows.
@@ -145,5 +158,6 @@ int main(int argc, char** argv) {
 
   sideload_status::Clear(path.c_str());
   cairo_destroy(ctx);
+  if (osc.Report("sideload phases")) ++failures;
   return failures ? 1 : 0;
 }

@@ -141,9 +141,10 @@ bash tests/custom/screen_progress.sh > "$work/screen_progress.inc"
 g++ -fno-rtti -Irecovery_ui/include -I"$work" -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/replay.cpp -o "$work/replay" $(pkg-config --cflags --libs cairo)
 all_themes="default $(cd themes && ls -d */ | tr -d / | tr '\n' ' ')"
 "$work/replay" $(ls tests/custom/traces/*.trace | grep -v /plant-) -- $all_themes
-if "$work/replay" --quiet tests/custom/traces/plant-*.trace -- default >"$work/plant.out" 2>&1 ||
-   ! grep -q '^HITS ' "$work/plant.out"; then
-  echo "FAIL replay: the planted flip trace is not caught (oscillation check blind)" >&2; exit 1; fi
+for plant in tests/custom/traces/plant-*.trace; do
+  if "$work/replay" --quiet "$plant" -- default >"$work/plant.out" 2>&1 || ! grep -q '^HITS ' "$work/plant.out"; then
+    echo "FAIL replay: the planted flip $plant is not caught (oscillation check blind)" >&2; exit 1; fi
+done
 echo "PASS replayed installs: no visible attribute flips back and forth (planted flip caught)"
 # An install from storage: once the result is up the panel never goes back to a
 # running state before the reboot. 52de877b's fuse server wrote "Receiving" for a
@@ -159,3 +160,9 @@ grep -q 'if (!fd->provider->ReportsReceiving()) return;' fuse_sideload/fuse_side
   ! grep -q 'sideload_status::Write' install/install.cpp || {
   echo "FAIL sideload status: a second writer (a local fuse package, or install.cpp's result)" >&2; exit 1; }
 echo "PASS storage install: Done stays until the reboot; the sideload status file has one writer at a time"
+# One writer per state file the screen reads (writers.py): a second process
+# writing the same status (fuse_sideload's "Receiving" over install.cpp's
+# "Done") is a flicker no frame test sees. Allowlist only with a reason.
+python3 -I tests/custom/writers.py --selftest
+python3 -I tests/custom/writers.py . $(test -d ../../packages/modules/adb/daemon && echo --extra ../../packages/modules/adb/daemon)
+echo "PASS every state file the UI reads has one writer (or an explained set)"
