@@ -441,7 +441,9 @@ InstallResult ApplyFromAdb(Device* device, bool rescue_mode, Device::BuiltinActi
     sideload_status::Status waiting;
     waiting.state = "Waiting";
     sideload_status::Write(waiting);
-    ui->Print("\n\nWaiting for \"adb sideload file.zip\" from the PC...\n");
+    // The sideload page and the Activity panel say this while it is true; a
+    // console line stayed after the sideload ended (ui_text.h).
+    LOG(INFO) << "Waiting for adb sideload from the PC";
   } else {
     command_map.emplace(MinadbdCommand::kWipeData, [&device]() {
       bool result = WipeData(device);
@@ -487,7 +489,7 @@ InstallResult ApplyFromAdb(Device* device, bool rescue_mode, Device::BuiltinActi
                                   sideload_round.usb_after, sideload_round.cancelled,
                                   &link) != install_ux::Next::kWaitAgain)
       break;
-    ui->Print("\n%s\n", install_ux::SideloadHeaders(link).back().c_str());
+    LOG(INFO) << install_ux::SideloadHeaders(link).back();  // the page shows it (ui_text.h)
     ui->SetBackground(RecoveryUI::NO_COMMAND);
     sideload_status::Status again;
     again.state = "Waiting";

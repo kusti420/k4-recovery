@@ -373,7 +373,9 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
                    : !side.message.empty() ? side.name + ": " + side.message : side.name;
       } else {
         a.label = "Error";
-        a.detail = last_step_.empty() ? "Tap for recovery logs" : last_step_;
+        // The first error line, not the newest line: that can be a step or
+        // prompt from before the failure (ui_text.h).
+        a.detail = first_error_.empty() ? "Tap for recovery logs" : first_error_;
       }
       a.state = 3;
       break;
@@ -733,11 +735,9 @@ ScreenRecoveryUI::Startup ScreenRecoveryUI::StartupState() const {
     s.step = 3;
     s.label = "Ready";
     s.detail = touch ? mounted : "Keys only, " + mounted;
-  } else if (encrypted && !data && uptime < 120) {
-    s = { 1, "Decrypting data...", "Unlocking /data", true };
-  } else if (!data && uptime < 20) {
-    s = { 2, "Starting: mounts...", "Mounting partitions", true };
   } else {
+    // No "run:" line: nothing is mounting or decrypting now. Guessing it from
+    // the uptime said "Decrypting data..." for 2 min with automount off.
     s.step = 3;
     s.label = "Ready";
     // Short and plain; the label already says Ready.

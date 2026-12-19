@@ -2152,6 +2152,9 @@ void ScreenRecoveryUI::SetProgressType(ProgressType type) {
   // An operation starts: its own progress page replaces the page left behind
   // (a confirmation must not stay up with "Yes" lit while it runs).
   if (type != EMPTY) page_hold_.Release();
+  // The operation is over: its last printed line is no step of the next one
+  // (the "Working" detail showed an old prompt until the first new line).
+  if (type == EMPTY) last_step_.clear();
   if (progressBarType != type) {
     progressBarType = type;
   }

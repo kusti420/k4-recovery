@@ -52,7 +52,7 @@ bool FinishPendingSnapshotMerges(Device* device) {
   auto callback = [&]() -> void {
     double progress;
     sm->GetUpdateState(&progress);
-    ui->Print("Waiting for merge to complete: %.2f\n", progress);
+    LOG(INFO) << "Waiting for merge to complete: " << progress;  // progress, not a result
   };
   if (!sm->HandleImminentDataWipe(callback)) {
     ui->Print("Unable to check merge status and/or complete update merge.\n");

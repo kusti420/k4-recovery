@@ -1035,7 +1035,10 @@ static void ShowMountPage(Device* device) {
     // Locked user 0: the Data row asks for the screen lock instead of unmounting.
     if (row.mount_point == "/data" && on && DataLocked() && data_unlock_prompt) {
       status = data_unlock_prompt(ui, false) ? "Data unlocked" : kDataLockedText;
-      ui->Print("%s\n", status.c_str());
+      // Still locked: the page header says so while it is true; a console line
+      // would stay after a later unlock (ui_text.h).
+      if (status != kDataLockedText) ui->Print("%s\n", status.c_str());
+      else LOG(INFO) << status;
       continue;
     }
     std::string why;
@@ -1048,7 +1051,8 @@ static void ShowMountPage(Device* device) {
                          : "Could not mount " + row.mount_point + ": " + why;
     if (ok && !on && row.mount_point == "/data" && DataLocked() && data_unlock_prompt)
       status = data_unlock_prompt(ui, false) ? "Data mounted and unlocked" : kDataLockedText;
-    ui->Print("%s\n", status.c_str());
+    if (status != kDataLockedText) ui->Print("%s\n", status.c_str());
+    else LOG(INFO) << status;
   }
 }
 
@@ -1398,9 +1402,10 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
       if (data_unlock_prompt) {
         hooks.prompt = [ui] {
           ui->ShowText(true);
-          ui->Print("Package is on locked internal storage: enter the screen lock.\n");
+          LOG(INFO) << "Package is on locked internal storage: asking for the screen lock";
           return data_unlock_prompt(ui, false);
         };
+        hooks.say = [ui](const std::string& line) { ui->Print("%s\n", line.c_str()); };
       }
       std::string gate_message;
       bool should_use_fuse = false;

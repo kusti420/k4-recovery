@@ -22,6 +22,7 @@
 
 #include "recovery_ui/data_lock.h"
 #include "recovery_ui/ui.h"
+#include "recovery_ui/ui_text.h"
 #include "recovery_utils/roots.h"
 
 static constexpr const char* kDecryptStatus = "/tmp/automount.status";
@@ -91,6 +92,22 @@ static void CopyAdbKeys() {
     LOG(INFO) << "Copied adb keys from /data";
 }
 
+static bool MountDataStep(std::string* why);
+
+bool mount_data(std::string* why) {
+  // The "run:Data: ..." steps end with this call: put back what the status said
+  // before (the automount's own line, or nothing), so "Starting: mounts..." and
+  // the last decrypt step do not stay on the Activity panel (ui_text.h).
+  std::string before;
+  android::base::ReadFileToString(kDecryptStatus, &before);
+  const bool ok = MountDataStep(why);
+  const std::string after = ui_text::AfterDataStep(before);
+  if (after.empty()) unlink(kDecryptStatus);
+  else android::base::WriteStringToFile(after, kDecryptStatus);
+  g_data_step_done = true;
+  return ok;
+}
+
 static bool MountDataStep(std::string* why) {
   if (DataMounted()) return true;
   android::base::WriteStringToFile("run:Decrypting Data...\n", kDecryptStatus);
@@ -121,11 +138,6 @@ static bool MountDataStep(std::string* why) {
   return true;
 }
 
-bool mount_data(std::string* why) {
-  const bool ok = MountDataStep(why);
-  g_data_step_done = true;
-  return ok;
-}
 
 // Asks for the screen lock while user 0's storage is locked; retries until it
 // opens or the user skips. |wait_start|: first wait (up to 20 s) for the /data
