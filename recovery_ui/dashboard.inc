@@ -1,6 +1,6 @@
 // Included by screen_ui.cpp. Drawing and input share the same 1080 x 2400 layout.
 // All methods run under updateMutex.
-#include "custom_settings.h"
+#include "recovery_ui/custom_settings.h"
 static constexpr int kActivityTop = 1970;
 // Sub pages: content starts below the header; back arrow box.
 static constexpr int kPageTop = 420;
