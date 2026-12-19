@@ -673,6 +673,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawThemePicker();
   void DrawPickerThumb(const theme_picker::State& s, size_t i);
   void DrawPickerBar();
+  theme::Rect t_home_activity() const;
   bool cred_open_ = false;
   credential::Pad cred_pad_;
   std::string cred_title_, cred_msg_, cred_err_;

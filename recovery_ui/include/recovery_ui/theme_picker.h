@@ -40,12 +40,15 @@ constexpr int kNameGap = 24, kNameH = 64;   // name line under each thumbnail
 constexpr int kPitch = kThumbH + kNameGap + kNameH + 56;
 constexpr int kTop = 520;                   // under the page header and the hint line
 constexpr int kHintY = 436;                 // "Tap a theme to preview it."
-// Preview bar: Cancel left, Apply right, clear of the rounded corners.
-constexpr int kBarY = 2124, kBarH = 144;
+// Preview: the theme's home down to its Activity panel, then one strip:
+// name and position, Cancel left, Apply right, clear of the rounded corners.
+constexpr int kPanelY = 2060, kCaptionY = 2076, kBarY = 2148, kBarH = 136;
 struct Box { int x, y, w, h; bool in(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
 constexpr Box kCancelBtn{ 48, kBarY, 476, kBarH }, kApplyBtn{ 556, kBarY, 476, kBarH };
-// Caption above the bar in the preview ("Brutalist", volume hint).
-constexpr int kCaptionY = 1964;
+// Tiles fade out over this many px above the view's bottom edge.
+constexpr int kFade = 40;
+// Bottom of the grid view: well above the key hint line (hint_top - 40).
+inline int ViewBottom(int key_hint_top) { return key_hint_top - 40; }
 
 struct Entry { std::string id, name; };
 
@@ -68,7 +71,7 @@ struct State {
   int ViewH() const { return view_bottom - kTop; }
   int Rows() const { return static_cast<int>((themes.size() + 1) / 2); }
   // 16 px above the first row and below the last: room for the focus ring.
-  int ContentH() const { return Rows() ? Rows() * kPitch - 56 + 32 : 0; }
+  int ContentH() const { return Rows() ? Rows() * kPitch - 56 + 32 + kFade : 0; }
   int MaxScroll() const { return std::max(0, ContentH() - ViewH()); }
   // Top-left of a thumbnail on screen (may be outside the view).
   Box Thumb(size_t i) const {
@@ -76,7 +79,7 @@ struct State {
   }
   void Clamp() { scroll = std::clamp(scroll, 0, MaxScroll()); }
   void Reveal(size_t i) {
-    const int top = static_cast<int>(i / 2) * kPitch, bottom = top + 32 + kThumbH + kNameGap + kNameH;
+    const int top = static_cast<int>(i / 2) * kPitch, bottom = top + 32 + kThumbH + kNameGap + kNameH + kFade;
     if (top < scroll) scroll = top;
     if (bottom > scroll + ViewH()) scroll = bottom - ViewH();
     Clamp();

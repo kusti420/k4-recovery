@@ -295,6 +295,7 @@ struct ScreenRecoveryUI {
   void DrawThemePicker();
   void DrawPickerThumb(const theme_picker::State& s, size_t i);
   void DrawPickerBar();
+  theme::Rect t_home_activity() const;
 };
 #include "../../recovery_ui/dashboard.inc"
 #include "../../recovery_ui/credential.inc"

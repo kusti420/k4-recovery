@@ -1261,7 +1261,9 @@ void ScreenRecoveryUI::ShowThemePicker() {
   if (!Styled()) return ShowThemeList();
   const auto list = ThemeList();
   const std::string original = CurrentTheme();
-  theme_picker::State s = theme_picker::Make(list, original, kActivityTop - char_height_ - 40);
+  theme_picker::State s = theme_picker::Make(list, original, theme_picker::ViewBottom(kActivityTop - char_height_ - 16));
+  // Every thumbnail decoded before the first frame: no frame pays for a PNG.
+  for (const auto& e : s.themes) PickerThumb(e.id);
   {
     std::lock_guard<std::mutex> lg(updateMutex);
     page_hold_.Release();

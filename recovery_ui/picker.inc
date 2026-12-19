@@ -32,14 +32,24 @@ std::string ScreenRecoveryUI::PropFit(const std::string& s, int px) const {
   return t + "...";
 }
 
+// The home Activity panel of the loaded theme (the default's fixed card).
+theme::Rect ScreenRecoveryUI::t_home_activity() const {
+  if (theme_.is_default()) return { kActX, kActY, kActW, kActH };
+  return theme::HomeGeometry(theme_).activity;
+}
+
 void ScreenRecoveryUI::DrawThemePicker() {
   using namespace style;
   theme_picker::State& s = *picker_;
   if (s.mode == theme_picker::Mode::Preview) {
     // The previewed theme's own home, then the bar over its foot.
-    // Its Activity panel gives way to the bar (picker_preview_).
+    // Its Activity panel gives way to the bar (picker_preview_): the home
+    // above it is whole, the bar is the only thing at the foot.
     std::swap(menu_, picker_home_);
-    picker_preview_ = true;
+    // A panel that sits mostly above the bar stays (the home is whole); one
+    // that the bar would cover is left out instead of cut.
+    const theme::Rect act = t_home_activity();
+    picker_preview_ = act.y + act.h / 2 > theme_picker::kPanelY - 120;
     DrawDashboard();
     picker_preview_ = false;
     std::swap(menu_, picker_home_);
@@ -55,9 +65,18 @@ void ScreenRecoveryUI::DrawThemePicker() {
   Col(theme::Readable(t.mute, bg, 5.5));
   PropT(60, theme_picker::kHintY, "Tap a theme to preview it.", false);
   for (size_t i = 0; i < s.themes.size(); ++i) DrawPickerThumb(s, i);
+  // The tiles fade out at the cut edge, well clear of the key hint below.
+  for (int k = 0; k < theme_picker::kFade; k += 4) {
+    const int y = s.view_bottom - theme_picker::kFade + k;
+    // Fade towards what the backdrop has at this row (the default one is a gradient).
+    const int g = t.is_default() ? (y - 400) * 255 / 2000 : 0;
+    const theme::Rgb under = t.is_default() ? theme::Rgb{ g * 18 / 255, g * 10 / 255, g * 9 / 255 } : bg;
+    gr_color(under.r, under.g, under.b, 40 + 215 * k / theme_picker::kFade);
+    gr_fill(theme_picker::kCol[0] - 16, y, theme_picker::kCol[1] + theme_picker::kThumbW + 16, y + 4);
+  }
   // Key-only users: the same hint line as every sub page.
   Col(theme::Readable(t.mute, bg, 5.5));
-  DrawTextLine(60, kActivityTop - char_height_ - 16, ui_strings::kKeyHint, false);
+  DrawTextLine(60, kActivityTop - char_height_ - 16, ui_strings::kKeyHint, false);  // ViewBottom's line
   DrawActivity();
 }
 
@@ -120,9 +139,12 @@ void ScreenRecoveryUI::DrawPickerThumb(const theme_picker::State& s, size_t i) {
       PropT(b.x + (b.w - PropW("No preview")) / 2, mid + TCH() + 16, "No preview", false);
     }
   }
-  // The saved theme: a badge with a check in the top right corner.
-  const int bx = b.x + b.w - 64, by = b.y + 20;
-  if (saved && by >= top && by + 44 <= bottom) {
+  // Name under the thumbnail, whole or not at all, clear of the fade; the
+  // saved theme carries a check badge before its name (never on the art).
+  const int ny = b.y + b.h + kNameGap;
+  const bool name_shown = ny >= top && ny + std::max(TCH(), 44) <= bottom - kFade;
+  const int bx = b.x, by = ny + (TCH() - 44) / 2;
+  if (saved && name_shown) {
     if (r) Dot(bx + 22, by + 22, 22, t.accent);
     else RoundRect(bx, by, 44, 44, 0, t.accent, t.accent);
     const theme::Rgb ink = theme::Readable(t.ink, t.accent, 3.0);
@@ -131,17 +153,17 @@ void ScreenRecoveryUI::DrawPickerThumb(const theme_picker::State& s, size_t i) {
     for (int k = 0; k <= 7; ++k) gr_fill(bx + 11 + k, by + 21 + k, bx + 16 + k, by + 26 + k);
     for (int k = 0; k <= 15; ++k) gr_fill(bx + 18 + k, by + 28 - k, bx + 23 + k, by + 33 - k);
   }
-  // Name under the thumbnail, whole or not at all.
-  const int ny = b.y + b.h + kNameGap;
-  if (ny >= top && ny + TCH() <= bottom) {
+  if (name_shown) {
     const std::string name = t.row_upper ? Upper(s.themes[i].name) : s.themes[i].name;
-    const std::string fit = PropFit(name, b.w);
+    const int nx = saved ? b.x + 60 : b.x;
+    const std::string fit = PropFit(name, b.x + b.w - nx);
     Col(theme::Readable(saved ? t.accent : t.ink, t.bg, 4.5));
-    PropT(b.x, ny, fit, saved || focus);
+    PropT(nx, ny, fit, saved || focus);
   }
 }
 
-// Preview bar: the theme's name and the keys on one line, Cancel and Apply.
+// Preview bar: one strip at the foot, Cancel and Apply; the name and the
+// position ride on the buttons' strip edge, no empty band above it.
 void ScreenRecoveryUI::DrawPickerBar() {
   using namespace style;
   using namespace theme_picker;
@@ -149,14 +171,14 @@ void ScreenRecoveryUI::DrawPickerBar() {
   const theme_picker::State& s = *picker_;
   const theme::Rgb panel = t.bg;
   gr_color(panel.r, panel.g, panel.b, 255);
-  gr_fill(0, kCaptionY - 24, 1080, 2400);
+  gr_fill(0, kPanelY, 1080, 2400);
   Col(t.rim);
-  gr_fill(0, kCaptionY - 24, 1080, kCaptionY - 24 + std::max(1, t.rim_width));
+  gr_fill(0, kPanelY, 1080, kPanelY + std::max(1, t.rim_width));
   const std::string pos = std::to_string(s.shown + 1) + " / " + std::to_string(s.themes.size());
   Col(theme::Readable(t.ink, panel, 4.5));
-  PropT(60, kCaptionY + 8, PropFit(s.themes[s.shown].name, 560), true);
-  Col(theme::Readable(t.mute, panel, 4.5));
-  PropT(1020 - PropW(pos + "  Volume: next"), kCaptionY + 8, pos + "  Volume: next", false);
+  PropT(60, kCaptionY, PropFit(s.themes[s.shown].name, 600), true);
+  Col(theme::Readable(t.mute, panel, 5.5));
+  PropT(1020 - PropW(pos), kCaptionY, pos, false);
   const int rr = std::min(t.radius, theme_picker::kBarH / 2);
   const theme::Rgb cancel = theme::Mix(panel, t.ink, 1, 8);
   RoundRect(kCancelBtn.x, kCancelBtn.y, kCancelBtn.w, kCancelBtn.h, rr, cancel, cancel);
