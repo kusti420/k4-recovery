@@ -622,6 +622,24 @@ static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleR
   }
 }
 
+// The console card without its text; part of the cached console background.
+void ScreenRecoveryUI::DrawConsoleCard() const {
+  const int top = kPageTop, bottom = kActivityTop - 30;
+  DrawCard(24, top - 10, 1032, bottom - top + 10, 0);
+  RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
+}
+
+// What the cached console background shows: status bar, title, Activity panel.
+std::string ScreenRecoveryUI::ConsoleBackgroundKey() {
+  const Activity a = ComputeActivity();
+  activity_ = a;  // the live parts (dot, bar) follow it between full frames
+  time_t t = time(nullptr);
+  return custom_settings::Current().theme + "|" + std::to_string(t / 60) + "|" + std::to_string(batt_capacity_) + (charging_ ? "+" : "") + "|" + a.label +
+         "|" + a.detail + "|" + std::to_string(a.percent) + "|" + std::to_string(a.state) + "|" +
+         (a.show_percent ? "p" : "") + (a.pulse ? "u" : "") + (a.usb ? "a" : "") + "|" +
+         std::to_string(gr_fb_width()) + "x" + std::to_string(gr_fb_height());
+}
+
 // Live console: tail of the recovery log, re-read when it grows, wrapped to the
 // card width. console_px_ counts pixels scrolled back from the newest row: 0
 // follows new output, anything else holds the view still while lines arrive.
@@ -657,8 +675,6 @@ void ScreenRecoveryUI::DrawConsole() {
       console_px_ += static_cast<double>(console_lines_.size() - before) * line_h;
   }
   const int top = kPageTop, bottom = kActivityTop - 30;
-  DrawCard(24, top - 10, 1032, bottom - top + 10, 0);
-  RoundRect(24, top - 10, 1032, 70, 28, { 44, 36, 36 }, { 34, 30, 31 });
   Dot(64, top + 25, 8, console_px_ > 0 ? kIdle : kGood, 100 + Breath(t) * 155 / 255);
   const std::string hint = std::string(console_px_ > 0 ? "Paused" : "Following") + "  Vol/Power";
   Color(kAccentSoft);

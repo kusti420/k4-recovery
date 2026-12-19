@@ -533,6 +533,11 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   mutable Startup startup_cache_;
   mutable double startup_next_ = 0;
   void DrawConsole();
+  void DrawConsoleCard() const;
+  std::string ConsoleBackgroundKey();
+  std::unique_ptr<GRSurface> console_bg_;
+  std::string console_bg_key_;
+  bool motion_frame_ = false;  // a drag or fling moved something; draw one frame
   void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
   bool DrawItemText(int x, int y, int w, int h, const std::string& item,
                     bool selected) const override;

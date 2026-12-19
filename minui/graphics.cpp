@@ -425,6 +425,21 @@ static void maybe_dump_frame() {
   rename("/tmp/screenshot.raw.part", "/tmp/screenshot.raw");
 }
 
+void gr_save_frame(std::unique_ptr<GRSurface>* dst) {
+  if (!gr_draw || !dst) return;
+  if (!*dst || (*dst)->row_bytes != gr_draw->row_bytes || (*dst)->height != gr_draw->height) {
+    *dst = GRSurface::Create(gr_draw->width, gr_draw->height, gr_draw->row_bytes, gr_draw->pixel_bytes);
+    if (!*dst) return;
+  }
+  memcpy((*dst)->data(), gr_draw->data(), gr_draw->row_bytes * gr_draw->height);
+}
+
+bool gr_restore_frame(const GRSurface* src) {
+  if (!gr_draw || !src || src->row_bytes != gr_draw->row_bytes || src->height != gr_draw->height) return false;
+  memcpy(gr_draw->data(), src->data(), gr_draw->row_bytes * gr_draw->height);
+  return true;
+}
+
 void gr_flip() {
   maybe_dump_frame();
   gr_draw = gr_backend->Flip();

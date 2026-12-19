@@ -944,10 +944,20 @@ void ScreenRecoveryUI::draw_screen_locked() {
   gr_clear();
 
   if (console_open_ && Styled()) {
-    DrawBackdrop();
-    DrawPageHeader(true, false);
+    // Everything but the console text is the same from frame to frame while
+    // it scrolls: keep that background and repaint only the rows over it.
+    const std::string key = ConsoleBackgroundKey();
+    if (key != console_bg_key_ || !gr_restore_frame(console_bg_.get())) {
+      DrawBackdrop();
+      DrawPageHeader(true, false);
+      DrawConsoleCard();
+      DrawActivity();
+      gr_save_frame(&console_bg_);
+      console_bg_key_ = key;
+    } else {
+      DrawFish();
+    }
     DrawConsole();
-    DrawActivity();
     return;
   }
   if (HasDashboard()) {
@@ -1185,7 +1195,18 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
       // state); in between only the fish and the live Activity parts move.
       StepFling(start);
       const bool animated = Styled() && (show_text || max_stage == -1);
-      if (animated) {
+      if (motion_frame_) {
+        motion_frame_ = false;
+        const double want = console_px_;
+        if (animated) {
+          draw_screen_locked();
+          TimedFlip();
+          full_pending_ = 1;  // the other buffer still shows the previous position
+        } else {
+          update_screen_locked();
+        }
+        if (console_open_ && console_px_ != want) fling_v_ = 0;  // DrawConsole clamped at an end
+      } else if (animated) {
         const bool install_page = !show_text;
         if (full_pending_ > 0) {
           draw_screen_locked();
@@ -1894,10 +1915,10 @@ void ScreenRecoveryUI::StepFling(double t) {
     if (before == console_px_) fling_v_ = 0;
   }
   if (drag_dirty_) {
+    // Only mark the frame: the progress loop draws it once. Drawing here as well
+    // made every drag frame two full redraws and two flips.
     drag_dirty_ = false;
-    const double want = console_px_;
-    update_screen_locked();
-    if (console_px_ != want) fling_v_ = 0;  // DrawConsole clamped at an end
+    motion_frame_ = true;
   }
   if (menu_fling_v_ != 0 && menu_) {
     menu_fling_px_ += menu_fling_v_ * dt;
@@ -1906,7 +1927,7 @@ void ScreenRecoveryUI::StepFling(double t) {
     menu_fling_px_ -= step;
     if (step && !menu_->ScrollPixels(step)) menu_fling_v_ = 0;  // reached an end
     if (std::abs(menu_fling_v_) < 40) menu_fling_v_ = 0;
-    if (step) update_screen_locked();
+    if (step) motion_frame_ = true;
   }
 }
 

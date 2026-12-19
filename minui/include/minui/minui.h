@@ -154,6 +154,10 @@ int gr_measure(const GRFont* font, const char* s);
 int gr_font_size(const GRFont* font, int* x, int* y);
 
 void gr_blit(const GRSurface* source, int sx, int sy, int w, int h, int dx, int dy);
+// Whole-frame copies of the draw buffer, for pages that redraw the same
+// background every frame. gr_save_frame allocates |*dst| on first use.
+void gr_save_frame(std::unique_ptr<GRSurface>* dst);
+bool gr_restore_frame(const GRSurface* src);
 unsigned int gr_get_width(const GRSurface* surface);
 unsigned int gr_get_height(const GRSurface* surface);
 
