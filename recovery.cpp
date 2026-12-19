@@ -63,6 +63,7 @@
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
 #include "recovery_ui/custom_backup_set.h"
+#include "recovery_ui/custom_install_queue.h"
 #include "recovery_ui/custom_settings_page.h"
 #include "recovery_ui/mount_status.h"
 #include "recovery_utils/battery_utils.h"
@@ -288,6 +289,8 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
       items.push_back("Choose from " + vol->mLabel);
       ++vol;
     }
+    const size_t item_queue = items.size();
+    items.push_back("Install queue (several zips)");
 
     int chosen = ui->ShowMenu(
       headers, items, 0, false,
@@ -313,6 +316,8 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
         *reboot_action = Device::REBOOT;
         status = INSTALL_REBOOT;
       }
+    } else if (static_cast<size_t>(chosen) == item_queue) {
+      status = install_queue::QueuePage(device);
     } else if (chosen == item_local) {
       status = InstallLocal(device);
     } else if (chosen == item_virtiofs && non_storage_items == 3) {
