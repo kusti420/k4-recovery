@@ -139,10 +139,12 @@ int TextMenu::Select(int sel) {
   }
 
   if (selection_ >= 0) {
-    if (selection_ < menu_start_) {
+    if (selection_ < menu_start_ || (offset_px_ && static_cast<size_t>(selection_) == menu_start_)) {
       menu_start_ = selection_;
+      offset_px_ = 0;
     } else if (static_cast<size_t>(selection_) >= MenuEnd()) {
       menu_start_ = selection_ - max_display_items_ + 1;
+      offset_px_ = 0;
     }
   }
 
@@ -162,6 +164,7 @@ int TextMenu::Scroll(int updown) {
   if ((updown > 0 && menu_start_ + max_display_items_ < ItemsCount()) ||
       (updown < 0 && menu_start_ > 0)) {
     menu_start_ += updown;
+    offset_px_ = 0;
 
     /* We can receive a kInvokeItem event from a different source than touch,
        like from Power button. For this reason, selection should not get out of
@@ -184,6 +187,25 @@ int TextMenu::DrawHeader(int x, int y) const {
   return offset;
 }
 
+bool TextMenu::ScrollPixels(int dy) {
+  if (ItemsCount() <= max_display_items_ || dy == 0) return false;
+  const int pitch = draw_funcs_.MenuItemPadding() * 2 + char_height_ + draw_funcs_.MenuItemSpacing();
+  const size_t max_start = ItemsCount() - max_display_items_;
+  const size_t old_start = menu_start_;
+  const int old_px = offset_px_;
+  long pos = static_cast<long>(menu_start_) * pitch + offset_px_ - dy;
+  pos = std::clamp<long>(pos, 0, static_cast<long>(max_start) * pitch);
+  menu_start_ = pos / pitch;
+  offset_px_ = pos % pitch;
+  // Keep the selection on screen, as Scroll() does, so the keys go on from here.
+  if (selection_ >= 0 && static_cast<size_t>(selection_) < menu_start_ + (offset_px_ ? 1 : 0)) {
+    selection_ = menu_start_ + (offset_px_ ? 1 : 0);
+  } else if (selection_ >= 0 && static_cast<size_t>(selection_) >= menu_start_ + max_display_items_) {
+    selection_ = menu_start_ + max_display_items_ - 1;
+  }
+  return menu_start_ != old_start || offset_px_ != old_px;
+}
+
 int TextMenu::DrawItems(int x, int y, int screen_width, bool long_press) const {
   int horizontal_rule_height = 8;
   int offset = 0;
@@ -195,8 +217,16 @@ int TextMenu::DrawItems(int x, int y, int screen_width, bool long_press) const {
 
   int item_container_offset = offset; // store it for drawing scrollbar on most top
 
-  for (size_t i = MenuStart(); i < MenuEnd(); ++i) {
+  // A finger drag shifts the rows by offset_px_; a row cut by either edge of the
+  // menu area is skipped (minui cannot clip), the next one shows up whole.
+  const int pitch = padding + char_height_ + padding + spacing;
+  const int area_top = y + offset, area_bottom = area_top + static_cast<int>(max_display_items_) * pitch;
+  const size_t last = std::min(ItemsCount(), MenuEnd() + (offset_px_ ? 1 : 0));
+  for (size_t i = MenuStart(); i < last; ++i) {
     const auto selected = i == selection();
+    const int row_y = area_top + static_cast<int>(i - MenuStart()) * pitch - offset_px_;
+    if (row_y < area_top || row_y + pitch - spacing > area_bottom) continue;
+    offset = row_y - y;
 
     // Draw the highlight bar.
     draw_funcs_.SetColor(long_press ? UIElement::MENU_SEL_BG_ACTIVE
@@ -210,6 +240,7 @@ int TextMenu::DrawItems(int x, int y, int screen_width, bool long_press) const {
     offset += draw_funcs_.DrawTextLine(padding * 2 + x, y + offset, TextItem(i), false /* bold */);
     offset += spacing;
   }
+  offset = std::max(offset, area_top - y + static_cast<int>(MenuEnd() - MenuStart()) * pitch);
   offset += horizontal_rule_height;
 
   std::string unused;
@@ -1777,8 +1808,17 @@ bool ScreenRecoveryUI::OnDrag(int dy, bool release, double velocity) {
     }
     return true;
   }
-  menu_fling_v_ = release && menu_ && std::abs(velocity) > 900 ? velocity : 0;
-  menu_fling_px_ = 0;
+  // Long menus and file lists follow the finger by pixels too.
+  if (menu_ && menu_->Scrollable()) {
+    if (release) {
+      menu_fling_v_ = std::abs(velocity) > 150 ? velocity : 0;
+    } else {
+      menu_fling_v_ = 0;
+      if (menu_->ScrollPixels(dy)) drag_dirty_ = true;
+    }
+    return true;
+  }
+  menu_fling_v_ = 0;
   return false;
 }
 
@@ -1803,13 +1843,12 @@ void ScreenRecoveryUI::StepFling(double t) {
   }
   if (menu_fling_v_ != 0 && menu_) {
     menu_fling_px_ += menu_fling_v_ * dt;
-    menu_fling_v_ *= std::exp(-5.0 * dt);
-    const int row = std::max(1, MenuItemHeight() + MenuItemSpacing());
-    while (std::abs(menu_fling_px_) >= row) {
-      EnqueueKey(menu_fling_px_ > 0 ? KEY_SCROLLUP : KEY_SCROLLDOWN);
-      menu_fling_px_ -= menu_fling_px_ > 0 ? row : -row;
-    }
-    if (std::abs(menu_fling_v_) < 300) menu_fling_v_ = 0;
+    menu_fling_v_ *= std::exp(-4.0 * dt);
+    const int step = static_cast<int>(menu_fling_px_);
+    menu_fling_px_ -= step;
+    if (step && !menu_->ScrollPixels(step)) menu_fling_v_ = 0;  // reached an end
+    if (std::abs(menu_fling_v_) < 40) menu_fling_v_ = 0;
+    if (step) update_screen_locked();
   }
 }
 
@@ -1861,11 +1900,13 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
     const int menu_item_height = MenuItemHeight();
     const int menu_item_height_with_spacing = menu_item_height + MenuItemSpacing();
 
+    // Rows sit PixelOffset() higher while a drag has the menu between two rows.
+    const int rows_y = menu_start_y_ - menu_->PixelOffset();
     if (point.y() >= menu_start_y_ &&
-        point.y() < menu_start_y_ + menu_->ItemsCount() * menu_item_height_with_spacing) {
+        point.y() < rows_y + menu_->ItemsCount() * menu_item_height_with_spacing) {
       int old_sel = menu_->selection();
-      int relative_sel = (point.y() - menu_start_y_) / menu_item_height_with_spacing;
-      int menu_item_start_y = menu_start_y_ + (relative_sel * menu_item_height_with_spacing);
+      int relative_sel = (point.y() - rows_y) / menu_item_height_with_spacing;
+      int menu_item_start_y = rows_y + (relative_sel * menu_item_height_with_spacing);
       if (point.y() > menu_item_start_y + menu_item_height) {
         // The touch is in the spacing area between two menu items.
         return Device::kNoAction;

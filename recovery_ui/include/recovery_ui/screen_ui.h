@@ -114,6 +114,12 @@ class Menu {
   // Text of an item, empty for menus without text items (no RTTI on device).
   virtual std::string TextItem(size_t /* index */) const { return {}; }
   virtual void SetMenuHeight(int height) = 0;
+  // Moves a scrollable menu by |dy| screen pixels (finger down shows earlier items).
+  // Returns false when nothing moved: not scrollable, or already at that end.
+  virtual bool ScrollPixels(int /* dy */) { return false; }
+  // Pixels the first visible row is scrolled past the top of the menu area.
+  virtual int PixelOffset() const { return 0; }
+  virtual bool Scrollable() const { return false; }
 
  protected:
   Menu(size_t initial_selection, const DrawInterface& draw_func);
@@ -138,6 +144,9 @@ class TextMenu : public Menu {
   int DrawHeader(int x, int y) const override;
   int DrawItems(int x, int y, int screen_width, bool long_press) const override;
   size_t ItemsCount() const override;
+  bool ScrollPixels(int dy) override;
+  int PixelOffset() const override { return offset_px_; }
+  bool Scrollable() const override { return ItemsCount() > max_display_items_; }
 
   bool IsMain() const override {
     // Main menus have no headers
@@ -204,6 +213,8 @@ class TextMenu : public Menu {
   std::vector<std::string> text_items_;
   // The first item to display on the screen.
   size_t menu_start_;
+  // Sub-row pixel scroll from a finger drag, 0 <= offset_px_ < row pitch.
+  int offset_px_ = 0;
 
   // Height in pixels of each character.
   int char_height_;
