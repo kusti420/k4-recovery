@@ -389,7 +389,9 @@ void ScreenRecoveryUI::DrawActivityLive() {
 void ScreenRecoveryUI::DrawActivity() {
   using namespace style;
   activity_ = ComputeActivity();
-  act_home_ = HasDashboard();
+  // The console covers home: its Activity sits where a sub page has it, not in
+  // the home art (whose card is part of the home image).
+  act_home_ = HasDashboard() && !console_open_;
   if (!theme_.is_default()) {
     if (act_home_) {
       geo_ = theme::HomeGeometry(theme_);
