@@ -419,11 +419,11 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
       break;
     case Arb::kPush:
       // Short: the Brutalist headline cut "ADB push  Done" at the edge.
-      a.label = pick.push_running ? "Push" : "Push done";
+      a.label = pick.push_running ? "Push" : push.state == "Failed" ? "Push failed" : "Push done";
       a.detail = size_text::Bytes(pick.push_bytes) + " via adb";
       a.pulse = pick.push_running;
-      a.state = pick.push_running ? 1 : 2;
-      if (!pick.push_running) a.percent = 100;
+      a.state = pick.push_running ? 1 : push.state == "Failed" ? 3 : 2;
+      if (!pick.push_running && a.state == 2) a.percent = 100;
       break;
     case Arb::kRest: {
       // Startup: touch driver, data, then Ready. Probed twice a second. Ready
