@@ -34,7 +34,8 @@ inline std::string Format(const Status& s, time_t now) {
 // Atomic replace, so a reader never sees half a line. Errors are ignored: the
 // display is best effort and must never break the install.
 inline void Write(const Status& s, const char* path = Path()) {
-  const std::string tmp = std::string(path) + ".tmp";
+  // Recovery and minadbd's fuse server both write it: one temp file each.
+  const std::string tmp = std::string(path) + ".tmp" + std::to_string(getpid());
   int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
   if (fd < 0) return;
   const std::string line = Format(s, time(nullptr));
