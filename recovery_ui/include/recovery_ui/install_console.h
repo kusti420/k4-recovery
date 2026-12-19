@@ -8,26 +8,29 @@
 
 namespace install_console {
 
-// What the page shows (owner, 2026-12-19): every install shows the LOG page
-// with the installer text, on every path; the Activity bar carries the percent
-// and the step. The stock picture page is left only for the unthemed stock UI.
-// show_text going off at the end of a successful install (so that it reboots,
-// command_unlock::ShowMenuAfter) changes nothing on screen: a styled page that
-// switched to the progress hero there for its last seconds was the
-// end-of-install flash on the daily.
+// What an install shows (owner, 2026-12-19): the live console, opened by the
+// install itself on every path (command file with or without the unlock
+// prompt, sideload, install from storage), in every theme. The Console button
+// switches to the LOG page and back while it runs; the back arrow goes home
+// only once the install is over. The styled progress hero is gone: a
+// successful install turned the text off just before the reboot (so that it
+// reboots, command_unlock::ShowMenuAfter), and the page jumped LOG -> hero for
+// its last seconds, the end-of-install flash on the daily.
 enum class View { kHero, kConsole, kText };
 inline View Shown(bool show_text, bool console_open, bool styled) {
   if (console_open && styled) return View::kConsole;
   return show_text || styled ? View::kText : View::kHero;
 }
 
-// Who handles a tap on the Console button: the queue reader (a menu or
-// ShowConsole loop) when one waits; nobody reads the queue while the main
-// thread installs, so then the input thread opens and closes the console.
+// Who handles input: the queue reader (a menu or ShowConsole loop) when one
+// waits; nobody reads the queue while the main thread installs, so then the
+// input thread does. The console the install opened stays the input thread's
+// until it is closed, also after the install (then the menu waits under it).
 inline bool InputThreadHandles(bool styled, bool menu_shown, bool other_page, bool reader_waiting,
                                bool console_open, bool console_from_install) {
-  if (!styled || menu_shown || other_page || reader_waiting) return false;
-  return !console_open || console_from_install;
+  if (!styled || other_page) return false;
+  if (console_open) return console_from_install;
+  return !menu_shown && !reader_waiting;
 }
 
 struct Input {
@@ -43,21 +46,24 @@ struct Input {
 enum class Act { kPass, kSwallow, kOpen, kClose, kScroll, kJump };
 
 // |page| rows per page step. *delta: rows to scroll (positive: back in time).
-inline Act Decide(bool console_open, const Input& in, int page, int* delta) {
+// |installing|: the install still runs (nobody reads the queue): the back
+// arrow, back and power do not leave the console then; the Console button does.
+inline Act Decide(bool console_open, bool installing, const Input& in, int page, int* delta) {
   *delta = 0;
   if (!console_open) {
-    if (in.touch) return in.on_button ? Act::kOpen : Act::kPass;
+    if (in.touch) return in.on_button ? Act::kOpen : Act::kPass;  // the LOG page during an install
     return in.key == KEY_POWER && in.volup_held ? Act::kOpen : Act::kPass;
   }
   if (in.touch) {
-    if (in.on_button || in.on_back) return Act::kClose;
+    if (in.on_button) return Act::kClose;
+    if (in.on_back) return installing ? Act::kSwallow : Act::kClose;
     if (in.on_pill) return Act::kJump;
     if (!in.in_page) return Act::kSwallow;
     *delta = in.upper ? page : -page;
     return Act::kScroll;
   }
   switch (in.key) {
-    case KEY_POWER: case KEY_ENTER: case KEY_BACK: case KEY_ESC: return Act::kClose;
+    case KEY_POWER: case KEY_ENTER: case KEY_BACK: case KEY_ESC: return installing ? Act::kSwallow : Act::kClose;
     case KEY_UP: case KEY_VOLUMEUP: *delta = 4; return Act::kScroll;
     case KEY_DOWN: case KEY_VOLUMEDOWN: *delta = -4; return Act::kScroll;
   }

@@ -28,7 +28,8 @@ int main() {
   assert(!InputThreadHandles(true, true, false, false, false, false));  // a menu is up
   assert(!InputThreadHandles(true, false, true, false, false, false));  // picker, credential, dashboard
   assert(!InputThreadHandles(true, false, false, false, true, false));  // ShowConsole's own console
-  assert(InputThreadHandles(true, false, false, false, true, true));     // ours: close it again
+  assert(InputThreadHandles(true, false, false, false, true, true));     // the install's console, installing
+  assert(InputThreadHandles(true, true, false, true, true, true));       // ... and after it, over the menu
 
   int d = 0;
   Input tap_button; tap_button.touch = true; tap_button.on_button = true;
@@ -37,29 +38,33 @@ int main() {
   Input power; power.key = KEY_POWER;
   Input power_up = power; power_up.volup_held = true;
   Input vol_up; vol_up.key = KEY_VOLUMEUP;
-  assert(Decide(false, tap_button, 10, &d) == Act::kOpen);
-  assert(Decide(false, tap_else, 10, &d) == Act::kPass);
-  assert(Decide(false, power_up, 10, &d) == Act::kOpen);
-  assert(Decide(false, power, 10, &d) == Act::kPass);
-  assert(Decide(true, tap_button, 10, &d) == Act::kClose);
-  assert(Decide(true, tap_back, 10, &d) == Act::kClose);
-  assert(Decide(true, power, 10, &d) == Act::kClose);
-  assert(Decide(true, vol_up, 10, &d) == Act::kScroll && d == 4);
-  assert(Decide(true, tap_else, 10, &d) == Act::kScroll && d == 10);
+  assert(Decide(false, true, tap_button, 10, &d) == Act::kOpen);
+  assert(Decide(false, true, tap_else, 10, &d) == Act::kPass);
+  assert(Decide(false, true, power_up, 10, &d) == Act::kOpen);
+  assert(Decide(false, true, power, 10, &d) == Act::kPass);
+  assert(Decide(true, true, tap_button, 10, &d) == Act::kClose);
+  assert(Decide(true, true, tap_back, 10, &d) == Act::kSwallow);   // installing: stays
+  assert(Decide(true, true, power, 10, &d) == Act::kSwallow);
+  assert(Decide(true, false, tap_back, 10, &d) == Act::kClose);     // install over: home
+  assert(Decide(true, false, power, 10, &d) == Act::kClose);
+  assert(Decide(true, true, vol_up, 10, &d) == Act::kScroll && d == 4);
+  assert(Decide(true, true, tap_else, 10, &d) == Act::kScroll && d == 10);
 
-  // Open, wait, close during an install: LOG -> console -> LOG.
-  bool open = false;
+  // An install starts on the console (SetBackground(INSTALLING_UPDATE) opens
+  // it); the Console button goes to the LOG page and back, back waits for the end.
+  bool open = true;
   auto step = [&](const Input& in) {
-    const auto a = Decide(open, in, 10, &d);
+    const auto a = Decide(open, true, in, 10, &d);
     if (a == Act::kOpen) open = true;
     if (a == Act::kClose) open = false;
     return Shown(true, open, true);
   };
-  assert(step(tap_button) == View::kConsole);
+  assert(Shown(true, open, true) == View::kConsole && Shown(false, open, true) == View::kConsole);
   assert(step(vol_up) == View::kConsole);
-  assert(step(tap_back) == View::kText);
-  assert(step(power_up) == View::kConsole);
-  assert(step(power) == View::kText);
-  printf("install page: LOG on every path, no switch at the end, console opens and closes mid-install\n");
+  assert(step(tap_back) == View::kConsole);
+  assert(step(tap_button) == View::kText);
+  assert(step(tap_button) == View::kConsole);
+  assert(Decide(open, false, tap_back, 10, &d) == Act::kClose);
+  printf("install page: console on every path, no switch at the end, console opens and closes mid-install\n");
   return 0;
 }

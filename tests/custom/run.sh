@@ -101,9 +101,10 @@ echo "PASS command-file install asks for the lock and stays on failure"
 grep -q 'if (OnInstallInput(InputEvent(pos))) return;' recovery_ui/ui.cpp &&
   grep -q 'OnInstallInput(InputEvent(key_code))' recovery_ui/ui.cpp &&
   [ "$(grep -c 'install_console::Shown(show_text, console_open_, Styled())' recovery_ui/screen_ui.cpp)" = 2 ] &&
-  ! grep -q 'DrawInstallHero();' recovery_ui/screen_ui.cpp || {
+  ! grep -q 'DrawInstallHero();' recovery_ui/screen_ui.cpp &&
+  grep -q 'console_open_ = install_console_ = true;' recovery_ui/screen_ui.cpp || {
   echo "FAIL install page: a styled install can draw the hero, or Console is not handled during the install" >&2; exit 1; }
-echo "PASS install page: LOG on every path, Console works during the install"
+echo "PASS install page: the console on every path, Console works during the install"
 bash tests/datadecrypt/run.sh
 # Pages that mount a removable volume go through volume_use (automount may hold it).
 for f in recovery_ui/custom_backup.h recovery_ui/custom_backup_set.h recovery_ui/custom_install_queue.h; do

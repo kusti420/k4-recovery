@@ -2203,6 +2203,19 @@ void ScreenRecoveryUI::SetBackground(Icon icon) {
 
   current_icon_ = icon;
   if (icon == INSTALLING_UPDATE) first_error_.clear();  // a new install starts
+  // An install opens the live console (install_console.h), unless a console is up already.
+  if (icon == INSTALLING_UPDATE && Styled() && tiles_ && !fastbootd_logo_enabled_ && !console_open_) {
+    console_bg_uses_ = 0;
+    console_scroll_ = 0;
+    console_px_ = 0;
+    fling_v_ = 0;
+    console_lines_.clear();
+    console_size_ = -1;
+    console_read_at_ = 0;
+    console_log_ = "/tmp/recovery.log";
+    console_title_ = "CONSOLE";
+    console_open_ = install_console_ = true;
+  }
   update_screen_locked();
 }
 
@@ -2664,7 +2677,7 @@ bool ScreenRecoveryUI::OnInstallInput(const InputEvent& evt) {
     return false;
   }
   int delta = 0;
-  const auto act = install_console::Decide(console_open_, in, std::max(1, console_rows_ - 2), &delta);
+  const auto act = install_console::Decide(console_open_, !ReaderWaiting(), in, std::max(1, console_rows_ - 2), &delta);
   auto reset = [this] {
     console_bg_uses_ = 0;  // the buffers hold the hero
     console_scroll_ = 0;
@@ -3142,9 +3155,6 @@ void ScreenRecoveryUI::ShowText(bool visible) {
   // A real switch (graphics page <-> text) drops the held page; ShowText(true)
   // while text is already up changes nothing and must not flash the log.
   if (show_text != visible) page_hold_.Release();
-  // The console opened over the install page belongs to it: the menu that
-  // follows (a failed install) opens its own with its own loop.
-  if (visible && !show_text && install_console_) console_open_ = install_console_ = false;
   show_text = visible;
   if (show_text) show_text_ever = true;
   update_screen_locked();
