@@ -161,28 +161,6 @@ def build_title(kv, out):
 
 # ---- Scenes: full backdrops with the static menu drawn in, plus the same
 # with every item selected (the phone copies the selected item's rectangle).
-def blobs(img, spec):
-    small = Image.new('RGB', (W // 8, H // 8), img.getpixel((W // 2, H // 2)))
-    d = ImageDraw.Draw(small)
-    for cx, cy, r, c in spec:
-        d.ellipse([(cx - r) / 8, (cy - r) / 8, (cx + r) / 8, (cy + r) / 8], fill=rgb(c))
-    small = small.filter(ImageFilter.GaussianBlur(15))
-    img.paste(small.resize((W, H), Image.BICUBIC))
-
-
-def frosted(img, box, radius, tint=(255, 255, 255), alpha=0.13, border=(255, 255, 255), border_alpha=0.22, bw=2):
-    x, y, w, h = box
-    region = img.crop((x, y, x + w, y + h)).filter(ImageFilter.GaussianBlur(6))
-    region = Image.blend(region, Image.new('RGB', region.size, tint), alpha)
-    mask = Image.new('L', region.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius, fill=255)
-    img.paste(region, (x, y), mask)
-    edge = Image.new('RGB', region.size, border)
-    em = Image.new('L', region.size, 0)
-    ImageDraw.Draw(em).rounded_rectangle([0, 0, w - 1, h - 1], radius, outline=int(255 * border_alpha), width=bw)
-    img.paste(edge, (x, y), em)
-
-
 def chamfer(d, box, fill, outline=None, width=0, k=28):
     x, y, w, h = box
     pts = [(x + k, y), (x + w, y), (x + w, y + h - k), (x + w - k, y + h), (x, y + h), (x, y + k)]
@@ -200,37 +178,7 @@ def scene(kv, geo, selected, page):
     label = lambda s: s.upper() if case == 'upper' else s.lower() if case == 'lower' else s
     act = geo['page_activity'] if page else geo['activity']
 
-    if kind == 'glass':
-        blobs(img, [(200, 500, 380, '#FC3A07'), (900, 1300, 420, '#5b2cff'), (300, 2000, 360, '#00b3a4')])
-    elif kind == 'synthwave':
-        top, bot = rgb('#0d0221'), rgb('#2a0845')
-        d = ImageDraw.Draw(img)
-        for y in range(H):
-            t = y / H
-            d.line([(0, y), (W, y)], fill=tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
-        if not page:
-            ax, ay, aw, ah = geo['activity']
-            cx, cy, r = ax + aw // 2, ay + ah // 2, aw // 2 - 10
-            glow = Image.new('RGB', (W, H), (0, 0, 0))
-            ImageDraw.Draw(glow).ellipse([cx - r - 30, cy - r - 30, cx + r + 30, cy + r + 30], fill=(255, 60, 120))
-            glow = glow.filter(ImageFilter.GaussianBlur(40))
-            img = Image.composite(glow, img, glow.convert('L').point(lambda v: min(255, v * 2)))
-            d = ImageDraw.Draw(img)
-            for yy in range(cy - r, cy + r):
-                t = (yy - (cy - r)) / (2 * r)
-                half = math.sqrt(max(0, r * r - (yy - cy) ** 2))
-                c = (255, int(220 - 150 * t), int(60 + 60 * t))
-                d.line([(cx - half, yy), (cx + half, yy)], fill=c)
-            for k in range(6):
-                yy = cy + 20 + k * 36
-                d.rectangle([cx - r, yy, cx + r, yy + 6 + k * 3], fill=bot)
-            hz = ay + ah + 130
-            for k in range(11):
-                d.line([(540, hz), (-900 + k * 288, H)], fill=(255, 43, 214), width=2)
-            for k in range(9):
-                yy = hz + int((k / 8) ** 2 * (H - hz))
-                d.line([(0, yy), (W, yy)], fill=(255, 43, 214), width=2)
-    elif kind == 'crt':
+    if kind == 'crt':
         d = ImageDraw.Draw(img)
         d.rounded_rectangle([24, BAND + 6, W - 24, H - 24], 50, fill=rgb('#1c1000'))
     d = ImageDraw.Draw(img)
@@ -249,20 +197,7 @@ def scene(kv, geo, selected, page):
         for i, (x, y, w, h) in enumerate(geo['items']):
             sel = selected
             name = label(LABELS[i])
-            if kind == 'glass':
-                frosted(img, (x, y, w, h), 40, alpha=0.24 if sel else 0.13, border=accent if sel else (255, 255, 255),
-                        border_alpha=1 if sel else .22, bw=4 if sel else 2)
-                d = ImageDraw.Draw(img)
-                d.text((x + 50, y + 30), ICONS[i], font=icon_font, fill=ink)
-                d.text((x + 50, y + h - 80), name, font=lf, fill=ink)
-            elif kind == 'synthwave':
-                c = (255, 43, 214) if sel else (45, 226, 230)
-                if sel:
-                    d.rounded_rectangle([x, y, x + w, y + h], 20, fill=(70, 10, 80))
-                d.rounded_rectangle([x, y, x + w, y + h], 20, outline=c, width=3)
-                tw = lf.getlength(name)
-                d.text((x + (w - tw) / 2, y + (h - lf.size) / 2 - 4), name, font=lf, fill=c)
-            elif kind == 'crt':
+            if kind == 'crt':
                 amber, dark = rgb('#ffb000'), rgb('#120a00')
                 if sel:
                     d.rectangle([x, y, x + w, y + h], fill=amber)
@@ -297,15 +232,7 @@ def scene(kv, geo, selected, page):
             d.line([(0, y_end), (W, y_end)], fill=(255, 255, 255), width=4)
 
     # Panels that stay under live text.
-    if kind == 'glass':
-        frosted(img, tuple(act), 60, alpha=0.14)
-        if not geo['console_inside'] and not page:
-            frosted(img, tuple(geo['console']), 60, alpha=0.18)
-            d = ImageDraw.Draw(img)
-            cx, cy, cw, ch = geo['console']
-            f = font('Inter', 42)
-            d.text((cx + (cw - f.getlength('Console')) / 2, cy + (ch - 42) / 2 - 6), 'Console', font=f, fill=ink)
-    elif kind == 'hud':
+    if kind == 'hud':
         ax, ay, aw, ah = act
         chamfer(d, (ax - 6, ay - 6, aw + 12, ah + 12), None, rgb('#FFC400'), 3)
         if not page:
@@ -313,7 +240,7 @@ def scene(kv, geo, selected, page):
             chamfer(d, (cx, cy, cw, ch), rgb('#1b1d1f'), rgb('#FFC400'), 2)
             f = font('Noto Sans Mono', 40, True)
             d.text((cx + 40, cy + (ch - 40) / 2 - 4), 'CONSOLE >', font=f, fill=rgb('#FFC400'))
-    elif not page and not geo['console_inside'] and kind in ('synthwave', 'crt', 'brutalist', 'stack'):
+    elif not page and not geo['console_inside'] and kind in ('crt', 'brutalist', 'stack'):
         cx, cy, cw, ch = geo['console']
         f = font(kv.get('art.label_font', 'Inter'), 42, True)
         s = label('Console >')
@@ -323,7 +250,7 @@ def scene(kv, geo, selected, page):
             fb = font(kv.get('art.label_font', 'Inter'), 80, True)
             d.text((cx + 16, cy + (ch - 80) / 2 - 14), 'CONSOLE →', font=fb, fill=(0, 0, 0))
         else:
-            c = (255, 43, 214) if kind == 'synthwave' else rgb('#ffb000') if kind == 'crt' else (255, 255, 255)
+            c = rgb('#ffb000') if kind == 'crt' else (255, 255, 255)
             fillc = {'stack': (34, 34, 34)}.get(kind)
             d.rounded_rectangle([cx, cy, cx + cw, cy + ch], 44 if kind == 'stack' else 0, fill=fillc,
                                 outline=None if kind == 'stack' else c, width=3)
