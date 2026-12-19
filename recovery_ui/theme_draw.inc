@@ -609,7 +609,13 @@ void ScreenRecoveryUI::DrawActivityThemed() {
       ring_ = { cx, cy, R };
       DrawRingLive();
       Col(t.ink);
-      if (!pct.empty()) {
+      if (t.ring_arc && a.state == 0 && !a.pulse && home_sel_img_) {
+        // Idle hub art from the selected-state image.
+        DrawSurface(home_sel_img_.get(), r.x, r.y, r.w, r.h, r.x, r.y);
+      } else if (!pct.empty() && DrawDigits(cx, cy - 24, pct)) {
+        Col(t.mute);
+        TCenter(cx, cy + t.ring_digits.h / 2 - 8, Fit(Lower(a.label), 2 * R - 80, cw), false);
+      } else if (!pct.empty()) {
         const int cell = std::max(4, R / 14);
         BigT(cx - BigW(pct, cell) / 2, cy - BigH(cell) / 2, pct, cell, false);
       } else {
@@ -649,6 +655,20 @@ void ScreenRecoveryUI::DrawRingLive() {
   const theme::Theme& t = theme_;
   const Activity& a = activity_;
   if (!ring_.r) return;
+  if (t.ring_arc) {
+    // Continuous arc: 180 overlapping dots on a track; nothing lit while idle.
+    const int n = 180, lit = n * a.percent / 100, head = static_cast<int64_t>(now() * 90) % n;
+    const theme::Rgb tint = StateTint(t, a.state == 0 ? 1 : a.state);
+    for (int i = 0; i < n; ++i) {
+      const double ang = -M_PI / 2 + 2 * M_PI * i / n;
+      const int bx = ring_.cx + static_cast<int>(ring_.r * std::cos(ang));
+      const int by = ring_.cy + static_cast<int>(ring_.r * std::sin(ang));
+      const bool on = a.pulse ? (head - i + n) % n < 40 : a.state != 0 && i < lit;
+      if (a.state == 0 && !a.pulse) continue;
+      Dot(bx, by, 15, on ? tint : t.hero_off);
+    }
+    return;
+  }
   const int beads = 48, lit = beads * a.percent / 100;
   const int head = static_cast<int64_t>(now() * 24) % beads;
   const theme::Rgb tint = StateTint(t, a.state == 0 ? 2 : a.state);
@@ -965,4 +985,20 @@ void ScreenRecoveryUI::DrawLogRow(int x, int y, const std::string& row) const {
   Col(theme::Readable(ink, ground));
   // Built-in fixed font in every theme: installer output keeps its columns.
   DrawMonoLine(x, y + (LogPitch() - mono_h_) / 2, row, false);
+}
+
+// Big percent from the ring_digits strip in home_sel_image: cells "0123456789%".
+bool ScreenRecoveryUI::DrawDigits(int cx, int cy, const std::string& s) const {
+  const Rect d = theme_.ring_digits;
+  if (d.empty() || !home_sel_img_) return false;
+  const int cw = d.w / 11;
+  for (char c : s)
+    if (c != '%' && (c < '0' || c > '9')) return false;
+  int x = cx - cw * static_cast<int>(s.size()) / 2;
+  for (char c : s) {
+    const int k = c == '%' ? 10 : c - '0';
+    DrawSurface(home_sel_img_.get(), d.x + k * cw, d.y, cw, d.h, x, cy - d.h / 2);
+    x += cw;
+  }
+  return true;
 }

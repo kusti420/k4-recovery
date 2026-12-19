@@ -95,6 +95,11 @@ struct Theme {
   // Activity panel body comes from the backdrop image (baked looks).
   bool activity_image = false;
   bool big_dots = false;  // big type as LED dots instead of blocks
+  // Ring activity and install ring: a continuous arc instead of beads; idle
+  // shows the hub from home_sel_image.
+  bool ring_arc = false;
+  // Rect in home_sel_image with 11 equal cells "0123456789%": big percent.
+  Rect ring_digits;
   // Install ring colours: disc, inner disc, unlit bead.
   Rgb hero_disc{ 20, 15, 15 }, hero_inner{ 12, 10, 11 }, hero_off{ 60, 44, 40 };
   // Text drawn by the engine when the theme has no title sprite.
@@ -203,7 +208,7 @@ inline bool Parse(const std::string& text, Theme* t) {
   std::map<std::string, bool*> bools{ { "shadow", &t->shadow }, { "glow", &t->glow },
                                       { "fish", &t->fish }, { "highlight", &t->highlight },
                                       { "activity_image", &t->activity_image },
-                                      { "big_dots", &t->big_dots } };
+                                      { "big_dots", &t->big_dots }, { "ring_arc", &t->ring_arc } };
   std::map<std::string, std::string*> assets{ { "home_image", &t->home_image },
                                               { "home_sel_image", &t->home_sel_image },
                                               { "page_image", &t->page_image }, { "font", &t->font },
@@ -292,6 +297,8 @@ inline bool Parse(const std::string& text, Theme* t) {
       if (!ParseEnum(v, kSelects, &t->select)) bad(k, v);
     } else if (k == "activity_rect") {
       if (!ParseRect(v, &t->activity_rect)) bad(k, v);
+    } else if (k == "ring_digits") {
+      if (!ParseRect(v, &t->ring_digits)) bad(k, v);
     } else if (k == "console_rect") {
       if (!ParseRect(v, &t->console_rect)) bad(k, v);
     } else {
