@@ -29,6 +29,8 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
+#include <thread>
 #include <functional>
 #include <map>
 #include <utility>
@@ -42,6 +44,7 @@
 #include <android-base/unique_fd.h>
 
 #include "fuse_sideload.h"
+#include "recovery_ui/install_ux.h"
 #include "install/install.h"
 #include "install/wipe_data.h"
 #include "minadbd/types.h"
@@ -88,6 +91,14 @@ static bool WriteStatusToFd(MinadbdCommandStatus status, int fd) {
   return true;
 }
 
+// What happened in the current sideload round, for the page that follows it.
+static struct {
+  bool started = false;       // the PC sent an install command
+  bool fuse_timeout = false;  // ... but never started serving the package
+  bool cancelled = false;     // the person pressed Cancel
+  bool old_adb = false;       // minadbd refused the host's adb version
+} sideload_round;
+
 // Installs the package from FUSE. Returns the installation result and whether it should continue
 // waiting for new commands.
 static auto AdbInstallPackageHandler(Device* device, InstallResult* result) {
@@ -98,6 +109,7 @@ static auto AdbInstallPackageHandler(Device* device, InstallResult* result) {
   auto ui = device->GetUI();
   constexpr int ADB_INSTALL_TIMEOUT = 15;
   bool should_continue = true;
+  sideload_round.started = true;
   *result = INSTALL_ERROR;
   for (int i = 0; i < ADB_INSTALL_TIMEOUT; ++i) {
     struct stat st;
@@ -107,7 +119,9 @@ static auto AdbInstallPackageHandler(Device* device, InstallResult* result) {
         continue;
       } else {
         should_continue = false;
-        ui->Print("\nTimed out waiting for fuse to be ready.\n\n");
+        sideload_round.fuse_timeout = true;
+        LOG(ERROR) << "Timed out waiting for fuse to be ready.";
+        ui->Print("\nThe PC did not start sending the package.\n\n");
         break;
       }
     }
@@ -279,7 +293,7 @@ static void ListenAndExecuteMinadbdCommands(
 //
 static void CreateMinadbdServiceAndExecuteCommands(
     Device* device, const std::map<MinadbdCommand, CommandFunction>& command_map,
-    bool rescue_mode) {
+    bool rescue_mode, install_ux::Link link) {
   signal(SIGPIPE, SIG_IGN);
 
   android::base::unique_fd recovery_socket;
@@ -323,14 +337,41 @@ static void CreateMinadbdServiceAndExecuteCommands(
                               std::move(recovery_socket), std::ref(command_map));
 
   if (ui->IsTextVisible()) {
-    std::vector<std::string> headers{ rescue_mode ? "Rescue mode" : "ADB Sideload" };
-    std::vector<std::string> entries{ "Cancel" };
-    size_t chosen_item = ui->ShowMenu(
-        headers, entries, 0, true,
-        std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    // The page follows the cable: a watcher asks for a redraw when the USB
+    // state changes. A message from the last round (cable pulled) stays until
+    // the state changes.
+    std::atomic<bool> stop{ false };
+    std::atomic<int> usb{ install_ux::UsbState() };
+    std::thread watcher([&]() {
+      while (!stop) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        int now = install_ux::UsbState();
+        if (now != usb.exchange(now)) ui->onVolumeChanged();
+      }
+    });
+    int shown_usb = usb;
+    size_t chosen_item;
+    for (;;) {
+      if (usb != shown_usb) {
+        shown_usb = usb;
+        link = install_ux::LinkFor(shown_usb);
+      } else if (link != install_ux::Link::kLost && link != install_ux::Link::kNotSent) {
+        link = install_ux::LinkFor(shown_usb);
+      }
+      std::vector<std::string> headers =
+          rescue_mode ? std::vector<std::string>{ "Rescue mode" } : install_ux::SideloadHeaders(link);
+      chosen_item = ui->ShowMenu(
+          headers, { "Cancel" }, 0, true,
+          std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2),
+          true /* refreshable */);
+      if (chosen_item != static_cast<size_t>(Device::kRefresh)) break;
+    }
+    stop = true;
+    watcher.join();
 
     if (chosen_item != Device::kDoSideload) {
       // Kill minadbd if 'cancel' was selected, to abort sideload.
+      sideload_round.cancelled = true;
       kill(child, SIGKILL);
     }
   }
@@ -344,6 +385,8 @@ static void CreateMinadbdServiceAndExecuteCommands(
   if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
     if (WEXITSTATUS(status) == MinadbdErrorCode::kMinadbdAdbVersionError) {
       LOG(ERROR) << "\nYou need adb 1.0.32 or newer to sideload\nto this device.\n";
+      sideload_round.old_adb = true;
+      device->GetUI()->Print("\nThe adb on the PC is too old. Update it to 1.0.32 or newer.\n");
     } else if (!WIFSIGNALED(status)) {
       LOG(ERROR) << "\n(adbd status " << WEXITSTATUS(status) << ")";
     }
@@ -380,9 +423,7 @@ InstallResult ApplyFromAdb(Device* device, bool rescue_mode, Device::BuiltinActi
   };
 
   if (!rescue_mode) {
-    ui->Print(
-        "\n\nNow send the package you want to apply\n"
-        "to the device with \"adb sideload <filename>\"...\n");
+    ui->Print("\n\nWaiting for \"adb sideload file.zip\" from the PC...\n");
   } else {
     command_map.emplace(MinadbdCommand::kWipeData, [&device]() {
       bool result = WipeData(device);
@@ -393,12 +434,28 @@ InstallResult ApplyFromAdb(Device* device, bool rescue_mode, Device::BuiltinActi
     ui->Print("\n\nWaiting for rescue commands...\n");
   }
 
-  CreateMinadbdServiceAndExecuteCommands(device, command_map, rescue_mode);
+  // A pulled cable, or a PC that never started sending, returns to the
+  // waiting page instead of leaving sideload. Cancel, a finished install or a
+  // failed package end it.
+  install_ux::Link link = install_ux::Link::kUnknown;
+  for (;;) {
+    sideload_round = {};
+    install_result = INSTALL_NONE;
+    CreateMinadbdServiceAndExecuteCommands(device, command_map, rescue_mode, link);
 
-  // Clean up before switching to the older state, for example setting the state
-  // to none sets sys/class/android_usb/android0/enable to 0.
-  if (!SetUsbConfig("none")) {
-    LOG(ERROR) << "Failed to clear USB config";
+    // Clean up before switching to the older state, for example setting the state
+    // to none sets sys/class/android_usb/android0/enable to 0.
+    if (!SetUsbConfig("none")) {
+      LOG(ERROR) << "Failed to clear USB config";
+    }
+    if (rescue_mode || !ui->IsTextVisible() || ui->IsSideloadAutoReboot()) break;
+    bool installed = install_result == INSTALL_SUCCESS || install_result == INSTALL_REBOOT;
+    if (install_ux::AfterSideload(installed, sideload_round.started, sideload_round.fuse_timeout,
+                                  install_ux::UsbState() != 0, sideload_round.cancelled,
+                                  &link) != install_ux::Next::kWaitAgain)
+      break;
+    ui->Print("\n%s\n", install_ux::SideloadHeaders(link).back().c_str());
+    ui->SetBackground(RecoveryUI::NO_COMMAND);
   }
 
   if (usb_state != "none") {

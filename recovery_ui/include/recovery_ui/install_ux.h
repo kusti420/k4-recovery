@@ -328,4 +328,75 @@ inline std::string ReadAll(const std::string& path) {
   return s;
 }
 
+// --- Sideload page ---------------------------------------------------------
+
+enum class Link { kUnknown, kNoCable, kConnected, kLost, kNotSent };
+
+// USB cable state from sysfs under 'sys' ("/sys"): 1 connected to a host,
+// 0 not, -1 unknown. Old android_usb gadget first, then any configfs UDC.
+inline int UsbState(const std::string& sys = "/sys") {
+  std::string s = ReadAll(sys + "/class/android_usb/android0/state");
+  if (!s.empty()) return s[0] == 'C' ? 1 : 0;  // CONNECTED or CONFIGURED
+  DIR* dir = opendir((sys + "/class/udc").c_str());
+  if (!dir) return -1;
+  int state = -1;
+  while (auto* de = readdir(dir)) {
+    if (de->d_name[0] == '.') continue;
+    std::string v = ReadAll(sys + "/class/udc/" + de->d_name + "/state");
+    if (v.empty()) continue;
+    bool up = v.rfind("configured", 0) == 0 || v.rfind("addressed", 0) == 0 ||
+              v.rfind("default", 0) == 0 || v.rfind("powered", 0) == 0;
+    state = std::max(state, up ? 1 : 0);
+  }
+  closedir(dir);
+  return state;
+}
+
+inline Link LinkFor(int usb) {
+  return usb < 0 ? Link::kUnknown : usb ? Link::kConnected : Link::kNoCable;
+}
+
+inline std::vector<std::string> SideloadHeaders(Link link) {
+  const char* status = "Status: waiting for the PC";
+  switch (link) {
+    case Link::kUnknown:
+      break;
+    case Link::kNoCable:
+      status = "Status: USB not connected. Plug in the cable";
+      break;
+    case Link::kConnected:
+      status = "Status: USB connected, waiting for the PC to send";
+      break;
+    case Link::kLost:
+      status = "USB disconnected. Reconnect and run the command again";
+      break;
+    case Link::kNotSent:
+      status = "The PC did not start sending. Run the command again";
+      break;
+  }
+  return { "ADB sideload",
+           "1. Connect the phone to the PC with a USB cable.",
+           "2. On the PC check with: adb devices (it shows \"sideload\").",
+           "3. On the PC run: adb sideload file.zip",
+           "Needs adb 1.0.32 or newer on the PC.",
+           status };
+}
+
+// After one sideload round: wait again (cable pulled, or the PC never started
+// sending), or end and show the result page.
+enum class Next { kDone, kWaitAgain };
+inline Next AfterSideload(bool installed, bool started, bool fuse_timeout, bool usb_connected,
+                          bool cancelled, Link* link) {
+  if (cancelled || installed || !started) return Next::kDone;
+  if (!usb_connected) {
+    *link = Link::kLost;
+    return Next::kWaitAgain;
+  }
+  if (fuse_timeout) {
+    *link = Link::kNotSent;
+    return Next::kWaitAgain;
+  }
+  return Next::kDone;  // the package itself failed
+}
+
 }  // namespace install_ux

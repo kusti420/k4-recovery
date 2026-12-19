@@ -114,3 +114,45 @@ static int result_checks = [] {
   assert(rmdir(dir) == 0);
   return 0;
 }();
+// Sideload page and what follows a round.
+static int sideload_checks = [] {
+  using namespace install_ux;
+  auto h = SideloadHeaders(Link::kConnected);
+  assert(h[0] == "ADB sideload" && h[1].rfind("1. ", 0) == 0 && h[2].rfind("2. ", 0) == 0 &&
+         h[3].find("adb sideload") != std::string::npos);
+  assert(h.back().find("USB connected") != std::string::npos);
+  assert(SideloadHeaders(Link::kNoCable).back().find("not connected") != std::string::npos);
+  assert(SideloadHeaders(Link::kLost).back().find("Reconnect") != std::string::npos);
+  Link link = Link::kUnknown;
+  // Cable pulled mid-install: back to waiting, with a connection-lost line.
+  assert(AfterSideload(false, true, false, false, false, &link) == Next::kWaitAgain && link == Link::kLost);
+  // The PC never started sending: wait again.
+  link = Link::kUnknown;
+  assert(AfterSideload(false, true, true, true, false, &link) == Next::kWaitAgain && link == Link::kNotSent);
+  // Done: installed, cancelled, or the package itself failed (result page).
+  assert(AfterSideload(true, true, false, true, false, &link) == Next::kDone);
+  assert(AfterSideload(false, false, false, false, true, &link) == Next::kDone);
+  assert(AfterSideload(false, true, false, true, false, &link) == Next::kDone);
+  // USB state from sysfs: android_usb, then configfs UDC, else unknown.
+  char sys[] = "tests/custom/fixture-XXXXXX";
+  assert(mkdtemp(sys));
+  std::string s = sys;
+  assert(UsbState(s) == -1 && LinkFor(-1) == Link::kUnknown);
+  assert(mkdir((s + "/class").c_str(), 0700) == 0 && mkdir((s + "/class/udc").c_str(), 0700) == 0);
+  assert(mkdir((s + "/class/udc/a600000.dwc3").c_str(), 0700) == 0);
+  auto put = [](const std::string& p, const char* v) {
+    int f = open(p.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    assert(f >= 0 && write(f, v, strlen(v)) == (ssize_t)strlen(v) && close(f) == 0);
+  };
+  std::string st = s + "/class/udc/a600000.dwc3/state";
+  put(st, "not attached\n");
+  assert(UsbState(s) == 0 && LinkFor(0) == Link::kNoCable);
+  put(st, "configured\n");
+  assert(UsbState(s) == 1 && LinkFor(1) == Link::kConnected);
+  unlink(st.c_str());
+  rmdir((s + "/class/udc/a600000.dwc3").c_str());
+  rmdir((s + "/class/udc").c_str());
+  rmdir((s + "/class").c_str());
+  assert(rmdir(sys) == 0);
+  return 0;
+}();
