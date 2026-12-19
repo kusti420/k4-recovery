@@ -58,6 +58,7 @@
 #include "otautil/verifier.h"
 #include "private/setup_commands.h"
 #include "recovery_ui/device.h"
+#include "recovery_ui/ui_print.h"
 #include "recovery_ui/sideload_status.h"
 #include "recovery_ui/ui.h"
 #include "recovery_utils/roots.h"
@@ -632,7 +633,8 @@ static InstallResult TryUpdateBinary(Package* package, bool* wipe_cache,
         LOG(ERROR) << "invalid \"set_progress\" parameters: " << line;
       }
     } else if (command == "ui_print") {
-      ui->PrintOnScreenOnly("%s\n", args.c_str());
+      // Leading spaces kept: they align the installer's ASCII art.
+      ui->PrintOnScreenOnly("%s\n", ui_print::Payload(line, space).c_str());
       fflush(stdout);
     } else if (command == "wipe_cache") {
       *wipe_cache = true;
