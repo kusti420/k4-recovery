@@ -485,6 +485,10 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawFill(int x, int y, int w, int h) const override;
   void DrawTextIcon(int x, int y, const GRSurface* surface) const override;
   int DrawTextLine(int x, int y, const std::string& line, bool bold) const override;
+  // Installer and log output: always the built-in fixed font (never a theme
+  // font), so ASCII art and aligned columns keep their grid.
+  void DrawMonoLine(int x, int y, const std::string& line, bool bold) const;
+  int mono_w_ = 18, mono_h_ = 32;
   int DrawTextLines(int x, int y, const std::vector<std::string>& lines) const override;
   int DrawWrappedTextLines(int x, int y, const std::vector<std::string>& lines) const override;
   int MenuCharHeight() const override {

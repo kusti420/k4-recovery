@@ -25,3 +25,8 @@ settings_out=${SETTINGS_OUT:-$work}
 mkdir -p "$settings_out"
 "$work/settings" "$work" "$settings_out"
 echo "PASS settings file and settings page rendering"
+g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/text.cpp -o "$work/text" $(pkg-config --cflags --libs cairo)
+text_out=${TEXT_OUT:-$work}
+mkdir -p "$text_out"
+"$work/text" "$text_out"
+echo "PASS installer output keeps its columns"

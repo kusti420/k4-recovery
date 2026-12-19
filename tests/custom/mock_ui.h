@@ -41,6 +41,8 @@ void gr_fill(int x,int y,int r,int b) {
   cairo_fill(ctx);
 }
 enum class UIElement { MENU, MENU_SEL_BG, MENU_SEL_BG_ACTIVE };
+int gr_fb_width(){return 1080;}
+int gr_fb_height(){return 2400;}
 int gr_get_width(cairo_surface_t* s){return cairo_image_surface_get_width(s);}
 int gr_get_height(cairo_surface_t* s){return cairo_image_surface_get_height(s);}
 struct Menu {
@@ -98,6 +100,15 @@ struct ScreenRecoveryUI {
     cairo_move_to(ctx,x,y+31);
     cairo_show_text(ctx,text.c_str());
   }
+  // Built-in fixed font (fonts/18x32 on xxhdpi): installer and log output.
+  int mono_w_=18, mono_h_=32;
+  void DrawMonoLine(int x,int y,const std::string& text,bool bold) const {
+    spans_note(x, y, x + static_cast<int>(text.size()) * mono_w_, text);
+    cairo_select_font_face(ctx,"monospace",CAIRO_FONT_SLANT_NORMAL,bold?CAIRO_FONT_WEIGHT_BOLD:CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(ctx,30);
+    cairo_move_to(ctx,x,y+26);
+    cairo_show_text(ctx,text.c_str());
+  }
   void DrawSurface(cairo_surface_t* surface,int sx,int sy,int w,int h,int x,int y){
     assert(sx+w<=cairo_image_surface_get_width(surface) && sy+h<=cairo_image_surface_get_height(surface));
     assert(x>=0 && y>=0 && x+w<=1080 && y+h<=2400);
@@ -119,6 +130,8 @@ struct ScreenRecoveryUI {
   mutable Startup startup_cache_;
   mutable double startup_next_ = 0;
   void DrawConsole();
+  void DrawConsoleCard() const;
+  std::string ConsoleBackgroundKey();
   struct Activity {
     std::string label, detail;
     int percent = 0, state = 0;  // state: 0 idle, 1 working, 2 done, 3 error

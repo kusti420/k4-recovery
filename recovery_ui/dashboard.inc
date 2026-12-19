@@ -388,7 +388,7 @@ void ScreenRecoveryUI::DrawActivity() {
   DrawActivityLive();
 
   gr_color(150, 140, 138, 255);
-  DrawTextLine(100, 2252, a.detail.substr(0, 580 / char_width_), false);
+  DrawTextLine(100, 2252, FitEnd(a.detail, 580 / std::max(1, char_width_)), false);
   // Console button.
   RoundRect(kConsoleX, kConsoleY, kConsoleW, kConsoleH, kConsoleH / 2,
             console_open_ ? Rgb{ 90, 40, 26 } : Rgb{ 50, 40, 40 },
@@ -586,6 +586,49 @@ static int ConsoleKind(std::string& line) {
     if (StartsWith(line, p)) return ConsoleRow::kNoise;
   return ConsoleRow::kPlain;
 }
+// Installer output (ui_print) often carries ASCII art and aligned columns: a
+// banner of "___", "/ _ \\", "|___ /" and rules of '*'. Such a line has no word
+// of three letters; it keeps every space and is cut at the edge, never wrapped.
+static bool IsArtLine(const std::string& s) {
+  int run = 0;
+  for (char c : s) {
+    run = isalpha(static_cast<unsigned char>(c)) ? run + 1 : 0;
+    if (run >= 3) return false;
+  }
+  return true;
+}
+// Splits one printed line into rows of at most |width| (first row) and
+// |cont_width| (later rows) columns. Spaces inside and at the start stay as
+// printed so columns line up between lines; art and over-long words are cut
+// with "..." instead of wrapped.
+static void BreakLine(const std::string& line, int width, int cont_width, std::vector<std::string>& out) {
+  width = std::max(width, 4);
+  cont_width = std::max(cont_width, 4);
+  if (static_cast<int>(line.size()) <= width) {
+    out.push_back(line);
+    return;
+  }
+  if (IsArtLine(line)) {
+    out.push_back(line.substr(0, width - 3) + "...");
+    return;
+  }
+  std::string body = line;
+  bool first = true;
+  while (!body.empty()) {
+    const int w = first ? width : cont_width;
+    size_t take = std::min<size_t>(w, body.size());
+    if (take < body.size()) {
+      size_t sp = body.rfind(' ', take);
+      if (sp != std::string::npos && sp > take / 3) take = sp + 1;
+    }
+    std::string row = body.substr(0, take);
+    while (!row.empty() && row.back() == ' ') row.pop_back();
+    out.push_back(row);
+    body.erase(0, take);
+    while (!body.empty() && body.front() == ' ') body.erase(0, 1);
+    first = false;
+  }
+}
 static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleRow>& out) {
   out.clear();
   cols = std::max(cols, 12);
@@ -593,6 +636,7 @@ static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleR
   std::string prev;
   size_t prev_first = 0;
   size_t pos = 0;
+  std::vector<std::string> rows;
   while (pos < tail.size()) {
     size_t nl = tail.find('\n', pos);
     std::string line = tail.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
@@ -602,8 +646,9 @@ static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleR
     line.erase(0, TimestampEnd(line));
     while (!line.empty() && line.back() == ' ') line.pop_back();
     if (line.empty()) continue;
-    // ui_print in some installers writes each message twice on one line.
-    if (line.size() >= 16 && line.size() % 2 == 0 &&
+    // ui_print in some installers writes each message twice on one line. A rule
+    // of '*' or a symmetric piece of art is not a doubled message.
+    if (line.size() >= 16 && line.size() % 2 == 0 && !IsArtLine(line) &&
         line.compare(0, line.size() / 2, line, line.size() / 2, std::string::npos) == 0)
       line.resize(line.size() / 2);
     if (line == prev && !out.empty()) {
@@ -613,23 +658,15 @@ static void ParseConsole(const std::string& tail, int cols, std::vector<ConsoleR
     prev = line;
     std::string body = line;
     const uint8_t kind = static_cast<uint8_t>(ConsoleKind(body));
-    while (!body.empty() && body.front() == ' ' && kind != ConsoleRow::kNoise) body.erase(0, 1);
-    if (body.empty()) continue;
-    prev_first = out.size();
-    bool first = true;
-    while (!body.empty()) {
-      // First row keeps room for a "x99" repeat count; break at a space when one is near.
-      int width = first ? cols - 4 : cols - indent;
-      size_t take = std::min<size_t>(width, body.size());
-      if (take < body.size()) {
-        size_t sp = body.rfind(' ', take);
-        if (sp != std::string::npos && sp > take * 2 / 3) take = sp + 1;
-      }
-      out.push_back({ body.substr(0, take), kind, first, 1 });
-      body.erase(0, take);
+    // Leading spaces of plain installer output are part of its layout.
+    if (kind != ConsoleRow::kPlain && kind != ConsoleRow::kNoise)
       while (!body.empty() && body.front() == ' ') body.erase(0, 1);
-      first = false;
-    }
+    if (body.find_first_not_of(' ') == std::string::npos) continue;
+    prev_first = out.size();
+    // First row keeps room for a "x99" repeat count.
+    rows.clear();
+    BreakLine(body, cols - 4, cols - indent, rows);
+    for (size_t i = 0; i < rows.size(); ++i) out.push_back({ rows[i], kind, i == 0, 1 });
   }
 }
 
@@ -658,8 +695,8 @@ void ScreenRecoveryUI::DrawConsole() {
   using namespace style;
   const double t = now();
   constexpr int kTextX = 64, kTextR = 1028;
-  const int cols = std::max(10, (kTextR - kTextX) / std::max(1, char_width_));
-  const int line_h = std::max(1, char_height_ + 14);
+  const int cols = std::max(10, (kTextR - kTextX) / std::max(1, mono_w_));
+  const int line_h = std::max(1, mono_h_ + 14);
   console_line_h_ = line_h;
   struct stat log_st {};
   const bool log_ok = stat(console_log_.c_str(), &log_st) == 0;
@@ -725,14 +762,14 @@ void ScreenRecoveryUI::DrawConsole() {
       gr_fill(40, ly + 4, row.first ? 46 : 43, ly + line_h - 4);
     }
     Color(ink);
-    const int indent = row.first ? 0 : 2 * char_width_;
-    DrawTextLine(kTextX + indent, ly + 7, row.text, bold);
+    const int indent = row.first ? 0 : 2 * mono_w_;
+    DrawMonoLine(kTextX + indent, ly + 7, row.text, bold);
     if (row.repeat > 1) {
       const std::string n = "x" + std::to_string(std::min(row.repeat, 999));
-      const int w = static_cast<int>(n.size()) * char_width_ + 16;
+      const int w = static_cast<int>(n.size()) * mono_w_ + 16;
       RoundRect(kTextR - w, ly + 4, w, line_h - 8, (line_h - 8) / 2, { 62, 54, 54 }, { 62, 54, 54 });
       gr_color(190, 182, 180, 255);
-      DrawTextLine(kTextR - w + 8, ly + 7, n, false);
+      DrawMonoLine(kTextR - w + 8, ly + 7, n, false);
     }
   }
   // Scroll thumb.

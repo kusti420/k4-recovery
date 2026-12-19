@@ -828,6 +828,10 @@ void ScreenRecoveryUI::MenuText(int x, int y, const std::string& text, bool bold
   gr_text(gr_menu_font(), x, y, text.c_str(), bold);
 }
 
+void ScreenRecoveryUI::DrawMonoLine(int x, int y, const std::string& line, bool bold) const {
+  gr_text(gr_sys_font(), x, y, line.c_str(), bold);
+}
+
 int ScreenRecoveryUI::DrawTextLine(int x, int y, const std::string& line, bool bold) const {
   gr_text(gr_sys_font(), x, y, line.c_str(), bold);
   return char_height_ + 4;
@@ -1028,7 +1032,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   size_t count = 0;
   for (int ty = bottom - margin_height_ - char_height_; ty >= y && count < text_rows_;
        ty -= char_height_, ++count) {
-    DrawTextLine(margin_width_, ty, text_[row], false);
+    DrawMonoLine(margin_width_, ty, text_[row], false);
     --row;
     if (row < 0) row = text_rows_ - 1;
   }
@@ -1327,6 +1331,7 @@ bool ScreenRecoveryUI::InitTextParams() {
   }
   gr_font_size(gr_sys_font(), &char_width_, &char_height_);
   gr_font_size(gr_menu_font(), &menu_char_width_, &menu_char_height_);
+  gr_font_size(gr_sys_font(), &mono_w_, &mono_h_);
   text_rows_ = (ScreenHeight() - margin_height_ * 2) / char_height_;
   text_cols_ = (ScreenWidth() - margin_width_ * 2) / char_width_;
   return true;
@@ -1560,7 +1565,7 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
     size_t start = str.rfind('\n', end - 1);
     start = start == std::string::npos ? 0 : start + 1;
     std::string line = android::base::Trim(str.substr(start, end - start));
-    if (!line.empty() && line.find_first_not_of("*-= ") != std::string::npos) {
+    if (!line.empty() && !IsArtLine(line)) {
       last_step_ = line;
       break;
     }
@@ -1569,6 +1574,13 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
   }
   if (text_rows_ > 0 && text_cols_ > 0) {
     for (const char* ptr = str.c_str(); *ptr != '\0'; ++ptr) {
+      // A full row of ASCII art (installer banner, rule of '*') is cut with
+      // "..." instead of wrapping the rest under it out of its columns.
+      if (*ptr != '\n' && text_col_ >= text_cols_ && text_cols_ > 3 &&
+          IsArtLine(std::string(text_[text_row_], text_col_))) {
+        memcpy(text_[text_row_] + text_cols_ - 3, "...", 3);
+        continue;
+      }
       if (*ptr == '\n' || text_col_ >= text_cols_) {
         text_[text_row_][text_col_] = '\0';
         text_col_ = 0;
