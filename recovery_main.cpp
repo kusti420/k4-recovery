@@ -201,6 +201,10 @@ static std::string load_locale_from_cache() {
 }
 
 static void copy_userdata_files() {
+  // Encrypted /data cannot be mounted here (mount_data() handles it later);
+  // trying only prints fs_mgr errors on the first screen.
+  const Volume* data = volume_for_mount_point("/data");
+  if (data && (!data->encryption_options.empty() || !data->metadata_key_dir.empty())) return;
   android::base::SetLogger(android::base::StdioLogger);
   if (ensure_path_mounted("/data") == 0) {
     if (access(adb_keys_root, F_OK) != 0) {
