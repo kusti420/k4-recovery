@@ -164,7 +164,8 @@ static void FinishRecovery(RecoveryUI* ui) {
     if (ensure_path_mounted(COMMAND_FILE) != 0 || (unlink(COMMAND_FILE) && errno != ENOENT)) {
       LOG(WARNING) << "Can't unlink " << COMMAND_FILE;
     }
-    ensure_path_unmounted(CACHE_ROOT);
+    // Automount keeps /cache mounted for the whole session.
+    if (!custom_settings::Current().automount) ensure_path_unmounted(CACHE_ROOT);
   }
 
   sync();  // For good measure.
@@ -742,7 +743,7 @@ change_menu:
 // /vendor and /odm stay untouched; efs is only ever mounted read-only.
 static bool IsMountedAt(const std::string& mount_point) {
   std::string mounts;
-  if (!android::base::ReadFileToString("/proc/mounts", &mounts)) return false;
+  if (!android::base::ReadFileToString("/proc/self/mounts", &mounts)) return false;
   for (const auto& line : android::base::Split(mounts, "\n")) {
     auto fields = android::base::Split(line, " ");
     if (fields.size() > 1 && fields[1] == mount_point) return true;
