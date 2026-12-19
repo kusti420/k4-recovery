@@ -2,9 +2,9 @@
 // Device tests: record every flipped frame (minui/graphics.cpp gr_flip).
 //
 // /tmp/flips.req holds a count N and optionally a line "rect=x,y,w,h". The next
-// N flips are each copied (2x2 decimated to half size, or the rectangle at full
-// size) as 3-byte RGB into a small in-memory ring on the draw path, and a writer
-// thread saves them as /tmp/flips/NNNN.raw ("MINUIRAW W H ROW_BYTES 3 0\n" then
+// N flips are each recorded: a copier thread reads the shown buffer's rows into a
+// small in-memory ring while the next frame is drawn, and a writer thread stores
+// them (2x2 decimated to half size, or the rectangle at full size) as 3-byte RGB as /tmp/flips/NNNN.raw ("MINUIRAW W H ROW_BYTES 3 0\n" then
 // the rows, the screenshot format with RGB order). /tmp/flips/index.txt gets one
 // line per frame: "seq flip_us wait_us copy_us" (wait: what the draw path paid;
 // copy: the off-path read of the shown buffer); /tmp/flips/done is written at the
