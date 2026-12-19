@@ -987,6 +987,19 @@ static void ReportFrame(double draw_s) {
 
 static constexpr double kThemeBudgetMs = 60;  // a theme's full redraw on the device
 
+bool ScreenRecoveryUI::RainFrame(const unsigned char** px, int* stride) const {
+  const GRSurface* s = gr_draw_surface();
+  if (!s || s->width != 1080 || s->height != 2400) return false;
+  *px = s->data();
+  *stride = static_cast<int>(s->row_bytes);
+  return true;
+}
+
+void ScreenRecoveryUI::RainGlyph(int x, int y, int glyph) const {
+  const char c[2] = { static_cast<char>('!' + glyph % 94), 0 };
+  gr_text(rain_font_, x, y, c, false);
+}
+
 void ScreenRecoveryUI::TText(int x, int y, const std::string& s, bool bold) const {
   gr_text(theme_font_ ? theme_font_ : gr_sys_font(), x, y, s.c_str(), bold);
 }
@@ -1047,7 +1060,7 @@ static bool PlainFile(const std::string& path) {
 bool ScreenRecoveryUI::LoadThemeFrom(const std::string& id, const std::string& dir) {
   theme::Theme t;
   std::unique_ptr<GRSurface> home, sel, page, title;
-  std::unique_ptr<GRFont, FontFree> font, big, mid, name, body;
+  std::unique_ptr<GRFont, FontFree> font, big, mid, name, body, rain;
   std::vector<int> body_left[2], body_adv[2];
   if (!id.empty() && id != "default") {
     std::string text;
@@ -1096,6 +1109,14 @@ bool ScreenRecoveryUI::LoadThemeFrom(const std::string& id, const std::string& d
       if (PlainFile(dir + "/" + t.big_font) && gr_init_font((dir + "/" + t.big_font).c_str(), &loaded) == 0) big.reset(loaded);
       if (!big || big->char_width < 8 || big->char_height < 16 || big->char_width * 8 > 1000) {
         LOG(ERROR) << "Theme " << id << ": bad big font " << t.big_font;
+        return false;
+      }
+    }
+    if (!t.rain_font.empty()) {
+      GRFont* loaded = nullptr;
+      if (PlainFile(dir + "/" + t.rain_font) && gr_init_font((dir + "/" + t.rain_font).c_str(), &loaded) == 0) rain.reset(loaded);
+      if (!rain || rain->char_width < 8 || rain->char_height < 8 || rain->char_width > 60 || rain->char_height > 80) {
+        LOG(ERROR) << "Theme " << id << ": bad rain font " << t.rain_font;
         return false;
       }
     }
@@ -1166,6 +1187,14 @@ bool ScreenRecoveryUI::LoadThemeFrom(const std::string& id, const std::string& d
     const GRSurface* tex = big_font_->texture;
     theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), big_font_w_, big_font_h_, &big_left_, &big_adv_);
   }
+  if (rain_font_) {
+    res_free_surface(rain_font_->texture);
+    free(rain_font_);
+  }
+  rain_w_ = rain ? rain->char_width : 0;
+  rain_h_ = rain ? rain->char_height : 0;
+  rain_font_ = rain.release();
+  rain_seen_tick_ = rain_drawn_tick_ = -1, rain_owed_ = 0, rain_pause_until_ = 0;
   if (mid_font_) {
     res_free_surface(mid_font_->texture);
     free(mid_font_);
@@ -1476,6 +1505,15 @@ void ScreenRecoveryUI::draw_screen_locked() {
   }
   // Between two pages the one just left is drawn, never the bare log page.
   page_hold::PageHold<Menu>::Draw hold(page_hold_, &menu_);
+  // Rain: a full frame over the 8 ms budget while a job runs (install IO
+  // competing for the CPU) holds the rain still for 3 s; live frames resume.
+  struct RainPace {
+    ScreenRecoveryUI* ui;
+    double t0 = now();
+    ~RainPace() {
+      if (ui->RainOn() && ui->activity_.state == 1 && now() - t0 > 0.008) ui->rain_pause_until_ = now() + 3;
+    }
+  } rain_pace{ this };
   if (!show_text) {
     if (Styled() && max_stage == -1) {
       // Our own progress page replaces the stock text image and animation.
@@ -1517,7 +1555,7 @@ void ScreenRecoveryUI::draw_screen_locked() {
     const std::string key = ConsoleBackgroundKey();
     const bool same_bg = key == console_bg_key_ && console_bg_;
     console_bg_uses_ = same_bg ? console_bg_uses_ + 1 : 0;
-    const bool restored = same_bg && (console_bg_uses_ > 2 ? gr_restore_rows(console_bg_.get(), kConsoleTop, kConsoleBottom)
+    const bool restored = same_bg && (console_bg_uses_ > 2 && !RainOn() ? gr_restore_rows(console_bg_.get(), kConsoleTop, kConsoleBottom)
                                                          : gr_restore_frame(console_bg_.get()));
     if (!restored) {
       console_bg_uses_ = 0;

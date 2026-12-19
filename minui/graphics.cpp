@@ -626,6 +626,12 @@ bool gr_restore_rows(const GRSurface* src, int y0, int y1) {
   return true;
 }
 
+const GRSurface* gr_draw_surface() {
+  if (!gr_draw || rotation != GRRotation::NONE || gr_draw->pixel_bytes != 4 || overscan_offset_x || overscan_offset_y)
+    return nullptr;
+  return gr_draw;
+}
+
 void gr_flip() {
   maybe_dump_frame();
   maybe_capture_flip();

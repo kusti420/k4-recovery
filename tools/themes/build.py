@@ -447,6 +447,9 @@ def build(theme_id):
             ImageDraw.Draw(img).rectangle([0, 0, W, BAND - 1], fill=(0, 0, 0))
             save(img, out / name)
             made.append(name)
+        if hasattr(mod, 'extra'):
+            # Further assets of the theme (e.g. a rain atlas): extra(b, kv, dir) -> names.
+            made += mod.extra(me, kv, out)
     elif 'art.scene' in kv:
         geo = geometry(out / 'theme.conf')
         save(scene(kv, geo, False, False), out / 'home.png')

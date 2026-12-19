@@ -643,6 +643,18 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   int BigW(const std::string& s, int cell) const;
   int BigH(int cell) const;
   void BigT(int x, int y, const std::string& s, int cell, bool dots) const;
+  // Background animation layer (theme key rain_font, theme_draw.inc DrawRain).
+  GRFont* rain_font_ = nullptr;
+  int rain_w_ = 0, rain_h_ = 0;
+  int rain_seen_tick_ = -1, rain_owed_ = 0;
+  mutable int rain_drawn_tick_ = -1;
+  double rain_pause_until_ = 0;
+  bool RainOn() const;
+  int RainTick() const;
+  void DrawRain();
+  bool RainFrame(const unsigned char** px, int* stride) const;
+  void RainGlyph(int x, int y, int glyph) const;
+  void RainBlockText(std::vector<theme::Rect>*) const {}  // the phone's text is in the pixels
   // Optional mid-size display type (theme key mid_font) for slab lines and page names.
   GRFont* mid_font_ = nullptr;
   int mid_font_w_ = 0, mid_font_h_ = 0;

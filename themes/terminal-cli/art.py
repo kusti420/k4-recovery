@@ -46,6 +46,25 @@ def glyph_cache(b, size):
     return out
 
 
+RAIN_W, RAIN_H = 26, 32  # rain atlas cell (1x px)
+
+
+def extra(b, kv, out):
+    """rain.png: the engine's rain glyphs as a minui font atlas (96 cells,
+    regular row and a copy as the bold row). Cell 1 + i holds glyph i: mirrored
+    half-width katakana and digits, baked because no engine font has them."""
+    size = 24
+    glyphs = glyph_cache(b, size * 4)
+    atlas = Image.new('L', (96 * RAIN_W, 2 * RAIN_H), 0)
+    for i in range(94):
+        g = glyphs[RAIN[i % len(RAIN)]].resize((size, size), Image.LANCZOS)
+        g = g.point(lambda p: 255 if p > 110 else p * 2)
+        for row in (0, RAIN_H):
+            atlas.paste(g, ((1 + i) * RAIN_W + (RAIN_W - size) // 2, row + (RAIN_H - size) // 2))
+    atlas.save(out / 'rain.png', optimize=True)
+    return ['rain.png']
+
+
 def rain(b, W, H, seed, density=1.0, bright=1.0, glyph=30, pitch=PITCH, xs=None):
     """Mask layer (L) of falling columns: bright head, fading tail."""
     rnd = random.Random(seed)
@@ -102,34 +121,14 @@ def scene(b, kv, geo, selected, page):
     img = Image.new('RGB', (W, H), blk)
     d = ImageDraw.Draw(img)
     if page:
-        # Sub pages: the rain only in the two 22 px edge gutters, where no text
-        # may go, so every page (Console included) runs inside falling code.
-        lay = rain(b, W, H, 11, density=3.2, glyph=18, xs=[2 * S, W - 20 * S])
-        cut = Image.new('L', (W, H), 0)
-        ImageDraw.Draw(cut).rectangle([22 * S, 0, W - 22 * S, H], fill=255)
-        lay.paste(0, (0, 0), cut)
-        tint(img, lay, 235)
+        # Sub pages: bare black; the engine's rain layer (rain_font) falls
+        # through every cell the page leaves empty.
         return img.resize((b.W, b.H), Image.LANCZOS)
 
-    # Rain over the whole home, then cleared where text lives.
-    lay = rain(b, W, H, 7, density=1.5)
-    keep = Image.new('L', (W, H), 255)
-    k = ImageDraw.Draw(keep)
     ax, ay, aw, ah = [v * S for v in geo['activity']]
-    k.rectangle([ax - 10 * S, ay - 70 * S, ax + aw + 10 * S, ay + ah + 10 * S], fill=0)
     cx, cy, cw, ch = [v * S for v in geo['console']]
-    k.rectangle([cx - 10 * S, cy - 10 * S, cx + cw + 10 * S, cy + ch + 10 * S], fill=0)
     lf = b.font(kv['art.label_font'], int(kv['art.label_size']) * S)
     nf = b.font('JetBrains Mono:weight=100', 30 * S)
-    for i, (ix, iy, iw, ih) in enumerate(geo['items']):
-        ix, iy, iw, ih = ix * S, iy * S, iw * S, ih * S
-        # Clear behind the command and its note, keep the middle of the line.
-        k.rectangle([ix, iy + 6 * S, ix + 110 * S + lf.getlength(CMDS[i]) + 40 * S, iy + ih - 6 * S], fill=60)
-        k.rectangle([ix + iw - nf.getlength(NOTES[i]) - 60 * S, iy + 6 * S, ix + iw, iy + ih - 6 * S], fill=60)
-    k.rectangle([0, 146 * S, W, 290 * S], fill=50)
-    from PIL import ImageChops
-    lay = ImageChops.multiply(lay, keep)
-    tint(img, lay, 130)
 
     # Header: a typed wake-up call, the cursor parked after the last word.
     hf = b.font('JetBrains Mono:weight=100', 38 * S)

@@ -109,7 +109,7 @@ prebuilt_etc {
     name: "recovery-theme-terminal-cli",
     recovery: true,
     sub_dir: "recovery-themes/terminal-cli",
-    srcs: ["terminal-cli/big.png", "terminal-cli/font.png", "terminal-cli/home.png", "terminal-cli/home_sel.png", "terminal-cli/mid.png", "terminal-cli/name.png", "terminal-cli/page.png", "terminal-cli/theme.conf", "terminal-cli/thumb.png"],
+    srcs: ["terminal-cli/big.png", "terminal-cli/font.png", "terminal-cli/home.png", "terminal-cli/home_sel.png", "terminal-cli/mid.png", "terminal-cli/name.png", "terminal-cli/page.png", "terminal-cli/rain.png", "terminal-cli/theme.conf", "terminal-cli/thumb.png"],
 }
 
 prebuilt_etc {

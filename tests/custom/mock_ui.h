@@ -249,6 +249,39 @@ struct ScreenRecoveryUI {
   void ReadConsole(int cols, int line_h);
   Surface home_img_, home_sel_img_, page_img_, title_img_, theme_font_;
   Surface big_font_;
+  // Background animation layer (theme_draw.inc DrawRain): an A8 atlas.
+  Surface rain_font_;
+  int rain_w_ = 0, rain_h_ = 0;
+  int rain_seen_tick_ = -1, rain_owed_ = 0;
+  mutable int rain_drawn_tick_ = -1;
+  double rain_pause_until_ = 0;
+  bool RainOn() const;
+  int RainTick() const;
+  void DrawRain();
+  bool RainFrame(const unsigned char** px, int* stride) const {
+    cairo_surface_t* s = cairo_get_target(ctx);
+    if (cairo_surface_get_type(s) != CAIRO_SURFACE_TYPE_IMAGE || cairo_image_surface_get_width(s) != 1080) return false;
+    cairo_surface_flush(s);
+    *px = cairo_image_surface_get_data(s);
+    *stride = cairo_image_surface_get_stride(s);
+    return true;
+  }
+  void RainGlyph(int x, int y, int glyph) const {
+    const int gx = (1 + glyph % 94) * rain_w_;
+    unsigned char* d = cairo_image_surface_get_data(rain_font_.get());
+    const int stride = cairo_image_surface_get_stride(rain_font_.get());
+    for (int yy = 0; yy < rain_h_; ++yy) for (int xx = 0; xx < rain_w_; ++xx) if (d[yy * stride + gx + xx]) ++blend_px;
+    cairo_save(ctx);
+    cairo_rectangle(ctx, x, y, rain_w_, rain_h_); cairo_clip(ctx);
+    cairo_mask_surface(ctx, rain_font_.get(), x - gx, y);
+    cairo_restore(ctx);
+    cairo_surface_mark_dirty(cairo_get_target(ctx));
+  }
+  // The phone reads text from the pixels; the host's art check draws frames
+  // without glyphs (no_text), so the recorded spans stand in for them.
+  void RainBlockText(std::vector<theme::Rect>* out) const {
+    for (const auto& s : spans) out->push_back({ s.x, s.y, s.r - s.x, s.h });
+  }
   int big_font_w_ = 0, big_font_h_ = 0;
   std::vector<int> big_left_, big_adv_;
   int BigW(const std::string& s, int cell) const;

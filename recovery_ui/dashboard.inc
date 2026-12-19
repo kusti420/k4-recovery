@@ -514,7 +514,9 @@ void ScreenRecoveryUI::DrawActivity() {
       act_rect_ = theme::PageActivityOf(theme_);
       act_style_ = PageStyle(theme_.activity);
     }
-    return DrawActivityThemed();
+    DrawActivityThemed();
+    if (!console_open_) DrawRain();
+    return;
   }
   const Activity& a = activity_;
   const Rgb tint = ActivityTint(a.state);
@@ -675,6 +677,13 @@ void ScreenRecoveryUI::DrawFish() {
 bool ScreenRecoveryUI::DrawAnimationFrame(bool install_page) {
   // The theme picker's pages have no live parts: nothing paints over them.
   if (picker_) return anim_drew_ = false, true;
+  // Rain (background animation layer): a new step is drawn as a full frame,
+  // and once more for the other buffer, so no buffer keeps an older step.
+  if (RainOn()) {
+    const int tick = RainTick();
+    if (tick != rain_seen_tick_) return rain_seen_tick_ = tick, rain_owed_ = 1, false;
+    if (rain_owed_ > 0) return --rain_owed_, false;
+  }
   const double t = now();
   if (t >= anim_poll_at_) {
     // Every live frame: a live part painted from a stale activity_ (a bar at the
@@ -1044,6 +1053,7 @@ void ScreenRecoveryUI::DrawConsole() {
                           themed ? th.accent : Rgb{ 178, 44, 8 }));
     DrawTextLine(console_pill_x_ + 28, console_pill_y_ + (h - char_height_) / 2, more, true);
   }
+  if (console_open_) DrawRain();
 }
 
 // Shortens |s| to |cols| characters with "..." in the middle, so a file name keeps

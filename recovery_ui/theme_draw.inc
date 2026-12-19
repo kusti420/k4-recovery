@@ -1149,3 +1149,70 @@ bool ScreenRecoveryUI::DrawDigits(int cx, int cy, const std::string& s) const {
   }
   return true;
 }
+
+// ---- Background animation layer (theme key rain_font; off by default).
+// Falling glyph streams (theme::RainDrops) are drawn as the last layer of a
+// full frame, but only into cells whose pixels, with a margin, are still bare
+// background: the rain shows behind everything and never touches text or a
+// control, so readability and contrast are those of the page without it.
+// Every frame that shows a new step is a full frame (DrawAnimationFrame).
+bool ScreenRecoveryUI::RainOn() const { return rain_font_ && !theme_.is_default() && Styled(); }
+
+int ScreenRecoveryUI::RainTick() const {
+  if (now() < rain_pause_until_ && rain_drawn_tick_ >= 0) return rain_drawn_tick_;
+  return static_cast<int>(now() * std::max(1, theme_.rain_fps));
+}
+
+void ScreenRecoveryUI::DrawRain() {
+  if (!RainOn() || picker_) return;
+  const unsigned char* px = nullptr;
+  int stride = 0;
+  if (!RainFrame(&px, &stride) || !px) return;
+  const int tick = RainTick();
+  rain_drawn_tick_ = tick;
+  std::vector<theme::RainDrop> drops;
+  theme::RainDrops(tick, rain_w_, rain_h_, 94, &drops);
+  std::vector<theme::Rect> block;
+  RainBlockText(&block);
+  if (act_home_ && HasDashboard() && !console_open_ && !cred_open_) {
+    // No movement over an action (themes.cpp live check) or the console button.
+    for (int i = 0; i < 8; ++i) block.push_back(geo_.item[i]);
+    block.push_back(geo_.console);
+  }
+  if (console_open_) block.push_back(theme::PageActivityOf(theme_));
+  const theme::Rgb bg = theme_.bg;
+  const int lim = std::max({ bg.r, bg.g, bg.b }) + 12, m = 12;
+  std::vector<const theme::RainDrop*> show;
+  for (const auto& d : drops) {
+    const int l = std::max(0, d.x - m), t = std::max(theme::kStatusBand, d.y - m);
+    const int r = std::min(1080, d.x + rain_w_ + m), b = std::min(2400, d.y + rain_h_ + m);
+    if (d.x + rain_w_ > 1080 || d.y + rain_h_ > 2400) continue;
+    bool bare = true;
+    for (const auto& k : block)
+      if (l < k.x + k.w && k.x < r && t < k.y + k.h && k.y < b) { bare = false; break; }
+    for (int y = t; y < b && bare; y += 3) {
+      const unsigned char* row = px + static_cast<long>(y) * stride;
+      for (int x = l; x < r; x += 3) {
+        const unsigned char* p = row + x * 4;
+        if (p[0] > lim || p[1] > lim || p[2] > lim) { bare = false; break; }
+      }
+    }
+    if (bare) show.push_back(&d);
+  }
+  const theme::Rgb a = theme_.accent, white{ 255, 255, 255 };
+  const int peak = std::clamp(theme_.rain_peak, 0, 100);
+  for (const auto* d : show) {
+    theme::Rgb c;
+    if (d->level == 255) {
+      c = theme::Mix(a, white, 1, 3);
+      const int k = std::min(100, peak * 3 / 2);
+      c = { c.r * k / 100, c.g * k / 100, c.b * k / 100 };
+    } else {
+      const int k = peak * d->level / 200;
+      c = { a.r * k / 100, a.g * k / 100, a.b * k / 100 };
+    }
+    if (c.r + c.g + c.b < 24) continue;
+    gr_color(c.r, c.g, c.b, 255);
+    RainGlyph(d->x, d->y, d->glyph);
+  }
+}

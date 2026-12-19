@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -102,6 +103,12 @@ struct Theme {
   bool ring_arc = false;
   bool hazard = false;    // hazard stripe above the big word of a working poster slab
   int bar_segments = 0;   // Activity progress bar as N blocks (0 = solid, max 40)
+  // Background animation layer (capability, off unless rain_font is set):
+  // falling glyph streams from a 96-cell atlas, drawn only into cells of the
+  // finished frame that are still bare background (theme_draw.inc DrawRain).
+  std::string rain_font;
+  int rain_fps = 12;    // simulation steps per second (1..30)
+  int rain_peak = 45;   // tail brightness, % of the accent (head is brighter)
   // Rect in home_sel_image with 11 equal cells "0123456789%": big percent.
   Rect ring_digits;
   // Install ring colours: disc, inner disc, unlit bead.
@@ -219,7 +226,8 @@ inline bool Parse(const std::string& text, Theme* t) {
                                     { "rim_width", &t->rim_width }, { "cols", &t->cols },
                                     { "top", &t->top }, { "item_h", &t->item_h },
                                     { "gap", &t->gap }, { "margin", &t->margin },
-                                    { "bar_segments", &t->bar_segments } };
+                                    { "bar_segments", &t->bar_segments },
+                                    { "rain_fps", &t->rain_fps }, { "rain_peak", &t->rain_peak } };
   std::map<std::string, bool*> bools{ { "shadow", &t->shadow }, { "glow", &t->glow },
                                       { "fish", &t->fish }, { "highlight", &t->highlight },
                                       { "activity_image", &t->activity_image },
@@ -229,7 +237,7 @@ inline bool Parse(const std::string& text, Theme* t) {
                                               { "home_sel_image", &t->home_sel_image },
                                               { "page_image", &t->page_image }, { "font", &t->font },
                                               { "big_font", &t->big_font }, { "mid_font", &t->mid_font }, { "name_font", &t->name_font }, { "body_font", &t->body_font },
-                                              { "title_image", &t->title_image } };
+                                              { "title_image", &t->title_image }, { "rain_font", &t->rain_font } };
   // Unset sub page card colours derive from the palette, not the default theme.
   // "surface" itself is validated with the other colours below.
   Rgb surface{};
@@ -267,7 +275,7 @@ inline bool Parse(const std::string& text, Theme* t) {
       if (!ParseColor(v, c->second)) bad(k, v);
     } else if (auto i = ints.find(k); i != ints.end()) {
       if (!ParseInt(v, k == "cols" || k == "top" || k == "item_h" ? 1 : 0,
-                    k == "top" ? 2200 : k == "item_h" ? 800 : k == "cols" ? 4 : k == "bar_segments" ? 40 : 400, i->second))
+                    k == "top" ? 2200 : k == "item_h" ? 800 : k == "cols" ? 4 : k == "bar_segments" ? 40 : k == "rain_fps" ? 30 : k == "rain_peak" ? 100 : 400, i->second))
         bad(k, v);
     } else if (auto b = bools.find(k); b != bools.end()) {
       if (v == "on" || v == "true" || v == "1") *b->second = true;
@@ -610,4 +618,35 @@ inline void InkSpans(const unsigned char* data, int stride, int cw, int ch, std:
     (*adv)[g] = hi - lo + 1 + gap;
   }
 }
+// ---- Background animation layer: digital rain. Pure and deterministic: the
+// same tick gives the same drops on the phone and on the host, so a full frame
+// and any frame drawn at that tick agree.
+struct RainDrop { int x, y, glyph, level; };  // level 0..255, 255 = the head
+inline uint32_t RainHash(uint32_t a, uint32_t b = 0, uint32_t c = 0) {
+  uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
+  h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12, h *= 0x297A2D39u, h ^= h >> 15;
+  return h;
+}
+// Columns cw + 4 px apart below the status band, rows ch apart. Each column
+// carries one stream: its own speed (1..3 rows per 2 ticks), length (8..27)
+// and phase; glyphs re-roll slowly so the tail shimmers.
+inline void RainDrops(int tick, int cw, int ch, int nglyph, std::vector<RainDrop>* out) {
+  out->clear();
+  if (cw <= 0 || ch <= 0 || nglyph <= 0 || tick < 0) return;
+  const int pitch = cw + 4, cols = (1080 - 4) / pitch, rows = (2400 - kStatusBand) / ch;
+  for (int c = 0; c < cols; ++c) {
+    const uint32_t h = RainHash(c, 0x5eed);
+    const int speed = 1 + h % 3, len = 8 + (h >> 4) % 20, gap = 6 + (h >> 10) % 40;
+    const int period = rows + len + gap;
+    const int head = static_cast<int>((h >> 16) % period + static_cast<long long>(tick) * speed / 2) % period;
+    for (int k = 0; k < len; ++k) {
+      const int r = head - k;
+      if (r < 0 || r >= rows) continue;
+      const int level = k == 0 ? 255 : 200 * (len - k) / len;
+      const uint32_t g = RainHash(c, r, (tick + (h >> 8) % 7) / (5 + (h >> 20) % 6));
+      out->push_back({ 2 + c * pitch, kStatusBand + r * ch, static_cast<int>(g % nglyph), level });
+    }
+  }
+}
+
 }  // namespace theme

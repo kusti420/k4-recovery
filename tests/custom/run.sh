@@ -47,6 +47,9 @@ g++ -fno-rtti -Irecovery_ui/include -O2 -std=c++17 -Wall -Wextra -Werror tests/c
 # FIGHTS_OUT=dir keeps the live/full pair of every fight found.
 "$work/fights" $(cd themes && ls -d */ | tr -d / | grep -v '^$')
 echo "PASS no fights: every live frame on a two-flip-old buffer equals the full frame of that instant"
+g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/rain.cpp -o "$work/rain" $(pkg-config --cflags --libs cairo)
+"$work/rain"
+echo "PASS rain layer: moves between steps, same clock same frame, off without rain_font"
 python3 -I tests/custom/theme_pngs.py
 echo "PASS theme images load in minui"
 g++ -fno-rtti -Irecovery_ui/include -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/themes.cpp -o "$work/themes" $(pkg-config --cflags --libs cairo)
