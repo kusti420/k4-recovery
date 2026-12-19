@@ -899,6 +899,7 @@ struct FrameStats {
   int frames = 0, flips = 0, inputs = 0;
   double draw = 0, flip = 0, input_wait = 0, input_wait_max = 0, t0 = 0;
 } g_fs;
+double g_fs_last = 0;
 }  // namespace
 static void TimedFlip() {
   const double a = now();
@@ -906,21 +907,33 @@ static void TimedFlip() {
   g_fs.flip += now() - a;
   ++g_fs.flips;
 }
-static void ReportFrame(double draw_s) {
-  // A window covers continuous motion only: a pause of 200 ms starts a new one.
-  static double last = 0;
-  const double t = now();
-  if (t - last > 0.2) g_fs = FrameStats{};
-  last = t;
-  g_fs.draw += draw_s;
-  if (g_fs.frames++ == 0) g_fs.t0 = t;
-  if (g_fs.frames < 30) return;
-  const double span = now() - g_fs.t0;
+static void LogFrames(double span) {
   LOG(VERBOSE) << android::base::StringPrintf(
       "frames: %d in %.0f ms (%.1f fps) draw %.1f ms/frame, %d flips %.1f ms each, %d moves, input wait avg %.1f max %.1f ms",
       g_fs.frames, span * 1000, g_fs.frames / std::max(span, 1e-6), g_fs.draw * 1000 / g_fs.frames, g_fs.flips,
       g_fs.flips ? g_fs.flip * 1000 / g_fs.flips : 0.0, g_fs.inputs,
       g_fs.inputs ? g_fs.input_wait * 1000 / g_fs.inputs : 0.0, g_fs.input_wait_max * 1000);
+}
+// Called on still frames: logs a finished window of motion.
+static void FlushFrames() {
+  if (g_fs.frames >= 5 && now() - g_fs_last > 0.2) {
+    LogFrames(g_fs_last - g_fs.t0);
+    g_fs = FrameStats{};
+  }
+}
+static void ReportFrame(double draw_s) {
+  // A window covers continuous motion only: a pause of 200 ms ends it, and a
+  // window of at least 5 frames is logged then; long motion logs every 30.
+  const double t = now();
+  if (t - g_fs_last > 0.2) {
+    if (g_fs.frames >= 5) LogFrames(g_fs_last - g_fs.t0);
+    g_fs = FrameStats{};
+  }
+  g_fs_last = t;
+  g_fs.draw += draw_s;
+  if (g_fs.frames++ == 0) g_fs.t0 = t;
+  if (g_fs.frames < 30) return;
+  LogFrames(t - g_fs.t0);
   g_fs = FrameStats{};
 }
 
@@ -1259,6 +1272,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
 
       if (redraw) update_progress_locked();
       if (timing) ReportFrame(now() - start - (g_fs.flip - flip_before));
+      else FlushFrames();
     }
 
     double end = now();
