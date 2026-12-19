@@ -99,24 +99,10 @@ prebuilt_etc {
 }
 
 prebuilt_etc {
-    name: "recovery-theme-single-column-list",
-    recovery: true,
-    sub_dir: "recovery-themes/single-column-list",
-    srcs: ["single-column-list/big.png", "single-column-list/body.metrics", "single-column-list/body.png", "single-column-list/font.png", "single-column-list/home.png", "single-column-list/home_sel.png", "single-column-list/mid.png", "single-column-list/name.png", "single-column-list/theme.conf", "single-column-list/thumb.png"],
-}
-
-prebuilt_etc {
     name: "recovery-theme-split-console",
     recovery: true,
     sub_dir: "recovery-themes/split-console",
     srcs: ["split-console/big.png", "split-console/body.metrics", "split-console/body.png", "split-console/font.png", "split-console/home.png", "split-console/home_sel.png", "split-console/mid.png", "split-console/name.png", "split-console/page.png", "split-console/theme.conf", "split-console/thumb.png"],
-}
-
-prebuilt_etc {
-    name: "recovery-theme-statusbar-activity",
-    recovery: true,
-    sub_dir: "recovery-themes/statusbar-activity",
-    srcs: ["statusbar-activity/big.png", "statusbar-activity/body.metrics", "statusbar-activity/body.png", "statusbar-activity/font.png", "statusbar-activity/home.png", "statusbar-activity/home_sel.png", "statusbar-activity/mid.png", "statusbar-activity/name.png", "statusbar-activity/page.png", "statusbar-activity/theme.conf", "statusbar-activity/thumb.png"],
 }
 
 prebuilt_etc {
@@ -150,9 +136,7 @@ phony {
         "recovery-theme-oneui-native",
         "recovery-theme-radial-menu",
         "recovery-theme-retro-crt",
-        "recovery-theme-single-column-list",
         "recovery-theme-split-console",
-        "recovery-theme-statusbar-activity",
         "recovery-theme-terminal-cli",
         "recovery-theme-timeline-stepper",
     ],

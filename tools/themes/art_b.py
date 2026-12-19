@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Baked scenes for six concept themes (07-13): dashboard-gauges,
-single-column-list, card-stack, minimal-mono, dot-matrix,
+card-stack, minimal-mono, dot-matrix,
 ios-sheets. Each scene is drawn as SVG at the layout's own rectangles (from
 the C++ table, via build.geometry) and rendered with rsvg-convert, so it
 matches the concept drawings type for type. The phone only blits the result
@@ -151,34 +151,8 @@ def dashboard_gauges(geo, sel, page):
     return o
 
 
-# ---------------------------------------------------------------- 08 list
 HINTS = ['Flash a zip or image', 'Data, cache, dalvik', 'Save partitions', 'From a backup',
          'System, vendor, USB-OTG', 'Browse storage', 'Partitions, logs, tools', 'System, recovery, download']
-
-
-def single_column_list(geo, sel, page):
-    o = [R(0, 0, W, H, '#000')]
-    if page:
-        return o + page_title('Recovery', 'Galaxy A52s 5G', '#fff', '#888', 64, 36, rule='#1a1a1a')
-    for i, a in enumerate(A):
-        x, y, w, h = geo['items'][i]
-        if sel:
-            o += [R(x, y, w, h, '#1b0a05', 28), R(x, y + 24, 8, h - 48, '#fc3a07', 4)]
-        iy = y + (h - 96) // 2
-        o += [R(x + 24, iy, 96, 96, '#2a1208' if sel else '#1c1c1c', 28),
-              T(x + 72, iy + 66, G[i], '#fc3a07', 50, font=SYM, a='middle'),
-              T(x + 160, y + h / 2 - 8, a, '#fff', 50, 600 if sel else 500),
-              T(x + 160, y + h / 2 + 46, HINTS[i], '#aaa' if sel else '#888', 34),
-              chevron(x + w - 30, y + h / 2, '#fc3a07' if sel else '#555', 1.1)]
-        if i < 7 and not sel:
-            o.append(L(x + 160, y + h + 7, x + w, y + h + 7, '#1a1a1a', 2))
-    x, y, w, h = geo['console']
-    o += [L(x, y - 20, x + w, y - 20, '#1a1a1a', 2),
-          R(x + 24, y + (h - 96) // 2, 96, 96, '#1c1c1c', 28),
-          T(x + 72, y + h / 2 + 16, '>_', '#fc3a07', 40, 700, 'middle', font=MONO),
-          T(x + 160, y + h / 2 + 16, 'Console', '#fff', 46, 500),
-          chevron(x + w - 30, y + h / 2, '#555', 1.1)]
-    return o
 
 
 # ---------------------------------------------------------------- 09 card stack
@@ -334,14 +308,8 @@ def bottom_sheet(geo, sel, page):
     return tiles(geo, sel, page, True, 250, 'a52sxq')
 
 
-def statusbar_tiles(geo, sel, page):
-    return tiles(geo, sel, page, False, geo['items'][0][1] - 90, 'Galaxy A52s 5G  ·  a52sxq')
-
-
 SCENES = {
-    'single-column-list': single_column_list,
     'material-you-pills': material_you_pills, 'minimal-mono': minimal_mono, 'ios-sheets': ios_sheets,
-    'statusbar-activity': statusbar_tiles,
 }
 
 

@@ -43,7 +43,7 @@ struct Rect {
   bool empty() const { return w <= 0 || h <= 0; }
 };
 
-enum class Layout { GridTiles, SingleList, CardStack, Radial, Timeline, Sheets, StatusbarActivity,
+enum class Layout { GridTiles, SingleList, CardStack, Radial, Timeline, Sheets,
                     SplitConsole, Terminal, Hud };
 enum class Activity { Card, Slab, Statusbar, Sheet, ConsoleTail, Ring };
 enum class Install { Ring, Steps, Big, Sheet };
@@ -57,8 +57,7 @@ enum class RowMarker { None, Chevron, Index };
 struct Named { const char* name; int value; };
 constexpr Named kLayouts[] = { { "grid-tiles", 0 }, { "single-list", 1 }, { "card-stack", 2 },
                                { "radial", 3 }, { "timeline", 4 }, { "sheets", 5 },
-                               { "statusbar-activity", 6 }, { "split-console", 7 },
-                               { "terminal", 8 }, { "hud", 9 } };
+                               { "split-console", 6 }, { "terminal", 7 }, { "hud", 8 } };
 constexpr Named kActivities[] = { { "card", 0 }, { "slab", 1 }, { "statusbar", 2 },
                                   { "sheet", 3 }, { "console-tail", 4 }, { "ring", 5 } };
 constexpr Named kInstalls[] = { { "ring", 0 }, { "steps", 1 }, { "big", 2 }, { "sheet", 3 } };
@@ -437,12 +436,6 @@ inline Geometry HomeGeometry(const Theme& t) {
       for (int i = 0; i < 8; ++i) g.item[i] = { 40, 380 + i * 130 + (i >= 4 ? 60 : 0), 1000, 130 };
       g.activity = { 40, 1520, 1000, 400 };
       g.console = { 40, 1960, 1000, 130 };
-      break;
-    case Layout::StatusbarActivity:
-      grid(2, 500, 330, 30, 60);
-      g.activity = { 0, 146, 1080, 160 };
-      g.console = { 60, 2000, 960, 140 };
-      g.title = { 0, 310, 1080, 180 };
       break;
     case Layout::SplitConsole:
       grid(4, 260, 225, 20, 60);
