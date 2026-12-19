@@ -61,12 +61,18 @@ static std::vector<std::string> InitThermalPaths() {
 int GetMaxValueFromThermalZone() {
   static std::vector<std::string> thermal_paths = InitThermalPaths();
   int max_temperature = -1;
-  for (const auto& path : thermal_paths) {
+  size_t unreadable = 0;
+  for (auto it = thermal_paths.begin(); it != thermal_paths.end();) {
+    const auto& path = *it;
     std::string content;
     if (!android::base::ReadFileToString(path, &content)) {
-      PLOG(WARNING) << "Failed to read " << path;
+      // Many zones on this SoC have no readable sensor (EINVAL): drop them
+      // after the first try, one log line in total, nothing on the screen.
+      it = thermal_paths.erase(it);
+      ++unreadable;
       continue;
     }
+    ++it;
 
     int temperature;
     if (!android::base::ParseInt(android::base::Trim(content), &temperature)) {
@@ -75,6 +81,7 @@ int GetMaxValueFromThermalZone() {
     }
     max_temperature = std::max(temperature, max_temperature);
   }
+  if (unreadable) LOG(INFO) << "Thermal: " << unreadable << " zones without a readable sensor skipped";
   LOG(INFO) << "current maximum temperature: " << max_temperature;
   return max_temperature;
 }

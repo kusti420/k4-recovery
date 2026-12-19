@@ -50,9 +50,8 @@ bool ViolatesSPLDowngrade(ZipArchiveHandle zip, std::string_view current_spl) {
   static constexpr auto&& OTA_OTA_METADATA = "META-INF/com/android/metadata.pb";
   ZipEntry64 metadata_entry;
   if (FindEntry(zip, OTA_OTA_METADATA, &metadata_entry) != 0) {
-    LOG(WARNING) << "Failed to find " << OTA_OTA_METADATA
-                 << " treating this as non-spl-downgrade, permit OTA install. If device bricks "
-                    "after installing, check kernel log to see if /data failed to decrypt";
+    // Normal for every non-OTA zip (ROMs, mods): log only, not a warning on screen.
+    LOG(INFO) << "No " << OTA_OTA_METADATA << ": no security patch check for this zip";
     return false;
   }
   const auto metadata_entry_length = metadata_entry.uncompressed_length;
