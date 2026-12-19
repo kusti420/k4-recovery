@@ -198,7 +198,7 @@ def card_stack(geo, sel, page):
 def minimal_mono(geo, sel, page):
     o = [R(0, 0, W, H, '#000')]
     if page:
-        return o + page_title('recovery', 'a52sxq', '#fff', '#555', 56, 34, tw=300)
+        return o  # page_title = name
     o += [T(100, 360, 'recovery', '#fff', 56, 300), T(100, 420, 'a52sxq', '#555', 36, 300)]
     for i, a in enumerate(A):
         x, y, w, h = geo['items'][i]
@@ -211,7 +211,7 @@ def minimal_mono(geo, sel, page):
 
 
 # ---------------------------------------------------------------- 12 dot matrix
-def dot_text(x, y, text, cell, c='#fff', font='DejaVu Sans Mono:bold', px=11):
+def dot_text(x, y, text, cell, c='#fff', font='JetBrains Mono:bold', px=11):
     """Text as an LED matrix: render small, then one dot per lit pixel."""
     from PIL import ImageDraw, ImageFont
     f = ImageFont.truetype(build.font_file(font.split(':')[0], 'bold' in font), px)
@@ -229,8 +229,7 @@ def dot_text(x, y, text, cell, c='#fff', font='DejaVu Sans Mono:bold', px=11):
 def dot_matrix(geo, sel, page):
     o = [R(0, 0, W, H, '#000')]
     if page:
-        return o + dot_text(180, 238, 'RECOVERY', 7) + [C(1000, 250, 14, '#d71921'),
-                                                         T(180, 360, 'A52SXQ', '#888', 30, font=MONO, ls=6)]
+        return o + [C(1000, 250, 14, '#d71921')]  # page_title = name
     o += dot_text(64, 200, 'RECOVERY', 10) + [C(1000, 240, 18, '#d71921'), T(60, 360, 'A52SXQ', '#888', 36, font=MONO, ls=6)]
     for i, a in enumerate(A):
         x, y, w, h = geo['items'][i]
@@ -250,7 +249,7 @@ IOS = ['#FF9F0A', '#FF453A', '#0A84FF', '#30D158', '#64D2FF', '#BF5AF2', '#8E8E9
 def ios_sheets(geo, sel, page):
     o = [R(0, 0, W, H, '#000')]
     if page:
-        return o + page_title('Recovery', 'Galaxy A52s 5G', '#fff', '#8e8e93', 72, 34)
+        return o  # page_title = name
     o += [T(60, 262, 'Recovery', '#fff', 92, 700), T(62, 322, 'Galaxy A52s 5G', '#8e8e93', 38)]
     it = geo['items']
     for g in (it[:4], it[4:]):
@@ -263,7 +262,7 @@ def ios_sheets(geo, sel, page):
             o.append(f'<clipPath id="k{i}"><rect x="{x}" y="{y}" width="{w}" height="{h}"/></clipPath>')
             o.append(f'<g clip-path="url(#k{i})">' + R(x, y - (0 if top else 40), w, h + (0 if top else 40) + (0 if bot else 40), '#2c2c2e', 36) + '</g>')
         o += [R(x + 40, y + (h - 70) // 2, 70, 70, IOS[i], 18),
-              T(x + 75, y + h / 2 + 14, G[i], '#fff', 40, font=SYM, a='middle'),
+              icon(i, x + 75, y + h / 2, 38, '#fff', 4),
               T(x + 150, y + h / 2 + 16, a, '#fff', 46),
               chevron(x + w - 44, y + h / 2, '#0a84ff' if sel else '#5a5a5e', 0.9, 5)]
         if i % 4 != 3 and not sel:

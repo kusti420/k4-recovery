@@ -32,7 +32,7 @@ prebuilt_etc {
     name: "recovery-theme-dot-matrix",
     recovery: true,
     sub_dir: "recovery-themes/dot-matrix",
-    srcs: ["dot-matrix/font.png", "dot-matrix/home.png", "dot-matrix/home_sel.png", "dot-matrix/page.png", "dot-matrix/theme.conf"],
+    srcs: ["dot-matrix/big.png", "dot-matrix/font.png", "dot-matrix/home.png", "dot-matrix/home_sel.png", "dot-matrix/mid.png", "dot-matrix/name.png", "dot-matrix/page.png", "dot-matrix/theme.conf"],
 }
 
 prebuilt_etc {
@@ -53,7 +53,7 @@ prebuilt_etc {
     name: "recovery-theme-ios-sheets",
     recovery: true,
     sub_dir: "recovery-themes/ios-sheets",
-    srcs: ["ios-sheets/font.png", "ios-sheets/home.png", "ios-sheets/home_sel.png", "ios-sheets/page.png", "ios-sheets/theme.conf"],
+    srcs: ["ios-sheets/font.png", "ios-sheets/home.png", "ios-sheets/home_sel.png", "ios-sheets/mid.png", "ios-sheets/name.png", "ios-sheets/page.png", "ios-sheets/theme.conf"],
 }
 
 prebuilt_etc {
@@ -67,7 +67,7 @@ prebuilt_etc {
     name: "recovery-theme-minimal-mono",
     recovery: true,
     sub_dir: "recovery-themes/minimal-mono",
-    srcs: ["minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/page.png", "minimal-mono/theme.conf"],
+    srcs: ["minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/mid.png", "minimal-mono/name.png", "minimal-mono/page.png", "minimal-mono/theme.conf"],
 }
 
 prebuilt_etc {
