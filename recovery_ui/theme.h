@@ -107,7 +107,7 @@ struct Theme {
   // Text drawn by the engine when the theme has no title sprite.
   std::string title_text = "Recovery", subtitle_text;
   // Optional assets, paths relative to dir.
-  std::string home_image, home_sel_image, page_image, title_image, font, big_font, mid_font, name_font, tiles;
+  std::string home_image, home_sel_image, page_image, title_image, font, big_font, mid_font, name_font, body_font, tiles;
   // Layout parameters (0 = preset default).
   int cols = 0, top = 0, item_h = 0, gap = -1, margin = -1;
   Rect activity_rect, console_rect;
@@ -216,7 +216,7 @@ inline bool Parse(const std::string& text, Theme* t) {
   std::map<std::string, std::string*> assets{ { "home_image", &t->home_image },
                                               { "home_sel_image", &t->home_sel_image },
                                               { "page_image", &t->page_image }, { "font", &t->font },
-                                              { "big_font", &t->big_font }, { "mid_font", &t->mid_font }, { "name_font", &t->name_font },
+                                              { "big_font", &t->big_font }, { "mid_font", &t->mid_font }, { "name_font", &t->name_font }, { "body_font", &t->body_font },
                                               { "title_image", &t->title_image } };
   // Unset sub page card colours derive from the palette, not the default theme.
   if (!kv.count("sel") && kv.count("surface")) {
@@ -506,6 +506,27 @@ inline bool Validate(const Geometry& g, std::string* why) {
 
 // Proportional spacing for a fixed-cell big font: where each glyph's ink
 // starts in its cell and how far to advance after it (regular row only).
+// body_font metrics (build.py): two lines, regular then bold, of 96
+// "left advance" pairs. False when malformed.
+inline bool ParseMetrics(const std::string& text, int cw, std::vector<int> left[2], std::vector<int> adv[2]) {
+  const char* p = text.c_str();
+  for (int row = 0; row < 2; ++row) {
+    left[row].assign(96, 0);
+    adv[row].assign(96, cw);
+    for (int g = 0; g < 96; ++g) {
+      char* end = nullptr;
+      const long l = strtol(p, &end, 10);
+      if (end == p) return false;
+      p = end;
+      const long a = strtol(p, &end, 10);
+      if (end == p || l < 0 || l >= cw || a < 1 || a > cw) return false;
+      p = end;
+      left[row][g] = static_cast<int>(l), adv[row][g] = static_cast<int>(a);
+    }
+  }
+  return true;
+}
+
 inline void InkSpans(const unsigned char* data, int stride, int cw, int ch, std::vector<int>* left,
                      std::vector<int>* adv) {
   left->assign(96, 0);
