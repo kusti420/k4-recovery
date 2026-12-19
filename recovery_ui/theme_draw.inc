@@ -1,0 +1,593 @@
+// Included by dashboard.inc. Drawing for every theme other than the default:
+// the layout presets on home, the six Activity presets and the install
+// centrepieces. Rules that keep each frame cheap on software minui:
+// - bodies are opaque fills or crops of a pre-rendered backdrop image;
+// - nothing large is alpha-blended (glass, glow, scanlines are baked by
+//   tools/themes/build.py);
+// - live parts repaint their own patch opaquely before drawing.
+using theme::Rect;
+
+// ---- Big type: a 5x7 matrix font drawn with opaque fills or dots, in the
+// current colour.
+static const char* const kBigChars = "0123456789%ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-/ ";
+static const unsigned char kBigRows[][7] = {
+  { 14, 17, 19, 21, 25, 17, 14 }, { 4, 12, 4, 4, 4, 4, 14 }, { 14, 17, 1, 2, 4, 8, 31 },
+  { 31, 2, 4, 2, 1, 17, 14 }, { 2, 6, 10, 18, 31, 2, 2 }, { 31, 16, 30, 1, 1, 17, 14 },
+  { 6, 8, 16, 30, 17, 17, 14 }, { 31, 1, 2, 4, 8, 8, 8 }, { 14, 17, 17, 14, 17, 17, 14 },
+  { 14, 17, 17, 15, 1, 2, 12 }, { 24, 25, 2, 4, 8, 19, 3 },
+  { 14, 17, 17, 31, 17, 17, 17 }, { 30, 17, 17, 30, 17, 17, 30 }, { 14, 17, 16, 16, 16, 17, 14 },
+  { 28, 18, 17, 17, 17, 18, 28 }, { 31, 16, 16, 30, 16, 16, 31 }, { 31, 16, 16, 30, 16, 16, 16 },
+  { 14, 17, 16, 23, 17, 17, 15 }, { 17, 17, 17, 31, 17, 17, 17 }, { 14, 4, 4, 4, 4, 4, 14 },
+  { 7, 2, 2, 2, 2, 18, 12 }, { 17, 18, 20, 24, 20, 18, 17 }, { 16, 16, 16, 16, 16, 16, 31 },
+  { 17, 27, 21, 21, 17, 17, 17 }, { 17, 17, 25, 21, 19, 17, 17 }, { 14, 17, 17, 17, 17, 17, 14 },
+  { 30, 17, 17, 30, 16, 16, 16 }, { 14, 17, 17, 17, 21, 18, 13 }, { 30, 17, 17, 30, 20, 18, 17 },
+  { 15, 16, 16, 14, 1, 1, 30 }, { 31, 4, 4, 4, 4, 4, 4 }, { 17, 17, 17, 17, 17, 17, 14 },
+  { 17, 17, 17, 17, 17, 10, 4 }, { 17, 17, 17, 21, 21, 21, 10 }, { 17, 17, 10, 4, 10, 17, 17 },
+  { 17, 17, 10, 4, 4, 4, 4 }, { 31, 1, 2, 4, 8, 16, 31 }, { 0, 0, 0, 0, 0, 12, 12 },
+  { 0, 12, 12, 0, 12, 12, 0 }, { 0, 0, 0, 31, 0, 0, 0 }, { 1, 2, 2, 4, 8, 8, 16 }, { 0, 0, 0, 0, 0, 0, 0 },
+};
+static int BigWidth(const std::string& s, int cell) { return static_cast<int>(s.size()) * 6 * cell - cell; }
+static void BigText(int x, int y, const std::string& s, int cell, bool dots) {
+  for (char ch : s) {
+    const char c = static_cast<char>(toupper(static_cast<unsigned char>(ch)));
+    const char* at = c ? strchr(kBigChars, c) : nullptr;
+    if (at) {
+      const unsigned char* rows = kBigRows[at - kBigChars];
+      for (int r = 0; r < 7; ++r)
+        for (int b = 0; b < 5; ++b) {
+          if (!(rows[r] & (16 >> b))) continue;
+          const int px = x + b * cell, py = y + r * cell;
+          if (px < 0 || py < 0 || px + cell > 1080 || py + cell > 2400) continue;
+          if (dots) {
+            const int rad = std::max(1, cell * 2 / 5), cx = px + cell / 2, cy = py + cell / 2;
+            for (int dy = -rad; dy < rad; ++dy) {
+              const double yy = dy + 0.5;
+              const int half = static_cast<int>(std::sqrt(std::max(0.0, rad * rad - yy * yy)) + 0.5);
+              if (half > 0) gr_fill(cx - half, cy + dy, cx + half, cy + dy + 1);
+            }
+          } else {
+            const int gap = std::max(1, cell / 8);
+            gr_fill(px, py, px + cell - gap, py + cell - gap);
+          }
+        }
+    }
+    x += 6 * cell;
+  }
+}
+
+static inline void Col(theme::Rgb c) { gr_color(c.r, c.g, c.b, 255); }
+static inline theme::Rgb StateTint(const theme::Theme& t, int state) {
+  return state == 1 ? t.accent : state == 2 ? t.ok : state == 3 ? t.danger : t.idle;
+}
+static std::string Fit(const std::string& s, int px, int cw) {
+  const size_t n = static_cast<size_t>(std::max(0, px / std::max(1, cw)));
+  return s.size() <= n ? s : n > 3 ? s.substr(0, n - 3) + "..." : s.substr(0, n);
+}
+static std::string Lower(std::string s) {
+  for (char& c : s) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+static std::string Upper(std::string s) {
+  for (char& c : s) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+  return s;
+}
+
+// ---- Text in the theme font (or the system font).
+int ScreenRecoveryUI::TCW() const { return theme_font_w_ ? theme_font_w_ : char_width_; }
+int ScreenRecoveryUI::TCH() const { return theme_font_h_ ? theme_font_h_ : char_height_; }
+void ScreenRecoveryUI::TCenter(int cx, int y, const std::string& s, bool bold) const {
+  TText(std::max(0, cx - static_cast<int>(s.size()) * TCW() / 2), y, s, bold);
+}
+
+// Opaque repaint of a patch of the current page behind live parts.
+void ScreenRecoveryUI::Patch(int l, int t, int r, int b, theme::Rgb fill) const {
+  l = std::max(l, 0), t = std::max(t, 0), r = std::min(r, 1080), b = std::min(b, 2400);
+  if (r <= l || b <= t) return;
+  const auto& img = act_home_ ? home_img_ : page_img_;
+  if (img && theme_.activity_image) {
+    DrawSurface(img.get(), l, t, r - l, b - t, l, t);
+    return;
+  }
+  Col(fill);
+  gr_fill(l, t, r, b);
+}
+
+void ScreenRecoveryUI::DrawBackdropThemed(bool home) const {
+  const auto& img = home ? home_img_ : page_img_;
+  if (img) {
+    DrawSurface(img.get(), 0, 0, 1080, 2400, 0, 0);
+    return;
+  }
+  gr_color(0, 0, 0, 255);
+  gr_fill(0, 0, 1080, theme::kStatusBand);
+  const theme::Theme& t = theme_;
+  if (t.backdrop != theme::Backdrop::Gradient) {
+    Col(t.bg);
+    gr_fill(0, theme::kStatusBand, 1080, 2400);
+    return;
+  }
+  for (int y = theme::kStatusBand; y < 2400; y += 16) {
+    Col(theme::Mix(t.bg, t.bg2, y - theme::kStatusBand, 2400 - theme::kStatusBand));
+    gr_fill(0, y, 1080, std::min(y + 16, 2400));
+  }
+}
+
+void ScreenRecoveryUI::DrawCardThemed(int x, int y, int w, int h, int kind) const {
+  using namespace style;
+  const theme::Theme& t = theme_;
+  if (y + h > 2400) h = 2400 - y;
+  if (w <= 0 || h <= 0) return;
+  const int r = std::min(t.radius, std::min(w, h) / 2);
+  theme::Rgb top = t.surface, bottom = t.surface2, rim = t.rim;
+  if (kind == 1) top = t.sel, bottom = t.sel2, rim = t.accent;
+  if (kind == 2) top = t.press, bottom = t.press2, rim = t.ok;
+  if (kind == 3) top = t.dsel, bottom = t.dsel2, rim = t.danger;
+  if (kind == 4) top = t.dpress, bottom = t.dpress2, rim = t.danger;
+  if (t.shadow)
+    for (int k = 0; k < 3 && y + h + k * 2 + 2 <= 2400; ++k) {
+      gr_color(0, 0, 0, 110 - k * 30);
+      gr_fill(x + r, y + h + k * 2, x + w - r, y + h + k * 2 + 2);
+    }
+  if (kind && t.glow) Glow(x, y, w, h, r, rim, 90);
+  RoundRect(x, y, w, h, r, top, bottom);
+  if (t.rim_width || kind) Rim(x, y, w, h, r, kind ? std::max(3, t.rim_width) : t.rim_width, rim);
+  if (kind) {
+    Col(rim);
+    gr_fill(x + 14, y + h / 2 - std::min(36, h / 3), x + 22, y + h / 2 + std::min(36, h / 3));
+  }
+}
+
+// Back arrow drawn with fills, so it sits on any background.
+void ScreenRecoveryUI::DrawBackArrow(bool selected) const {
+  using namespace style;
+  const theme::Theme& t = theme_;
+  const int cx = kBackX + kBackSize / 2, cy = kBackY + kBackSize / 2;
+  Dot(cx, cy, 52, selected ? t.sel : t.surface);
+  if (selected) Rim(cx - 52, cy - 52, 104, 104, 52, 3, t.accent);
+  Col(t.ink);
+  for (int i = 0; i < 24; ++i) {
+    gr_fill(cx + 10 - i, cy - 24 + i, cx + 16 - i, cy - 18 + i);
+    gr_fill(cx + 10 - i, cy + 18 - i, cx + 16 - i, cy + 24 - i);
+  }
+}
+
+void ScreenRecoveryUI::DrawPageHeaderThemed(bool back, bool back_selected) {
+  const theme::Theme& t = theme_;
+  DrawStatusBar();
+  if (!page_img_ && title_img_) {
+    // Pre-rendered title, shifted right of the back arrow.
+    const int x = back ? kBackX + kBackSize + 16 : 0;
+    const int w = std::min<int>(gr_get_width(title_img_.get()), 1080 - x);
+    DrawSurface(title_img_.get(), 0, 0, w, std::min<int>(gr_get_height(title_img_.get()), 244), x, 150);
+  } else if (!page_img_) {
+    const int x = back ? kBackX + kBackSize + 40 : 60;
+    Col(t.ink);
+    TText(x, 200, t.title_text, true);
+    if (!t.subtitle_text.empty()) {
+      Col(t.mute);
+      TText(x, 200 + TCH() + 16, Fit(t.subtitle_text, 1040 - x, TCW()), false);
+    }
+    Col(t.rim);
+    gr_fill(52, 396, 1028, 398);
+  }
+  if (back) DrawBackArrow(back_selected);
+}
+
+// ---- Home.
+void ScreenRecoveryUI::DrawSelection(const Rect& r) const {
+  using namespace style;
+  const theme::Theme& t = theme_;
+  const int rr = std::min(t.radius, std::min(r.w, r.h) / 2);
+  switch (t.select) {
+    case theme::Select::Glow:
+      Glow(r.x, r.y, r.w, r.h, rr, t.accent, 120);
+      Rim(r.x, r.y, r.w, r.h, rr, 3, t.accent);
+      break;
+    case theme::Select::Rim:
+    case theme::Select::Sprite:
+      Rim(r.x, r.y, r.w, r.h, rr, 4, t.accent);
+      break;
+    case theme::Select::Bar:
+      Col(t.accent);
+      gr_fill(r.x, r.y + 8, r.x + 10, r.y + r.h - 8);
+      break;
+  }
+}
+
+void ScreenRecoveryUI::DrawHomeItem(int i, const Rect& r, bool selected) {
+  using namespace style;
+  const theme::Theme& t = theme_;
+  if (home_img_) {
+    if (selected && home_sel_img_) DrawSurface(home_sel_img_.get(), r.x, r.y, r.w, r.h, r.x, r.y);
+    else if (selected) DrawSelection(r);
+    return;
+  }
+  const std::string label = menu_ ? menu_->TextItem(i) : "";
+  switch (t.layout) {
+    case theme::Layout::Radial: {
+      const int cx = r.x + r.w / 2, cy = r.y + r.h / 2, R = std::min(r.w, r.h) / 2;
+      Dot(cx, cy, R, selected ? t.accent : t.rim);
+      Dot(cx, cy, R - 4, selected ? t.sel : t.surface);
+      Col(t.ink);
+      TCenter(cx, cy - TCH() / 2, Fit(label, r.w - 20, TCW()), selected);
+      return;
+    }
+    case theme::Layout::Terminal: {
+      if (selected) {
+        Col(t.sel);
+        gr_fill(r.x, r.y, r.x + r.w, r.y + r.h);
+      }
+      Col(selected ? t.ink : t.text);
+      TText(r.x + 30, r.y + (r.h - TCH()) / 2, Lower("[" + std::to_string(i + 1) + "] " + label), selected);
+      return;
+    }
+    case theme::Layout::Timeline: {
+      Col(t.rim);
+      gr_fill(r.x + 58, std::max(0, r.y - 30), r.x + 62, std::min(2400, r.y + r.h + 30));
+      Dot(r.x + 60, r.y + r.h / 2, 24, selected ? t.accent : t.rim);
+      Dot(r.x + 60, r.y + r.h / 2, 18, selected ? t.accent : t.bg);
+      Col(selected ? t.ink : t.text);
+      TText(r.x + 120, r.y + (r.h - TCH()) / 2, label, selected);
+      return;
+    }
+    default:
+      DrawCardThemed(r.x, r.y, r.w, r.h, selected ? 1 : 0);
+      Col(selected ? t.ink : t.text);
+      TText(r.x + 40, r.y + (r.h - TCH()) / 2, Fit(label, r.w - 60, TCW()), selected);
+      return;
+  }
+}
+
+void ScreenRecoveryUI::DrawConsoleButtonThemed(const Rect& r) const {
+  DrawCardThemed(r.x, r.y, r.w, r.h, console_open_ ? 1 : 0);
+  Col(theme_.accent2);
+  TCenter(r.x + r.w / 2, r.y + (r.h - TCH()) / 2, ">_ Console", true);
+}
+
+void ScreenRecoveryUI::DrawDashboardThemed() {
+  geo_ = theme::HomeGeometry(theme_);
+  DrawBackdropThemed(true);
+  if (!home_img_ && title_img_) {
+    DrawSurface(title_img_.get(), 0, 0, gr_get_width(title_img_.get()),
+                std::min<int>(gr_get_height(title_img_.get()), geo_.title.h), 0, geo_.title.y);
+  } else if (!home_img_) {
+    Col(theme_.ink);
+    TText(60, geo_.title.y + 54, theme_.title_text, true);
+    if (!theme_.subtitle_text.empty()) {
+      Col(theme_.mute);
+      TText(60, geo_.title.y + 54 + TCH() + 16, Fit(theme_.subtitle_text, 980, TCW()), false);
+    }
+  }
+  DrawStatusBar();
+  const int sel = menu_->selection();
+  // In index order, so each card of a card stack covers the one before.
+  for (int i = 0; i < 8; ++i) DrawHomeItem(i, geo_.item[i], i == sel);
+  DrawActivity();
+  if (!geo_.console_inside && !home_img_) DrawConsoleButtonThemed(geo_.console);
+  if (sel == 8) DrawSelection(geo_.activity);
+}
+
+// ---- Activity presets. act_rect_, act_style_ and act_home_ are set by DrawActivity.
+static theme::Activity PageStyle(theme::Activity s) {
+  return s == theme::Activity::Statusbar ? theme::Activity::Slab
+         : s == theme::Activity::Ring    ? theme::Activity::Card
+                                         : s;
+}
+
+theme::Rgb ScreenRecoveryUI::ActBody() const {
+  const theme::Theme& t = theme_;
+  const Activity& a = activity_;
+  if (act_style_ == theme::Activity::Slab)
+    return a.state == 1 ? t.accent : a.state == 2 ? t.ok : a.state == 3 ? t.danger : t.surface;
+  if (act_style_ == theme::Activity::ConsoleTail) return t.bg;
+  if (act_style_ == theme::Activity::Statusbar) return t.track;
+  return t.act;
+}
+
+void ScreenRecoveryUI::DrawActivityThemed() {
+  using namespace style;
+  const theme::Theme& t = theme_;
+  const Activity& a = activity_;
+  const Rect r = act_rect_;
+  const theme::Rgb body = ActBody(), tint = StateTint(t, a.state);
+  const bool on_body = act_style_ == theme::Activity::Slab && a.state;
+  const theme::Rgb ink = on_body ? t.bg : t.ink, mute = on_body ? t.bg : t.mute;
+  const std::string pct = a.show_percent ? std::to_string(a.percent) + "%" : "";
+  const std::string adb = a.usb ? "ADB on" : "ADB off";
+  const bool baked = theme_.activity_image && (act_home_ ? home_img_ : page_img_);
+  const bool inner_console = !act_home_ || geo_.console_inside;
+  const int cw = TCW(), ch = TCH();
+  live_bar_ = {};
+  ring_ = {};
+  switch (act_style_) {
+    case theme::Activity::Card:
+    case theme::Activity::Sheet: {
+      const int rr = std::min(t.act_radius, r.h / 2);
+      if (!baked) {
+        RoundRect(r.x, r.y, r.w, r.h, rr, t.act, t.act2);
+        if (t.rim_width || a.state) Rim(r.x, r.y, r.w, r.h, rr, a.state ? 2 : t.rim_width, a.state ? tint : t.rim);
+      }
+      int y = r.y + 34;
+      if (act_style_ == theme::Activity::Sheet) {
+        Col(t.rim);
+        gr_fill(r.x + r.w / 2 - 60, r.y + 16, r.x + r.w / 2 + 60, r.y + 26);
+        y += 20;
+      } else {
+        Col(t.accent2);
+        TText(r.x + 48, y, "ACTIVITY", true);
+        y += ch + 24;
+      }
+      Col(a.usb ? t.ok : t.mute);
+      TText(r.x + r.w - 48 - static_cast<int>(adb.size()) * cw, r.y + 34 + (act_style_ == theme::Activity::Sheet ? 20 : 0), adb, true);
+      const int adb_w = act_style_ == theme::Activity::Sheet ? static_cast<int>(adb.size() + 2) * cw : 0;
+      Col(ink);
+      TText(r.x + 48, y, Fit(a.label, r.w - 96 - adb_w - static_cast<int>(pct.size() + 1) * cw, cw), true);
+      if (!pct.empty()) {
+        Col(a.state == 2 ? t.ok : t.accent2);
+        TText(r.x + r.w - 48 - adb_w - static_cast<int>(pct.size()) * cw, y, pct, true);
+      }
+      live_bar_ = { r.x + 48, y + ch + 24, r.w - 96, 22 };
+      Col(mute);
+      TText(r.x + 48, live_bar_.y + 50, Fit(a.detail, r.w - 96 - (inner_console ? 300 : 0), cw), false);
+      break;
+    }
+    case theme::Activity::Slab: {
+      if (!baked || a.state) Patch(r.x, r.y, r.x + r.w, r.y + r.h, body);
+      int y = r.y + 30;
+      if (r.h >= 480) {
+        const std::string big = !pct.empty() ? pct : Upper(a.label).substr(0, 8);
+        const int cell = std::max(4, std::min(26, (r.w - 80) / std::max(1, BigWidth(big, 1))));
+        Col(a.state ? ink : t.mute);
+        BigText(r.x + 40, y + 10, big, cell, false);
+        y += cell * 7 + 50;
+      }
+      Col(ink);
+      TText(r.x + 40, y, Fit(Upper(a.label), r.w - 80, cw), true);
+      Col(mute);
+      TText(r.x + 40, y + ch + 14, Fit(a.detail, r.w - 80, cw), false);
+      live_bar_ = { r.x + 40, y + 2 * ch + 40, r.w - 80 - (inner_console && r.h < 480 ? 320 : 0), 20 };
+      Col(ink);
+      TText(r.x + 40, std::min(r.y + r.h - ch - 30, live_bar_.y + 50), adb, true);
+      break;
+    }
+    case theme::Activity::Statusbar: {
+      live_bar_ = r;
+      Patch(r.x, r.y, r.x + r.w, r.y + r.h, t.track);
+      if (a.percent && !a.pulse) {
+        Col(tint);
+        gr_fill(r.x, r.y, r.x + r.w * a.percent / 100, r.y + r.h);
+      }
+      Col(t.ink);
+      TText(r.x + 40, r.y + 28, Fit((pct.empty() ? "" : pct + "  -  ") + a.label, r.w - 80, cw), true);
+      TText(r.x + 40, r.y + 28 + ch + 16, Fit(adb + "  -  " + a.detail, r.w - 80, cw), false);
+      break;
+    }
+    case theme::Activity::ConsoleTail: {
+      if (!baked) Patch(r.x, r.y, r.x + r.w, r.y + r.h, t.bg);
+      const int line_h = ch + 14;
+      int y = r.y + 20;
+      if (r.h > 900) {
+        // Split console: the header strip carries the progress fill.
+        Col(t.surface);
+        gr_fill(r.x, r.y, r.x + r.w, r.y + 110);
+        if (a.percent) {
+          Col(t.sel);
+          gr_fill(r.x, r.y, r.x + r.w * a.percent / 100, r.y + 110);
+        }
+        Col(t.ink);
+        TText(r.x + 40, r.y + (110 - ch) / 2, Fit(Lower("console - " + a.label + (pct.empty() ? "" : "  " + pct)), r.w - 280, cw), true);
+        Col(a.usb ? t.ok : t.mute);
+        TText(r.x + r.w - 40 - 7 * cw, r.y + (110 - ch) / 2, Lower(adb), false);
+        y = r.y + 140;
+      } else {
+        Col(t.text);
+        TText(r.x + 20, y, "$ jobs", false);
+        y += line_h;
+        Col(a.state ? t.ink : t.mute);
+        TText(r.x + 20, y, Fit(a.state ? "[1]+ " + Lower(a.label) : "(no jobs running)", r.w - 40, cw), a.state != 0);
+        y += line_h;
+        if (a.show_percent || a.pulse) {
+          const int n = 24, lit = a.pulse ? 0 : n * a.percent / 100;
+          Col(tint);
+          TText(r.x + 20, y, "[" + std::string(lit, '#') + std::string(n - lit, '.') + "] " + pct, true);
+          y += line_h;
+        }
+        Col(t.text);
+        TText(r.x + 20, y, Fit("> " + a.detail, r.w - 40, cw), false);
+        y += line_h;
+        Col(a.usb ? t.ok : t.mute);
+        TText(r.x + 20, y, a.usb ? "adb: on" : "adb: off", false);
+        y += line_h + 10;
+      }
+      // Tail of the recovery log, dimmer.
+      ReadConsole(std::max(12, (r.w - 40) / std::max(1, cw)), line_h);
+      const int rows = std::max(0, (r.y + r.h - 20 - y) / line_h);
+      const int total = static_cast<int>(console_lines_.size());
+      Col(t.mute);
+      for (int i = std::max(0, total - rows); i < total; ++i, y += line_h) TText(r.x + 20 + (console_lines_[i].first ? 0 : 2 * cw), y, console_lines_[i].text, false);
+      if (rows) live_bar_ = { r.x + 20, y, cw, ch };
+      break;
+    }
+    case theme::Activity::Ring: {
+      const int cx = r.x + r.w / 2, cy = r.y + r.h / 2, R = std::min(r.w, r.h) / 2 - 24;
+      if (!baked) Dot(cx, cy, R + 24, t.act);
+      ring_ = { cx, cy, R };
+      DrawRingLive();
+      Col(t.ink);
+      if (!pct.empty()) {
+        const int cell = std::max(4, R / 14);
+        BigText(cx - BigWidth(pct, cell) / 2, cy - cell * 7 / 2, pct, cell, false);
+      } else {
+        TCenter(cx, cy - ch / 2, Fit(a.label, 2 * R - 80, cw), true);
+      }
+      // Step and ADB below the ring (or below the whole radial menu).
+      const int below = t.layout == theme::Layout::Radial ? 1640 : r.y + r.h + 30;
+      Col(t.text);
+      TCenter(540, below, Fit(a.state ? a.label + "  -  " + a.detail : a.detail, 1000, cw), false);
+      Col(a.usb ? t.ok : t.mute);
+      TCenter(540, below + ch + 20, adb, true);
+      break;
+    }
+  }
+  if (act_style_ == theme::Activity::Card || act_style_ == theme::Activity::Sheet ||
+      act_style_ == theme::Activity::Slab)
+    DrawActivityLiveThemed();
+  // The console button inside the panel, also its touch target.
+  if (inner_console) {
+    const Rect c = act_home_ ? geo_.console : theme::kPageConsole;
+    const int rr = std::min(t.radius, c.h / 2);
+    RoundRect(c.x, c.y, c.w, c.h, rr, console_open_ ? t.sel : Mix(body, t.ink, 1, 8),
+              console_open_ ? t.sel2 : Mix(body, t.ink, 1, 10));
+    Rim(c.x, c.y, c.w, c.h, rr, 2, console_open_ ? t.accent : Mix(body, t.ink, 1, 3));
+    Col(on_body ? t.bg : t.ink);
+    TCenter(c.x + c.w / 2, c.y + (c.h - ch) / 2, ">_ Console", true);
+  }
+}
+
+void ScreenRecoveryUI::DrawRingLive() {
+  using namespace style;
+  const theme::Theme& t = theme_;
+  const Activity& a = activity_;
+  if (!ring_.r) return;
+  const int beads = 48, lit = beads * a.percent / 100;
+  const int head = static_cast<int64_t>(now() * 24) % beads;
+  const theme::Rgb tint = StateTint(t, a.state == 0 ? 2 : a.state);
+  for (int i = 0; i < beads; ++i) {
+    const double ang = -M_PI / 2 + 2 * M_PI * i / beads;
+    const int bx = ring_.cx + static_cast<int>(ring_.r * std::cos(ang));
+    const int by = ring_.cy + static_cast<int>(ring_.r * std::sin(ang));
+    if (a.pulse) Patch(bx - 13, by - 13, bx + 13, by + 13, t.act);
+    theme::Rgb c = t.hero_off;
+    if (a.pulse) {
+      const int d = (head - i + beads) % beads;
+      if (d < 10) c = Mix(tint, t.hero_off, d, 10);
+    } else if (i < lit || (a.state == 0 && i < beads * batt_capacity_ / 100)) {
+      c = tint;
+    }
+    Dot(bx, by, 11, c);
+  }
+}
+
+void ScreenRecoveryUI::DrawActivityLiveThemed() {
+  using namespace style;
+  const theme::Theme& t = theme_;
+  const Activity& a = activity_;
+  const double tm = now();
+  if (act_style_ == theme::Activity::Ring) {
+    if (a.pulse) DrawRingLive();
+    return;
+  }
+  if (act_style_ == theme::Activity::Statusbar) {
+    if (!a.pulse) return;
+    const Rect r = live_bar_;
+    Patch(r.x, r.y + r.h - 10, r.x + r.w, r.y + r.h, t.track);
+    const int x = r.x + static_cast<int64_t>(tm * 500) % std::max(1, r.w - 240);
+    Col(t.accent);
+    gr_fill(x, r.y + r.h - 10, x + 240, r.y + r.h);
+    return;
+  }
+  if (act_style_ == theme::Activity::ConsoleTail) {
+    // Blinking block cursor below the last line.
+    const Rect r = live_bar_;
+    if (r.empty()) return;
+    Patch(r.x, r.y, r.x + r.w, r.y + r.h, t.bg);
+    if (static_cast<int64_t>(tm * 2) % 2 == 0) {
+      Col(t.text);
+      gr_fill(r.x, r.y, r.x + r.w, r.y + r.h);
+    }
+    return;
+  }
+  const Rect b = live_bar_;
+  if (b.empty()) return;
+  const theme::Rgb body = ActBody();
+  const bool slab = act_style_ == theme::Activity::Slab;
+  Patch(b.x - 2, b.y - 2, b.x + b.w + 2, b.y + b.h + 2, body);
+  const int rr = slab ? 0 : b.h / 2;
+  const theme::Rgb track = slab && a.state ? Mix(body, t.bg, 1, 2) : t.track;
+  RoundRect(b.x, b.y, b.w, b.h, rr, track, track);
+  int l = b.x, w = 0;
+  if (a.pulse) {
+    l = b.x + static_cast<int64_t>(tm * 420) % std::max(1, b.w - 200);
+    w = 200;
+  } else if (a.percent) {
+    w = std::max(b.h, b.w * a.percent / 100);
+  }
+  if (!w) return;
+  const theme::Rgb fill = slab && a.state ? t.bg : StateTint(t, a.state == 0 ? 2 : a.state);
+  RoundRect(l, b.y, w, b.h, rr, fill, fill);
+}
+
+// ---- Install centrepieces.
+void ScreenRecoveryUI::DrawInstallThemed() {
+  using namespace style;
+  const theme::Theme& t = theme_;
+  const bool determinate = progressBarType == DETERMINATE;
+  const int percent =
+      determinate ? std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100) : 0;
+  const bool error = current_icon_ == ERROR;
+  const std::string step = last_step_.empty() ? "Recovery operation" : last_step_;
+  if (steps_.empty() || steps_.back() != step) {
+    steps_.push_back(step);
+    if (steps_.size() > 6) steps_.erase(steps_.begin());
+  }
+  const int cw = TCW(), ch = TCH();
+  switch (t.install) {
+    case theme::Install::Ring:
+    case theme::Install::Sheet: {
+      if (t.install == theme::Install::Sheet) {
+        RoundRect(0, 760, 1080, 1180, 48, t.surface, t.surface);
+        Col(t.rim);
+        gr_fill(480, 784, 600, 796);
+        Col(t.ink);
+        TCenter(540, 830, error ? "Failed" : "Installing", true);
+        hero_cx_ = 540, hero_cy_ = 1240, hero_r_ = 220;
+      } else {
+        hero_cx_ = 540, hero_cy_ = 1080, hero_r_ = 300;
+      }
+      DrawHeroRing();
+      Col(t.text);
+      TCenter(540, hero_cy_ + hero_r_ + 100, Fit(step, 960, cw), false);
+      Col(t.mute);
+      TCenter(540, hero_cy_ + hero_r_ + 160, "Do not power off", false);
+      break;
+    }
+    case theme::Install::Steps: {
+      // The rail lists the distinct steps seen so far; the last one runs.
+      const int x = 120, y0 = 520, pitch = 200;
+      const int n = static_cast<int>(steps_.size());
+      Col(t.accent);
+      gr_fill(x - 4, y0, x + 4, y0 + (n - 1) * pitch + 1);
+      for (int i = 0; i < n; ++i) {
+        const int y = y0 + i * pitch;
+        const bool now_step = i == n - 1;
+        Dot(x, y, 28, now_step && error ? t.danger : t.accent);
+        Dot(x, y, 20, now_step ? t.bg : t.accent);
+        Col(now_step ? t.ink : t.mute);
+        TText(x + 70, y - ch / 2, Fit(steps_[i], 1080 - x - 130, cw), now_step);
+        if (now_step) {
+          RoundRect(x + 70, y + ch, 800, 18, 9, t.track, t.track);
+          if (determinate && percent) RoundRect(x + 70, y + ch, std::max(18, 800 * percent / 100), 18, 9, t.accent, t.accent);
+          Col(t.mute);
+          TText(x + 70, y + ch + 40, error ? "Failed" : determinate ? std::to_string(percent) + "% overall" : "Working", false);
+        }
+      }
+      break;
+    }
+    case theme::Install::Big: {
+      const std::string big = error ? "ERROR" : determinate ? std::to_string(percent) + "%" : "WORKING";
+      const int cell = std::min(40, 960 / std::max(1, BigWidth(big, 1)));
+      Col(error ? t.danger : t.ink);
+      BigText(540 - BigWidth(big, cell) / 2, 560, big, cell, t.big_dots);
+      Col(t.text);
+      TCenter(540, 560 + cell * 7 + 60, Fit(Upper(step), 960, cw), true);
+      // Segmented bar: 20 opaque blocks.
+      for (int k = 0; k < 20; ++k) {
+        Col(determinate && k < percent / 5 ? t.accent : t.track);
+        gr_fill(90 + k * 46, 1240, 90 + k * 46 + 36, 1330);
+      }
+      Col(t.danger);
+      TCenter(540, 1400, "DO NOT POWER OFF", true);
+      break;
+    }
+  }
+}

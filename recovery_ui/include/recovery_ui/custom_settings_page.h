@@ -16,12 +16,6 @@
 #include "recovery_ui/ui.h"
 #include "recovery_utils/roots.h"
 
-// Theme engine API, linked in when the theme engine is built. Until then the
-// row shows the stored name ("Default") and does nothing.
-std::vector<std::string> ThemeList() __attribute__((weak));
-bool ApplyTheme(const std::string& name) __attribute__((weak));
-std::string CurrentTheme() __attribute__((weak));
-
 namespace custom_settings {
 
 inline bool AdbRunning() {
@@ -41,7 +35,6 @@ inline void Apply(RecoveryUI* ui, const Settings& s, bool adb = true) {
   ui->ApplyDisplaySettings(s.brightness, s.dim);
   android::base::SetMinimumLogSeverity(s.verbose ? android::base::VERBOSE : android::base::INFO);
   if (adb) SetAdb(s.adb);
-  if (ApplyTheme) ApplyTheme(s.theme);
 }
 
 // At start: /cache only, never /data.
@@ -51,6 +44,7 @@ inline void ApplyAtStart(RecoveryUI* ui) {
   LOG(INFO) << "Settings: zone=" << s.zone << " dim=" << s.dim << " adb=" << s.adb;
   // ADB is open by default: touch adbd at start only when it was turned off.
   Apply(ui, s, false);
+  ThemeAtStart(Current());
   if (!s.adb) SetAdb(false);
 }
 
@@ -89,20 +83,11 @@ inline void SaveLogOnExit() {
   LOG(INFO) << "Saved the recovery log to " << dest;
 }
 
-inline std::string NextTheme(const std::string& cur) {
-  if (!ThemeList) return "Default";
-  std::vector<std::string> list = ThemeList();
-  if (list.empty()) return "Default";
-  for (size_t i = 0; i < list.size(); ++i)
-    if (list[i] == cur) return list[(i + 1) % list.size()];
-  return list[0];
-}
-
 // One row per setting; selecting a row (tap or power key) steps it to the next value.
 inline void SettingsPage(Device* device) {
   RecoveryUI* ui = device->GetUI();
   Settings s = Current();
-  if (CurrentTheme) s.theme = CurrentTheme();
+  s.theme = ShownTheme();
   size_t selected = 0;
   for (;;) {
     const std::vector<std::string> headers{ "Settings" };
@@ -124,14 +109,18 @@ inline void SettingsPage(Device* device) {
       }
       case kDimRow: s.dim = Next(kDim, s.dim); break;
       case kVibe: s.vibrate = !s.vibrate; break;
-      case kTheme: s.theme = NextTheme(s.theme); break;
+      case kTheme: StepTheme(s); break;
       case kAdb: s.adb = !s.adb; break;
       case kSideload: s.sideload_reboot = !s.sideload_reboot; break;
       case kAwake: s.install_awake = !s.install_awake; break;
       case kVerbose: s.verbose = !s.verbose; break;
       case kAutomount: s.automount = !s.automount; break;
       case kSaveLog: s.save_log = (s.save_log + 1) % 3; break;
-      case kReset: s = Settings(); break;
+      case kReset:
+        s = Settings();
+        if (ApplyTheme) ApplyTheme("default");
+        s.theme = ShownTheme();
+        break;
     }
     Apply(ui, s);
     if (!Store(s)) ui->Print("Could not save settings to %s\n", kFile);

@@ -1,0 +1,374 @@
+# Recovery themes
+
+A theme changes how the recovery looks. It never changes what it does: every
+theme has the same actions, reachable by touch and by keys, the same Activity
+information (state, percent, current step, ADB, console), and keeps the camera
+hole clear.
+
+There are 21 themes. **Default** is the original design. It is built in and
+needs no files. The other 20 are in `themes/<id>/`.
+
+## Pick a theme on the phone
+
+Go to **Advanced → Theme**. When you move the highlight (volume keys, or a tap
+on a row), the whole UI switches to that theme at once. To keep it, tap the
+same row again or press power. Back restores the theme you had.
+
+The choice is saved in `/cache/recovery/theme` as one line, the theme id. It
+lasts across recovery boots and does not need `/data`. Delete the file, or
+pick Default, to go back to the original design.
+
+If a theme does not load (missing file, bad value, wrong image size), recovery
+keeps the previous theme, or the default at boot, and writes the reason to the
+recovery log. The first full redraw after a theme loads (at boot, from the
+picker or from a settings page) is timed. A theme that takes longer than 60 ms
+on the phone falls back to the default.
+
+Other code can use the same calls: `ThemeList()`, `ApplyTheme(id)` and
+`CurrentTheme()` in `screen_ui.h`. They are also virtual methods on
+`RecoveryUI`.
+
+## What a theme is
+
+A theme is a folder:
+
+```
+themes/<id>/
+  theme.conf      required: key = value lines
+  font.png        optional: bitmap font (minui format)
+  title.png       optional: pre-rendered title strip
+  home.png        optional: full home backdrop, 1080x2400
+  home_sel.png    optional: the same with every action drawn selected
+  page.png        optional: backdrop of sub pages, 1080x2400
+```
+
+The id is the folder name: letters, digits, `-` and `_` only.
+
+Recovery looks for themes in two places, in this order:
+
+1. `/cache/recovery/themes/<id>/`: themes you add yourself, no rebuild needed.
+2. `/system/etc/recovery-themes/<id>/`: themes built into the recovery image.
+
+### theme.conf format
+
+- One `key = value` per line. Spaces around `=` are ignored.
+- Lines starting with `#` are comments.
+- Colours are `#rrggbb`.
+- Numbers are whole pixels on the 1080x2400 screen.
+- Rectangles are `x,y,w,h`.
+- Switches are `on` or `off`.
+- An unknown key or a bad value is an error, and the theme does not load.
+- Keys starting with `art.` are for the PC asset builder only. The phone
+  ignores them.
+
+### General
+
+| key | meaning | default |
+|---|---|---|
+| `name` | name shown in the picker (max 40 characters) | the id |
+| `layout` | home layout preset (see below) | `grid-tiles` |
+| `activity` | Activity panel preset (see below) | `card` |
+| `install` | install page centrepiece: `ring`, `steps`, `big`, `sheet` | `ring` |
+| `backdrop` | `solid` (bg), `gradient` (bg to bg2, top to bottom) or `image` (needs `home_image`) | `gradient` |
+| `select` | how the selected action shows: `glow`, `rim`, `bar` or `sprite` (copies the item from `home_sel_image`) | `glow` |
+| `title_text`, `subtitle_text` | header text when there is no title image | `Recovery`, none |
+
+### Palette
+
+| key | used for |
+|---|---|
+| `bg`, `bg2` | page background (`bg2` is the bottom of the gradient) |
+| `surface`, `surface2` | cards and rows (top and bottom of their gradient) |
+| `rim` | card borders, rules, unlit parts |
+| `ink` | main text, selected text |
+| `text` | normal text, menu rows |
+| `mute` | secondary text: details, hints |
+| `accent`, `accent2` | selection, progress, headings |
+| `ok`, `warn`, `danger`, `idle` | done, warning, error, idle states |
+| `sel`, `sel2` | selected card (derived from `surface` + `accent` if unset) |
+| `press`, `press2` | card during a long press (from `ok`) |
+| `dsel`, `dsel2`, `dpress`, `dpress2` | destructive rows (format, wipe), selected or pressed (from `danger`) |
+| `act`, `act2` | Activity panel body (from `surface`) |
+| `track`, `track2` | empty part of progress bars |
+| `hero_disc`, `hero_inner`, `hero_off` | install ring: disc, centre, unlit beads |
+
+When you set `surface`, every derived colour that you leave unset is computed
+from your palette, not taken from the default theme.
+
+### Shape
+
+| key | meaning | default |
+|---|---|---|
+| `radius` | corner radius of cards and buttons (0 = square) | 28 |
+| `act_radius` | corner radius of the Activity panel | 40 |
+| `rim_width` | border width of cards, 0 for none | 1 |
+| `shadow` | short drop shadow under cards | on |
+| `glow` | halo around the selected card (small, blended) | on |
+| `highlight` | thin light line on card tops (default theme) | on |
+| `fish` | the animated fish in the status bar | on |
+| `big_dots` | the big percent on the install page is made of round dots | off |
+| `activity_image` | the Activity panel body comes from the backdrop image, for glass and other baked looks | off |
+
+### Typography
+
+| key | meaning |
+|---|---|
+| `font` | file name of a bitmap font in the theme folder |
+| `title_image` | file name of a title strip, at most 1080x250 |
+
+The font is used for the home screen, the Activity panel, the install page and
+the console header. Menu rows on sub pages keep the recovery's menu font, so
+their row height and touch rows never change.
+
+A minui font is a grayscale PNG: 96 glyphs (ASCII 0x20 to 0x7f) in one row,
+regular text in the top half, bold text in the bottom half. Glyph width is
+image width / 96, and glyph height is image height / 2. Every glyph has the
+same width.
+
+### Layout
+
+`layout` picks one of ten presets. Each preset is a fixed table of rectangles:
+the eight actions (Install, Wipe, Backup, Restore, Mount, Files, Advanced,
+Reboot), the Activity panel and the console button. Drawing and touch both use
+this one table (`recovery_ui/theme.h`, `HomeGeometry`), so what you see is
+exactly what you can tap.
+
+| preset | actions | Activity panel | console button |
+|---|---|---|---|
+| `grid-tiles` | tile grid (default 2 columns) | card at the bottom | inside the panel |
+| `single-list` | full-width rows | below the rows | inside the panel |
+| `card-stack` | deck of overlapping cards, each shows a 130 px strip | below the deck | own row |
+| `radial` | eight circles around a hub | the hub | own button at the bottom |
+| `timeline` | nodes on a vertical rail | below the rail | own row |
+| `sheets` | two inset groups of four rows | grouped panel | own row |
+| `statusbar-activity` | 2-column grid | strip under the status bar | own row |
+| `split-console` | 4-column chips at the top | the lower half: a live console | own row |
+| `terminal` | numbered command lines | log tail | own row |
+| `hud` | 2-column grid | large framed panel | own button |
+
+You can tune the presets:
+
+| key | meaning |
+|---|---|
+| `cols` | grid columns (1 to 4) |
+| `top` | y of the first action |
+| `item_h` | height of one action |
+| `gap` | space between actions |
+| `margin` | left and right margin |
+| `activity_rect` | move the Activity panel: `x,y,w,h` |
+| `console_rect` | give the console its own button: `x,y,w,h` |
+
+Without `console_rect`, the presets that put the console inside the panel
+place it at the bottom right of the Activity panel.
+
+The phone runs the checks below when it loads a theme (`theme::Validate`), and
+so does the host test (`tests/custom/themes.cpp`). If you move something so
+that one of them fails, the theme is rejected:
+
+- each action is at least 96x96;
+- it lies below the status band (y ≥ 146);
+- nothing overlaps;
+- a tap in the centre of each target hits that target.
+
+### Keys
+
+Volume up and down move the highlight over the eight actions and the Activity
+panel (index 8), in every layout. Power opens the highlighted item. Power while
+holding volume up opens the console. The highlight has to be visible in every
+theme, and the test fails a theme where selecting an item changes no pixels
+inside it.
+
+### Activity presets
+
+`activity` picks how the Activity panel draws. All presets show the state,
+the percent (while known), the current step, ADB on or off, and a way to the
+console.
+
+| preset | look | moves between full redraws |
+|---|---|---|
+| `card` | rounded panel: label, percent, bar, step, console button | bar fill or pulse |
+| `slab` | full-width block that turns accent while working; big percent in block type | bar |
+| `statusbar` | strip that fills from left to right like a progress bar | pulse line |
+| `sheet` | bottom sheet with a handle | bar |
+| `console-tail` | text: `$ jobs`, ASCII progress bar, step, ADB, then the log tail; in a tall rectangle a split console with a progress header | cursor |
+| `ring` | ring of 48 beads: percent while working, battery while idle, with the step and ADB below | spinner beads |
+
+On sub pages, the Activity panel always sits in the same bottom box as in the
+default design. There, `statusbar` draws as `slab` and `ring` draws as `card`.
+
+### Install page
+
+| `install` | look |
+|---|---|
+| `ring` | bead ring with the percent (default design) |
+| `steps` | rail of the distinct steps seen in this install, with the newest one running |
+| `big` | huge percent in block type (dots with `big_dots`), the step, a 20-segment bar |
+| `sheet` | a sheet over the page with a smaller ring |
+
+### Images
+
+`home_image`, `home_sel_image` and `page_image` must be exactly 1080x2400.
+Use RGB or 8-bit palette PNGs: minui has no alpha for display images.
+
+- With `home_image`, the phone does not draw the actions. It shows the image
+  and draws only the selection and the live Activity panel. So the image must
+  carry the actions at the rectangles of the chosen layout.
+- With `select = sprite`, the selected action is the same rectangle copied from
+  `home_sel_image`. That gives exact selected looks, such as inverted rows or
+  filled chamfers.
+- Keep the top 146 rows black. The status bar, the fish and the camera hole
+  are drawn there.
+
+Anything expensive belongs in these images, never in per-frame drawing: blur,
+glow, gradients, scanlines, big type.
+
+## Make assets on a PC
+
+`tools/themes/build.py` writes all generated files from the `art.*` keys of
+each theme. It needs Python 3 with Pillow, g++, cairo development files and
+fontconfig.
+
+```
+tools/themes/build.py              # every theme
+tools/themes/build.py my-theme     # one theme
+```
+
+It also rewrites `themes/Android.bp`.
+
+| key | output |
+|---|---|
+| `art.font`, `art.font_size` | `font.png`: atlas of the named family (looked up with `fc-match`), the given cell height in px |
+| `art.font_style = dots` | the atlas redrawn as LED dots |
+| `art.font_cell` | force the glyph width |
+| `art.title`, `art.title_size`, `art.title_font`, `art.title_weight` (`bold` or `regular`), `art.title_color`, `art.title_align` (`left` or `center`), `art.title_y`, `art.title_effect = glow` | `title.png`, a 1080x240 strip on `bg` |
+| `art.subtitle`, `art.subtitle_size`, `art.subtitle_font`, `art.subtitle_color` | second line of the title |
+| `art.scene` = `glass`, `synthwave`, `crt`, `brutalist`, `stack` or `hud` | `home.png`, `home_sel.png`, `page.png`, with the actions drawn at the layout's rectangles |
+| `art.label_font`, `art.label_size`, `art.label_weight`, `art.label_case` (`upper` or `lower`) | action labels in a scene |
+
+The builder gets the rectangles from the same C++ table the phone uses (it
+runs `tests/custom/themes.cpp --geometry`), so the images always line up with
+touch. Use fonts whose licence allows redistribution (OFL), because the atlas
+ships with the theme.
+
+You can also draw the PNGs in any editor. Then leave out the `art.*` keys and
+follow the image rules above.
+
+## Render and test on a PC
+
+```
+THEMES_OUT=/some/dir tests/custom/run.sh
+```
+
+This runs all host tests. It first checks every theme PNG for formats minui can
+load. Then, for every theme, it writes:
+
+- `home.png`
+- `home-selected.png`
+- `home-working.png`
+- `home-pulse.png`
+- `install.png`
+- `page.png` (a sub page)
+- `console.png`
+
+to `/some/dir/<id>/`. It also prints the cost of each frame:
+
+```
+  home            0.84 ms   0.47 Mpx   0.04 Mpx blended   1.67 Mpx blit
+```
+
+The budget is the same for every theme. A theme fails when any frame (full
+redraw of each page, or an animation frame between redraws) takes **8 ms** or
+more on the host, or alpha-blends **200,000 pixels** or more. Software minui
+pays for every blended pixel, so translucent panels and halos must be baked
+into images. The last line names the worst theme and frame.
+
+To run only some themes:
+
+```
+g++ -fno-rtti -O2 -std=c++17 tests/custom/themes.cpp -o /tmp/themes $(pkg-config --cflags --libs cairo)
+/tmp/themes /some/dir my-theme
+```
+
+## Install a theme on the phone
+
+Without a rebuild, in recovery with ADB:
+
+```
+adb shell mkdir -p /cache/recovery/themes/my-theme
+adb push themes/my-theme/. /cache/recovery/themes/my-theme/
+```
+
+Then pick it in **Advanced → Theme**. To build it into the image instead, put
+it in `themes/`, run `tools/themes/build.py`, and add `recovery-themes` (or
+`recovery-theme-<id>`) to `PRODUCT_PACKAGES`.
+
+## Worked example
+
+A blue theme with a list layout, a status bar Activity and a mono font:
+
+```
+# themes/deep-blue/theme.conf
+name = Deep blue
+layout = single-list
+activity = statusbar
+install = steps
+backdrop = gradient
+bg = #000814
+bg2 = #001d3d
+surface = #0a1a33
+rim = #1f3a66
+ink = #ffffff
+text = #d0e0ff
+mute = #7a90b8
+accent = #ffc300
+accent2 = #ffd60a
+radius = 20
+select = bar
+top = 420
+item_h = 150
+margin = 40
+activity_rect = 0,250,1080,150
+console_rect = 40,1900,1000,140
+font = font.png
+title_image = title.png
+art.font = Noto Sans Mono
+art.font_size = 44
+art.title = Recovery
+art.title_size = 90
+art.subtitle = my phone
+```
+
+Then:
+
+```
+tools/themes/build.py deep-blue        # makes font.png and title.png
+THEMES_OUT=/tmp/out tests/custom/run.sh
+```
+
+Look at `/tmp/out/deep-blue/*.png`, then push the folder to
+`/cache/recovery/themes/deep-blue/` and pick it.
+
+## The 20 bundled themes
+
+| id | layout / Activity / install | made from |
+|---|---|---|
+| `terminal-cli` | terminal / console-tail / big | font + title |
+| `material-you-pills` | grid / card / ring | font + title |
+| `brutalist-type` | single-list / slab / big | scene `brutalist` |
+| `glassmorphism` | grid / card on glass / ring | scene `glass` |
+| `retro-crt` | terminal / slab / big | scene `crt` |
+| `timeline-stepper` | timeline / card / steps | font + title |
+| `dashboard-gauges` | 4-column grid / ring / ring | font + title |
+| `single-column-list` | single-list / statusbar / ring | font |
+| `card-stack` | card-stack / card / ring | scene `stack` |
+| `minimal-mono` | single-list / statusbar / big | font + title |
+| `neon-synthwave` | grid / ring on the sun / big | scene `synthwave` |
+| `dot-matrix` | grid / slab / big with dots | dot font + title |
+| `ios-sheets` | sheets / card / sheet | font + title |
+| `bottom-sheet-activity` | 3-column grid / sheet / ring | font + title |
+| `statusbar-activity` | statusbar-activity / statusbar / ring | font + title |
+| `split-console` | split-console / console-tail / ring | font + title |
+| `radial-menu` | radial / ring / ring | font + title |
+| `e-ink-paper` | single-list / card / big (light) | font + title |
+| `industrial-hud` | hud / slab / big | scene `hud` |
+| `oneui-native` | grid / card / ring | font + title |

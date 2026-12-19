@@ -41,6 +41,7 @@
 #include <aidl/android/hardware/health/BatteryStatus.h>
 
 #include <android-base/chrono_utils.h>
+#include <android-base/file.h>
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <android-base/stringprintf.h>
@@ -623,6 +624,28 @@ void ScreenRecoveryUI::draw_foreground_locked() {
    fastboot light: #FDD835 */
 void ScreenRecoveryUI::SetColor(UIElement e) const {
   last_color_ = e;
+  if (!theme_.is_default() && !fastbootd_logo_enabled_ && Styled()) {
+    // Themed sub pages: text colours from the palette.
+    const theme::Theme& t = theme_;
+    theme::Rgb c = t.ink;
+    int a = 255;
+    switch (e) {
+      case UIElement::INFO: c = t.mute; break;
+      case UIElement::HEADER: c = t.accent2; break;
+      case UIElement::MENU: c = t.text; break;
+      case UIElement::MENU_SEL_FG: c = t.ink; break;
+      case UIElement::LOG: c = t.text; break;
+      case UIElement::MENU_BG: c = t.surface; break;
+      case UIElement::MENU_SEL_BG:
+      case UIElement::SCROLLBAR: c = t.accent; break;
+      case UIElement::MENU_SEL_BG_ACTIVE: c = t.ok; break;
+      case UIElement::BATTERY_LOW: c = t.danger; break;
+      case UIElement::TEXT_FILL: c = t.bg, a = 160; break;
+      default: break;
+    }
+    gr_color(c.r, c.g, c.b, a);
+    return;
+  }
   switch (e) {
     case UIElement::BATTERY_LOW:
       if (fastbootd_logo_enabled_)
@@ -937,9 +960,250 @@ static void ReportFrame(double draw_s) {
   g_fs = FrameStats{};
 }
 
+static constexpr double kThemeBudgetMs = 60;  // a theme's full redraw on the device
+
+void ScreenRecoveryUI::TText(int x, int y, const std::string& s, bool bold) const {
+  gr_text(theme_font_ ? theme_font_ : gr_sys_font(), x, y, s.c_str(), bold);
+}
+
+// ---- Themes. A theme is a directory with theme.conf and optional sprites;
+// user themes in /cache override the built-in ones. See docs/THEMES.md.
+static const char* const kThemeDirs[] = { "/cache/recovery/themes", "/system/etc/recovery-themes" };
+static constexpr const char* kThemeChoice = "/cache/recovery/theme";
+
+static std::string ThemeDir(const std::string& id) {
+  if (!theme::SafeAsset(id)) return "";
+  for (const char* dir : kThemeDirs) {
+    const std::string d = std::string(dir) + "/" + id;
+    if (access((d + "/theme.conf").c_str(), R_OK) == 0) return d;
+  }
+  return "";
+}
+
+static bool ReadSmall(const std::string& path, std::string* out) {
+  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) return false;
+  char buf[4096];
+  ssize_t n;
+  out->clear();
+  while (out->size() < 32768 && (n = read(fd, buf, sizeof(buf))) > 0) out->append(buf, n);
+  close(fd);
+  return true;
+}
+
+// Load and switch to a theme. Called under updateMutex. On any error the
+// current theme stays and false comes back.
+bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
+  theme::Theme t;
+  std::unique_ptr<GRSurface> home, sel, page, title;
+  GRFont* font = nullptr;
+  if (!id.empty() && id != "default") {
+    const std::string dir = ThemeDir(id);
+    std::string text;
+    if (dir.empty() || !ReadSmall(dir + "/theme.conf", &text)) {
+      LOG(ERROR) << "Theme " << id << " not found";
+      return false;
+    }
+    if (!theme::Parse(text, &t)) {
+      for (const auto& e : t.errors) LOG(ERROR) << "Theme " << id << ": " << e;
+      return false;
+    }
+    t.id = id;
+    t.dir = dir;
+    if (t.name.empty()) t.name = id;
+    std::string why;
+    if (!theme::Validate(theme::HomeGeometry(t), &why)) {
+      LOG(ERROR) << "Theme " << id << ": layout: " << why;
+      return false;
+    }
+    for (auto [name, out] : { std::pair{ &t.home_image, &home }, std::pair{ &t.home_sel_image, &sel },
+                              std::pair{ &t.page_image, &page } }) {
+      if (name->empty()) continue;
+      *out = LoadBitmap(dir + "/" + *name);
+      if (!*out || (*out)->width != 1080 || (*out)->height != 2400) {
+        LOG(ERROR) << "Theme " << id << ": " << *name << " missing or not 1080x2400";
+        return false;
+      }
+    }
+    if (!t.title_image.empty()) {
+      title = LoadBitmap(dir + "/" + t.title_image);
+      if (!title || title->width > 1080 || title->height > 250) {
+        LOG(ERROR) << "Theme " << id << ": " << t.title_image << " missing or over 1080x250";
+        return false;
+      }
+    }
+    if (!t.font.empty()) {
+      if (gr_init_font((dir + "/" + t.font).c_str(), &font) != 0 || font->char_width < 8 ||
+          font->char_height < 16) {
+        LOG(ERROR) << "Theme " << id << ": bad font " << t.font;
+        return false;
+      }
+    }
+  }
+  if (theme_font_) {
+    res_free_surface(theme_font_->texture);
+    free(theme_font_);
+  }
+  theme_font_ = font;
+  theme_font_w_ = font ? font->char_width : 0;
+  theme_font_h_ = font ? font->char_height : 0;
+  theme_ = t;
+  home_img_ = std::move(home);
+  home_sel_img_ = std::move(sel);
+  page_img_ = std::move(page);
+  title_img_ = std::move(title);
+  geo_ = theme::HomeGeometry(theme_);
+  steps_.clear();
+  console_read_at_ = 0;
+  full_pending_ = 2;
+  theme_budget_pending_ = !theme_.is_default();
+  return true;
+}
+
+std::vector<std::pair<std::string, std::string>> ScreenRecoveryUI::ThemeList() {
+  std::vector<std::pair<std::string, std::string>> out{ { "default", "Default (Recovery)" } };
+  std::vector<std::string> ids;
+  for (const char* dir : kThemeDirs) {
+    DIR* d = opendir(dir);
+    if (!d) continue;
+    while (dirent* e = readdir(d)) {
+      const std::string id = e->d_name;
+      if (id == "default" || !theme::SafeAsset(id) || id[0] == '.') continue;
+      if (std::find(ids.begin(), ids.end(), id) == ids.end() && !ThemeDir(id).empty()) ids.push_back(id);
+    }
+    closedir(d);
+  }
+  std::sort(ids.begin(), ids.end());
+  for (const auto& id : ids) {
+    std::string text, name = id;
+    theme::Theme t;
+    if (ReadSmall(ThemeDir(id) + "/theme.conf", &text) && theme::Parse(text, &t) && !t.name.empty()) name = t.name;
+    out.emplace_back(id, name);
+  }
+  return out;
+}
+
+std::string ScreenRecoveryUI::CurrentTheme() {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  return theme_.id;
+}
+
+bool ScreenRecoveryUI::ApplyTheme(const std::string& id, bool persist) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (!LoadTheme(id)) return false;
+  update_screen_locked();  // times the theme; too slow falls back to the default
+  if (theme_.id != (id.empty() ? "default" : id)) return false;
+  if (persist) {
+    mkdir("/cache/recovery", 0770);
+    if (!android::base::WriteStringToFile(theme_.id + "\n", kThemeChoice))
+      PLOG(ERROR) << "Cannot save the theme to " << kThemeChoice;
+  }
+  return true;
+}
+
+static ScreenRecoveryUI* g_themed_ui = nullptr;
+
+std::vector<std::string> ThemeList() {
+  std::vector<std::string> ids;
+  if (g_themed_ui)
+    for (const auto& t : g_themed_ui->ThemeList()) ids.push_back(t.first);
+  return ids;
+}
+// /cache/recovery/theme is the only store. "" reloads it (Settings calls that
+// at start, right after it mounts /cache); any other id is applied and stored.
+// Callers must not hold updateMutex.
+bool ApplyTheme(const std::string& name) {
+  if (!g_themed_ui) return false;
+  std::string id = name;
+  if (id == "Default") id = "default";
+  if (id.empty()) {
+    std::string choice;
+    id = ReadSmall(kThemeChoice, &choice) ? android::base::Trim(choice) : "default";
+    if (id.empty()) id = "default";
+    if (id == g_themed_ui->CurrentTheme()) return true;
+    if (g_themed_ui->ApplyTheme(id, false)) return true;
+    return g_themed_ui->ApplyTheme("default", false);
+  }
+  return g_themed_ui->ApplyTheme(id, true);
+}
+std::string CurrentTheme() { return g_themed_ui ? g_themed_ui->CurrentTheme() : "default"; }
+
+// Advanced -> Theme. Moving the highlight previews the theme at once; the
+// previewed row tapped again, or power/enter, keeps it; back restores.
+void ScreenRecoveryUI::ShowThemePicker() {
+  const auto list = ThemeList();
+  const std::string original = CurrentTheme();
+  std::vector<std::string> names;
+  size_t current = 0;
+  for (size_t i = 0; i < list.size(); ++i) {
+    names.push_back(list[i].second);
+    if (list[i].first == original) current = i;
+  }
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    menu_ = CreateMenu({ "Theme", "Highlight to preview. Tap again or press power to keep." }, names, current);
+    update_screen_locked();
+  }
+  FlushKeys();
+  size_t previewed = current;
+  for (;;) {
+    const InputEvent evt = WaitInputEvent();
+    int pick = -1;
+    bool keep = false, cancel = false;
+    if (evt.type() == EventType::EXTRA) {
+      if (evt.key() == static_cast<int>(KeyError::INTERRUPTED)) cancel = true;
+      else continue;
+    } else if (evt.type() == EventType::TOUCH) {
+      const int r = SelectMenu(evt.pos());
+      if (r == Device::kGoBack) cancel = true;
+      else if (r >= 0) {
+        keep = static_cast<size_t>(r) == previewed;
+        pick = r;
+      }
+    } else {
+      const int key = evt.key();
+      if (key == KEY_UP || key == KEY_VOLUMEUP) pick = SelectMenu(static_cast<int>(previewed) - 1);
+      else if (key == KEY_DOWN || key == KEY_VOLUMEDOWN) pick = SelectMenu(static_cast<int>(previewed) + 1);
+      else if (key == KEY_SCROLLUP || key == KEY_PAGEUP) ScrollMenu(-1);  // a drag: move the view only
+      else if (key == KEY_SCROLLDOWN || key == KEY_PAGEDOWN) ScrollMenu(1);
+      else if (key == KEY_POWER || key == KEY_ENTER) keep = true;
+      else if (key == KEY_BACK || key == KEY_BACKSPACE || key == KEY_ESC) cancel = true;
+    }
+    if (pick >= 0 && static_cast<size_t>(pick) < list.size() && static_cast<size_t>(pick) != previewed) {
+      if (ApplyTheme(list[pick].first, false)) previewed = pick;
+      else Print("Theme %s failed to load\n", list[pick].first.c_str());
+    }
+    if (keep) {
+      ApplyTheme(list[previewed].first, true);
+      break;
+    }
+    if (cancel) {
+      ApplyTheme(original, false);
+      break;
+    }
+  }
+  std::lock_guard<std::mutex> lg(updateMutex);
+  menu_.reset();
+  update_screen_locked();
+}
+
 // Redraws everything on the screen. Does not flip pages. Should only be called with updateMutex
 // locked.
 void ScreenRecoveryUI::draw_screen_locked() {
+  if (theme_budget_pending_) {
+    // The first full redraw of a newly loaded theme is timed; a theme too slow
+    // for this phone falls back to the default (boot, picker and settings alike).
+    theme_budget_pending_ = false;
+    const double t0 = now();
+    draw_screen_locked();
+    const double ms = (now() - t0) * 1000;
+    if (ms > kThemeBudgetMs) {
+      LOG(ERROR) << "Theme " << theme_.id << " took " << ms << " ms per frame; using the default";
+      LoadTheme("default");
+      draw_screen_locked();
+    }
+    return;
+  }
   if (!show_text) {
     if (Styled() && max_stage == -1) {
       // Our own progress page replaces the stock text image and animation.
@@ -958,26 +1222,26 @@ void ScreenRecoveryUI::draw_screen_locked() {
     return;
   }
 
-  gr_color(0, 0, 0, 255);
-  gr_clear();
-
   if (console_open_ && Styled()) {
     // Everything but the console text is the same from frame to frame while
     // it scrolls: keep that background and repaint only the rows over it.
     const std::string key = ConsoleBackgroundKey();
     if (key != console_bg_key_ || !gr_restore_frame(console_bg_.get())) {
+      gr_color(0, 0, 0, 255);
+      gr_clear();
       DrawBackdrop();
       DrawPageHeader(true, false);
       DrawConsoleCard();
       DrawActivity();
       gr_save_frame(&console_bg_);
       console_bg_key_ = key;
-    } else {
-      DrawFish();
     }
     DrawConsole();
     return;
   }
+  gr_color(0, 0, 0, 255);
+  gr_clear();
+
   if (HasDashboard()) {
     DrawDashboard();
     return;
@@ -1421,6 +1685,13 @@ bool ScreenRecoveryUI::Init(const std::string& locale) {
     title_ = sprite("custom_title", 1080, 250);
     fish_ = sprite("custom_fish", 256, 128 * 29);
     if (title_ && fish_) tiles_ = sprite("custom_tiles", 474, 360 * 8);
+    g_themed_ui = this;
+    // The theme chosen in Advanced -> Theme; the default when it cannot load.
+    std::string choice;
+    if (tiles_ && ReadSmall(kThemeChoice, &choice)) {
+      choice = android::base::Trim(choice);
+      if (!choice.empty() && choice != "default" && !LoadTheme(choice)) LoadTheme("default");
+    }
   }
   error_icon_ = LoadBitmap("icon_error");
 
@@ -1969,8 +2240,10 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
   std::lock_guard<std::mutex> lg(updateMutex);
   if (menu_) {
     if (HasDashboard()) {
-      int index = custom::hit(point.x(), point.y());
-      if (index < 0) return Device::kNoAction;
+      // The theme's layout table; index 9 is the console button (ShowMenu).
+      int index = theme_.is_default() ? custom::hit(point.x(), point.y())
+                                      : theme::Hit(theme::HomeGeometry(theme_), point.x(), point.y());
+      if (index < 0 || index > 8) return Device::kNoAction;
       return menu_->Select(index);
     }
     if (tiles_ && !fastbootd_logo_enabled_ && point.y() >= kActivityTop) return Device::kNoAction;
@@ -2079,7 +2352,10 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
       bool open_console = false;
       if (evt.type() == EventType::TOUCH) {
         const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
-        open_console = InConsoleButton(p.x(), p.y());
+        std::lock_guard<std::mutex> lg(updateMutex);
+        open_console = HasDashboard() && !theme_.is_default()
+                           ? theme::HomeGeometry(theme_).console.in(p.x(), p.y())
+                           : InConsoleButton(p.x(), p.y());
       } else if (evt.type() == EventType::KEY) {
         open_console = evt.key() == KEY_POWER && IsKeyPressed(KEY_VOLUMEUP);
       }

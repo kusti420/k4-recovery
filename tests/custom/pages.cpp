@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#include "mock_ui.h"
+#include "theme_host.h"
 
 // font_menu.png is 2592x96: 48 px glyphs. MenuItemPadding() = char height, spacing 8.
 constexpr int kCharH = 48, kPad = kCharH, kSpacing = 8, kItemH = kCharH + 2 * kPad;
@@ -177,7 +177,15 @@ int main(int argc, char** argv) {
   flash.scroll_px = 9 * 46 + 17;
   pages.push_back(flash);
   console_rules();
+  // pages OUT [theme_id...]: every page in each theme too (renders in OUT/<id>/).
+  std::vector<std::string> themes{ "" };
+  for (int i = 2; i < argc; ++i) themes.push_back(argv[i]);
   int overflow = 0;
+  for (const auto& id : themes) {
+  if (!id.empty()) {
+    assert(LoadThemeHost(ui, "themes/" + id, id));
+    mkdir((std::string(argv[1]) + "/" + id).c_str(), 0755);
+  }
   for (auto& p : pages) {
     draw(ui, p);
     // No text may run past the right edge of the innermost card it starts in.
@@ -187,7 +195,7 @@ int main(int argc, char** argv) {
         if (s.x >= c.l && s.x < c.r && s.y >= c.t && s.y < c.b && (!in || c.r - c.l <= in->r - in->l)) in = &c;
       const int limit = in ? in->r - 8 : 1080 - 16;
       if (s.r > limit) {
-        fprintf(stderr, "%s: text past its card by %d px: \"%s\"\n", p.name, s.r - limit, s.text.c_str());
+        fprintf(stderr, "%s %s: text past its card by %d px: \"%s\"\n", id.c_str(), p.name, s.r - limit, s.text.c_str());
         ++overflow;
       }
     }
@@ -198,8 +206,9 @@ int main(int argc, char** argv) {
         const auto px = data + y * cairo_image_surface_get_stride(buffer.get()) + x * 4;
         assert(!px[0] && !px[1] && !px[2]);
       }
-    std::string out = std::string(argv[1]) + "/" + p.name + ".png";
+    std::string out = std::string(argv[1]) + "/" + (id.empty() ? "" : id + "/pages-") + p.name + ".png";
     assert(!cairo_surface_write_to_png(buffer.get(), out.c_str()));
+  }
   }
   assert(!overflow);
   cairo_destroy(ctx);
