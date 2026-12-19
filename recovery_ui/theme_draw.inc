@@ -848,7 +848,7 @@ void ScreenRecoveryUI::DrawInstallThemed() {
         Col(t.rim);
         gr_fill(480, 784, 600, 796);
         Col(t.ink);
-        TCenter(540, 830, error ? "Failed" : "Installing", true);
+        TCenter(540, 830, error ? "Failed" : determinate && percent >= 100 ? "Installed" : "Installing", true);
         hero_cx_ = 540, hero_cy_ = 1240, hero_r_ = 220;
       } else {
         hero_cx_ = 540, hero_cy_ = 1080, hero_r_ = 300;

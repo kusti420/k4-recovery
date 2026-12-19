@@ -59,6 +59,29 @@ def chevron(x, y, c, s=1.0, w=5):
             f'fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>')
 
 
+# Line icons for the eight actions, drawn as paths in a 48x48 box so they
+# never depend on a host font having the glyph (empty boxes on other PCs).
+ICON_PATHS = [
+    'M24 6 V32 M13 21 L24 32 L35 21 M10 41 H38',                                   # install
+    'M12 12 L36 36 M36 12 L12 36',                                                 # wipe
+    'M16 16 h22 v22 h-22 Z M10 32 V10 H32',                                        # backup
+    'M10 24 A14 14 0 1 0 15 13 M8 8 V16 H16',                                      # restore
+    'M24 8 L40 28 H8 Z M8 38 H40',                                                 # mount
+    'M10 8 H38 V40 H10 Z M17 18 H31 M17 25 H31 M17 32 H26',                        # files
+    'M24 15 A9 9 0 1 0 24.01 15 M24 4 V10 M24 38 V44 M4 24 H10 M38 24 H44 '
+    'M10 10 L14 14 M34 34 L38 38 M38 10 L34 14 M14 34 L10 38',                     # advanced
+    'M24 6 V22 M15 12 A16 16 0 1 0 33 12',                                         # reboot
+]
+
+
+def icon(i, cx, cy, size, c, sw=4.0):
+    """Action icon i centred on cx, cy, size px tall, stroke sw px."""
+    k = size / 48
+    return (f'<g transform="translate({cx - size / 2:.1f} {cy - size / 2:.1f}) scale({k:.4f})">'
+            f'<path d="{ICON_PATHS[i]}" fill="none" stroke="{c}" stroke-width="{sw / k:.2f}" '
+            f'stroke-linecap="round" stroke-linejoin="round"/></g>')
+
+
 def band():
     return R(0, 0, W, BAND, '#000')
 
@@ -68,7 +91,12 @@ def render(parts, path):
     with tempfile.TemporaryDirectory() as d:
         src, png = Path(d) / 's.svg', Path(d) / 's.png'
         src.write_text(svg)
-        subprocess.run(['rsvg-convert', '-w', str(W), '-h', str(H), '-o', str(png), str(src)], check=True)
+        # The shipped OFL fonts first, so the scene matches the atlases on any PC.
+        fc = Path(d) / 'fonts.conf'
+        fc.write_text(f'<?xml version="1.0"?><fontconfig><dir>{build.FONTS}</dir>'
+                      '<include ignore_missing="yes">/etc/fonts/fonts.conf</include></fontconfig>')
+        env = dict(__import__('os').environ, FONTCONFIG_FILE=str(fc))
+        subprocess.run(['rsvg-convert', '-w', str(W), '-h', str(H), '-o', str(png), str(src)], check=True, env=env)
         build.save(Image.open(png), path)
 
 
@@ -160,7 +188,7 @@ STACK = ['#FC3A07', '#E0245E', '#7B3FE4', '#2D7FF9', '#11A683', '#E8A317', '#5C6
 def card_stack(geo, sel, page):
     o = [R(0, 0, W, H, '#000')]
     if page:
-        return o + page_title('Recovery', 'Galaxy A52s 5G', '#fff', '#888', 72, 34)
+        return o  # page_title = name: the phone draws the page name
     o += [T(60, 250, 'Recovery', '#fff', 80, 700), T(62, 306, 'Galaxy A52s 5G', '#888', 36)]
     for i in range(8):
         x, y, w, h = geo['items'][i]
@@ -168,7 +196,7 @@ def card_stack(geo, sel, page):
         o.append(R(x, y, w, h + 60 if i < 7 else h, STACK[i], 44))
         if sel:
             o.append(R(x + 6, y + 6, w - 12, (h + 60 if i < 7 else h) - 12, 'none', 38, ink, 5))
-        o += [T(x + 50, y + 88, A[i], ink, 64, 800), T(x + w - 50, y + 88, G[i], ink, 58, font=SYM, a='end')]
+        o += [T(x + 50, y + 88, A[i], ink, 64, 800), icon(i, x + w - 74, y + 66, 48, ink, 5)]
         if i == 7:
             o.append(T(x + 52, y + 150, HINTS[i] + '  →', ink, 36, op=.85))
     x, y, w, h = geo['console']
@@ -180,7 +208,7 @@ def card_stack(geo, sel, page):
 def minimal_mono(geo, sel, page):
     o = [R(0, 0, W, H, '#000')]
     if page:
-        return o + page_title('recovery', 'a52sxq', '#fff', '#555', 56, 34, tw=300)
+        return o  # page_title = name
     o += [T(100, 360, 'recovery', '#fff', 56, 300), T(100, 420, 'a52sxq', '#555', 36, 300)]
     for i, a in enumerate(A):
         x, y, w, h = geo['items'][i]
@@ -193,7 +221,7 @@ def minimal_mono(geo, sel, page):
 
 
 # ---------------------------------------------------------------- 12 dot matrix
-def dot_text(x, y, text, cell, c='#fff', font='DejaVu Sans Mono:bold', px=11):
+def dot_text(x, y, text, cell, c='#fff', font='JetBrains Mono:bold', px=11):
     """Text as an LED matrix: render small, then one dot per lit pixel."""
     from PIL import ImageDraw, ImageFont
     f = ImageFont.truetype(build.font_file(font.split(':')[0], 'bold' in font), px)
@@ -211,8 +239,7 @@ def dot_text(x, y, text, cell, c='#fff', font='DejaVu Sans Mono:bold', px=11):
 def dot_matrix(geo, sel, page):
     o = [R(0, 0, W, H, '#000')]
     if page:
-        return o + dot_text(180, 238, 'RECOVERY', 7) + [C(1000, 250, 14, '#d71921'),
-                                                         T(180, 360, 'A52SXQ', '#888', 30, font=MONO, ls=6)]
+        return o + [C(1000, 250, 14, '#d71921')]  # page_title = name
     o += dot_text(64, 200, 'RECOVERY', 10) + [C(1000, 240, 18, '#d71921'), T(60, 360, 'A52SXQ', '#888', 36, font=MONO, ls=6)]
     for i, a in enumerate(A):
         x, y, w, h = geo['items'][i]
@@ -232,7 +259,7 @@ IOS = ['#FF9F0A', '#FF453A', '#0A84FF', '#30D158', '#64D2FF', '#BF5AF2', '#8E8E9
 def ios_sheets(geo, sel, page):
     o = [R(0, 0, W, H, '#000')]
     if page:
-        return o + page_title('Recovery', 'Galaxy A52s 5G', '#fff', '#8e8e93', 72, 34)
+        return o  # page_title = name
     o += [T(60, 262, 'Recovery', '#fff', 92, 700), T(62, 322, 'Galaxy A52s 5G', '#8e8e93', 38)]
     it = geo['items']
     for g in (it[:4], it[4:]):
@@ -245,7 +272,7 @@ def ios_sheets(geo, sel, page):
             o.append(f'<clipPath id="k{i}"><rect x="{x}" y="{y}" width="{w}" height="{h}"/></clipPath>')
             o.append(f'<g clip-path="url(#k{i})">' + R(x, y - (0 if top else 40), w, h + (0 if top else 40) + (0 if bot else 40), '#2c2c2e', 36) + '</g>')
         o += [R(x + 40, y + (h - 70) // 2, 70, 70, IOS[i], 18),
-              T(x + 75, y + h / 2 + 14, G[i], '#fff', 40, font=SYM, a='middle'),
+              icon(i, x + 75, y + h / 2, 38, '#fff', 4),
               T(x + 150, y + h / 2 + 16, a, '#fff', 46),
               chevron(x + w - 44, y + h / 2, '#0a84ff' if sel else '#5a5a5e', 0.9, 5)]
         if i % 4 != 3 and not sel:
@@ -273,9 +300,48 @@ def material_you_pills(geo, sel, page):
     return o
 
 
+# ---------------------------------------------------------------- 14/15 tiles
+def tiles(geo, sel, page, centred, title_y, sub):
+    """Icon tiles (bottom sheet: icon over a centred label; status bar: icon
+    top left, label bottom left), the title baked above them."""
+    o = [R(0, 0, W, H, '#0a0a0a' if centred else '#000')]
+    if page:
+        return o
+    o += [T(60, title_y, 'Recovery', '#fff', 84, 700), T(62, title_y + 52, sub, '#8a8a8a', 34)]
+    tile, rim, acc = '#161616', '#fc3a07', '#fc3a07'
+    for i, a in enumerate(A):
+        x, y, w, h = geo['items'][i]
+        o.append(R(x, y, w, h, '#3a1206' if sel else tile, 36))
+        if sel:
+            o.append(R(x + 2, y + 2, w - 4, h - 4, 'none', 34, rim, 4))
+        ic = '#ffffff' if sel else acc
+        if centred:
+            o += [icon(i, x + w / 2, y + h / 2 - 34, 64, ic, 5), T(x + w / 2, y + h / 2 + 64, a, '#fff', 42, 600, 'middle')]
+        else:
+            o += [icon(i, x + 64, y + 66, 52, ic, 5), T(x + 40, y + h - 44, a, '#fff', 52, 700)]
+    x, y, w, h = geo['console']
+    o.append(R(x, y, w, h, '#3a1206' if sel else tile, 36))
+    if sel:
+        o.append(R(x + 2, y + 2, w - 4, h - 4, 'none', 34, rim, 4))
+    if centred:
+        o += [T(x + w / 2, y + h / 2 - 10, '>_', acc, 64, 700, 'middle', MONO), T(x + w / 2, y + h / 2 + 64, 'Console', '#fff', 42, 600, 'middle')]
+    else:
+        o += [T(x + 40, y + h / 2 + 18, 'Console', '#fff', 48, 600), chevron(x + w - 44, y + h / 2, '#8a8a8a', 0.9, 5)]
+    return o
+
+
+def bottom_sheet(geo, sel, page):
+    return tiles(geo, sel, page, True, 250, 'a52sxq')
+
+
+def statusbar_tiles(geo, sel, page):
+    return tiles(geo, sel, page, False, geo['items'][0][1] - 90, 'Galaxy A52s 5G  ·  a52sxq')
+
+
 SCENES = {
     'dashboard-gauges': dashboard_gauges, 'single-column-list': single_column_list, 'card-stack': card_stack,
     'material-you-pills': material_you_pills, 'minimal-mono': minimal_mono, 'dot-matrix': dot_matrix, 'ios-sheets': ios_sheets,
+    'bottom-sheet-activity': bottom_sheet, 'statusbar-activity': statusbar_tiles,
 }
 
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # These themes may not regress: any art-check hit fails the run.
-export ART_STRICT_THEMES="${ART_STRICT_THEMES-brutalist-type default terminal-cli material-you-pills retro-crt timeline-stepper dashboard-gauges single-column-list}"
+export ART_STRICT_THEMES="${ART_STRICT_THEMES-brutalist-type default terminal-cli material-you-pills retro-crt timeline-stepper dashboard-gauges single-column-list card-stack dot-matrix ios-sheets minimal-mono bottom-sheet-activity statusbar-activity}"
 work=$(mktemp -d tests/custom/run.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 for test in home manual image backup backup_set files file_ops install_queue terminal install_ux menu_rows input_wait durable mount_status page_switch key_nav; do
