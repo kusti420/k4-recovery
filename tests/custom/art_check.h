@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <string>
 #include <sys/stat.h>
@@ -51,14 +52,29 @@ inline theme::Rect InkBox(const ScreenRecoveryUI::Span& s) {
 
 // `bare` is the frame without glyphs; spans/icons are the frame's records.
 inline std::vector<Hit> Check(cairo_surface_t* bare, const std::vector<ScreenRecoveryUI::Span>& spans,
-                              const std::vector<theme::Rect>& icons) {
+                              const std::vector<theme::Rect>& icons, cairo_surface_t* full = nullptr) {
   std::vector<Hit> out;
   cairo_surface_flush(bare);
   const unsigned char* d = cairo_image_surface_get_data(bare);
   const int stride = cairo_image_surface_get_stride(bare);
   for (const auto& s : spans) {
     if (Blank(s.text)) continue;
-    const theme::Rect b = InkBox(s);
+    theme::Rect b = InkBox(s);
+    if (full && b.w > 0 && b.h > 0) {
+      // Judge the ground the glyphs actually cover (+2 px), not the whole cell.
+      cairo_surface_flush(full);
+      const unsigned char* f = cairo_image_surface_get_data(full);
+      int l = 1080, t = 2400, r = -1, bt = -1;
+      for (int y = b.y; y < b.y + b.h; ++y)
+        for (int x = b.x; x < b.x + b.w; ++x)
+          if (memcmp(f + y * stride + x * 4, d + y * stride + x * 4, 3))
+            l = std::min(l, x), r = std::max(r, x), t = std::min(t, y), bt = std::max(bt, y);
+      if (r >= 0) {
+        l = std::max(b.x, l - 2), t = std::max(b.y, t - 2);
+        r = std::min(b.x + b.w - 1, r + 2), bt = std::min(b.y + b.h - 1, bt + 2);
+        b = { l, t, r - l + 1, bt - t + 1 };
+      }
+    }
     if (s.cut) out.push_back({ "clip", s.text, b });
     // Side margin: no text closer than 24 px to either screen edge.
     if (b.w > 0 && (b.x < 24 || b.x + b.w > 1056)) out.push_back({ "edge", s.text, b });
@@ -98,7 +114,8 @@ inline std::vector<Hit> Check(cairo_surface_t* bare, const std::vector<ScreenRec
   for (size_t i = 0; i < spans.size(); ++i)
     for (size_t j = i + 1; j < spans.size(); ++j) {
       const auto &a = spans[i], &c = spans[j];
-      if (Blank(a.text) || Blank(c.text) || a.h != c.h) continue;
+      // Proportional display type is drawn a glyph at a time: not a column.
+      if (Blank(a.text) || Blank(c.text) || a.h != c.h || a.text.size() < 2 || c.text.size() < 2) continue;
       const int dy = std::abs(a.y - c.y);
       const bool apart = a.r <= c.x || c.r <= a.x;
       if (apart && dy > 0 && dy < 8) out.push_back({ "baseline", a.text + " / " + c.text, InkBox(c) });

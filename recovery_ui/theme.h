@@ -49,6 +49,10 @@ enum class Activity { Card, Slab, Statusbar, Sheet, ConsoleTail, Ring };
 enum class Install { Ring, Steps, Big, Sheet };
 enum class Backdrop { Solid, Gradient, Image };
 enum class Select { Glow, Rim, Bar, Sprite };
+// Sub page rows: card (rounded boxes), list (full-bleed rows on hairlines),
+// flat (no box; selection is a bar). Marker at the right end of a row.
+enum class RowStyle { Card, List, Flat };
+enum class RowMarker { None, Chevron, Index };
 
 struct Named { const char* name; int value; };
 constexpr Named kLayouts[] = { { "grid-tiles", 0 }, { "single-list", 1 }, { "card-stack", 2 },
@@ -60,6 +64,8 @@ constexpr Named kActivities[] = { { "card", 0 }, { "slab", 1 }, { "statusbar", 2
 constexpr Named kInstalls[] = { { "ring", 0 }, { "steps", 1 }, { "big", 2 }, { "sheet", 3 } };
 constexpr Named kBackdrops[] = { { "solid", 0 }, { "gradient", 1 }, { "image", 2 } };
 constexpr Named kSelects[] = { { "glow", 0 }, { "rim", 1 }, { "bar", 2 }, { "sprite", 3 } };
+constexpr Named kRowStyles[] = { { "card", 0 }, { "list", 1 }, { "flat", 2 } };
+constexpr Named kRowMarkers[] = { { "none", 0 }, { "chevron", 1 }, { "index", 2 } };
 
 struct Theme {
   std::string id = "default", name, dir;
@@ -68,6 +74,12 @@ struct Theme {
   Install install = Install::Ring;
   Backdrop backdrop = Backdrop::Gradient;
   Select select = Select::Glow;
+  // Sub pages (docs/THEMES.md "Sub pages"): the header shows the page name
+  // (page_title = name) or the theme title; rows; type of the row titles.
+  RowStyle row_style = RowStyle::Card;
+  RowMarker row_marker = RowMarker::Chevron;
+  // page_title defaults to name, or to theme when page_image bakes the title.
+  bool page_name = true, page_name_set = false, page_upper = false, row_display = false, row_upper = false;
   // Palette.
   Rgb bg{ 0, 0, 0 }, bg2{ 18, 10, 9 }, surface{ 34, 34, 38 }, surface2{ 24, 24, 27 },
       rim{ 48, 48, 54 }, ink{ 255, 255, 255 }, text{ 216, 216, 216 }, mute{ 150, 140, 138 },
@@ -80,7 +92,6 @@ struct Theme {
   Rgb act{ 40, 30, 30 }, act2{ 20, 17, 19 }, track{ 22, 16, 16 }, track2{ 48, 34, 32 };
   int radius = 28, act_radius = 40, rim_width = 1;
   bool shadow = true, glow = true, fish = true, highlight = true;
-  bool page_name = false;  // sub pages show their own name in name_font, not the title
   // Activity panel body comes from the backdrop image (glass and other baked looks).
   bool activity_image = false;
   bool big_dots = false;  // big type as LED dots instead of blocks
@@ -146,27 +157,6 @@ inline std::string Trim(const std::string& s) {
   return a == std::string::npos ? "" : s.substr(a, b - a + 1);
 }
 
-// Page name from a menu's first header line: "Mount / unmount  -  2 of 8" gives
-// the name and leaves the rest as the first line; "Choose a package:" gives the
-// name and drops the line; a long sentence stays in the body (name "Recovery").
-inline void SplitPageName(const std::string& h, std::string* name, std::string* rest) {
-  const size_t d = h.find("  -  ");
-  if (d != std::string::npos) {
-    *name = h.substr(0, d);
-    *rest = h.substr(d + 5);
-    return;
-  }
-  std::string n = h;
-  if (!n.empty() && n.back() == ':') n.pop_back();
-  if (n.size() > 32) {
-    *name = "Recovery";
-    *rest = h;
-    return;
-  }
-  *name = n;
-  rest->clear();
-}
-
 inline Rgb Mix(Rgb a, Rgb b, int t, int n) {
   return { a.r + (b.r - a.r) * t / n, a.g + (b.g - a.g) * t / n, a.b + (b.b - a.b) * t / n };
 }
@@ -211,7 +201,7 @@ inline bool Parse(const std::string& text, Theme* t) {
                                     { "top", &t->top }, { "item_h", &t->item_h },
                                     { "gap", &t->gap }, { "margin", &t->margin } };
   std::map<std::string, bool*> bools{ { "shadow", &t->shadow }, { "glow", &t->glow },
-                                      { "fish", &t->fish }, { "page_name", &t->page_name }, { "highlight", &t->highlight },
+                                      { "fish", &t->fish }, { "highlight", &t->highlight },
                                       { "activity_image", &t->activity_image },
                                       { "big_dots", &t->big_dots } };
   std::map<std::string, std::string*> assets{ { "home_image", &t->home_image },
@@ -277,6 +267,19 @@ inline bool Parse(const std::string& text, Theme* t) {
       t->title_text = v.substr(0, 40);
     } else if (k == "subtitle_text") {
       t->subtitle_text = v.substr(0, 60);
+    } else if (k == "row_style") {
+      if (!ParseEnum(v, kRowStyles, &t->row_style)) bad(k, v);
+    } else if (k == "row_marker") {
+      if (!ParseEnum(v, kRowMarkers, &t->row_marker)) bad(k, v);
+    } else if (k == "page_title") {
+      if (v == "name" || v == "theme") t->page_name = v == "name", t->page_name_set = true;
+      else bad(k, v);
+    } else if (k == "page_case" || k == "row_case") {
+      if (v == "upper" || v == "as-is") (k == "page_case" ? t->page_upper : t->row_upper) = v == "upper";
+      else bad(k, v);
+    } else if (k == "row_font") {
+      if (v == "display" || v == "body") t->row_display = v == "display";
+      else bad(k, v);
     } else if (k == "layout") {
       if (!ParseEnum(v, kLayouts, &t->layout)) bad(k, v);
     } else if (k == "activity") {

@@ -228,7 +228,9 @@ def scene(kv, geo, selected, page):
 
     # Title: home at the layout's title box, pages right of the back arrow.
     if page:
-        draw_title(img, kv, 150, 150, W - 150, align='left')
+        # page_title = name: the engine draws the headline itself.
+        if kv.get('page_title') != 'name':
+            draw_title(img, kv, 150, 150, W - 150, align='left')
     elif kv.get('art.title'):
         draw_title(img, kv, 0, geo['title'][1], W)
     d = ImageDraw.Draw(img)

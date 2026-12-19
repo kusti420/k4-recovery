@@ -122,10 +122,8 @@ class Menu {
   virtual bool IsDashboard() const { return false; }
   // Text of an item, empty for menus without text items (no RTTI on device).
   virtual std::string TextItem(size_t /* index */) const { return {}; }
-  // Header lines (text menus only) and a replacement for the first one when the
-  // page shows it as its name: nullptr draws all, "" drops it, else replaces it.
-  virtual const std::vector<std::string>* Headers() const { return nullptr; }
-  virtual void SetFirstHeader(const std::string* /* line */) {}
+  // Header lines of a text menu, empty for graphic menus.
+  virtual std::vector<std::string> TextHeaders() const { return {}; }
   virtual void SetMenuHeight(int height) = 0;
   // Moves a scrollable menu by |dy| screen pixels (finger down shows earlier items).
   // Returns false when nothing moved: not scrollable, or already at that end.
@@ -158,11 +156,6 @@ class TextMenu : public Menu {
   int SelectVisible(int relative_sel) override;
   int Scroll(int updown) override;
   int DrawHeader(int x, int y) const override;
-  const std::vector<std::string>* Headers() const override { return &text_headers_; }
-  void SetFirstHeader(const std::string* line) override {
-    header_override_ = line != nullptr;
-    first_header_ = line ? *line : std::string();
-  }
   int DrawItems(int x, int y, int screen_width, bool long_press) const override;
   size_t ItemsCount() const override;
   bool ScrollPixels(int dy) override;
@@ -205,6 +198,7 @@ class TextMenu : public Menu {
   //                                 ...
   const std::vector<std::string>& text_headers() const;
   std::string TextItem(size_t index) const override;
+  std::vector<std::string> TextHeaders() const override { return text_headers_; }
 
   // Checks if the menu items fit vertically on the screen. Returns true and set the
   // |cur_selection_str| if the items exceed the screen limit.
@@ -232,8 +226,6 @@ class TextMenu : public Menu {
   const size_t max_item_length_;
   // The menu headers.
   std::vector<std::string> text_headers_;
-  bool header_override_ = false;
-  std::string first_header_;
   // The actual menu items trimmed to fit the given properties.
   std::vector<std::string> text_items_;
   // The first item to display on the screen.
@@ -593,6 +585,13 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawCardThemed(int x, int y, int w, int h, int kind) const;
   void DrawBackArrow(bool selected) const;
   void DrawPageHeaderThemed(bool back, bool back_selected);
+  void DrawRowThemed(int x, int y, int w, int h, int kind) const;
+  theme::Rgb RowGround(int kind) const;
+  void DrawRowTextThemed(int x, int y, int w, int h, const std::string& item, bool selected) const;
+  int DrawPageHeadings(int x, int y, const std::vector<std::string>& headers) const;
+  static std::string PageNameOf(const std::vector<std::string>& headers);
+  std::string page_name_;
+  std::vector<std::string> page_items_;
   void DrawSelection(const theme::Rect& r) const;
   void DrawHomeItem(int i, const theme::Rect& r, bool selected);
   void DrawConsoleButtonThemed(const theme::Rect& r) const;
@@ -629,8 +628,6 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void TextRun(bool, int, int, int, int, const std::string&) const {}
   void NameT(int x, int y, const std::string& s) const;
   // Name of the page in the header (themes with page_name).
-  std::string page_name_ = "Recovery";
-  void DrawPageName(int x0) const;
   bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);
 

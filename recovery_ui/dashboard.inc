@@ -811,6 +811,8 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
   using namespace style;
   const int cw = std::max(1, menu_char_width_), ch = menu_char_height_;
   const int pad = 40;
+  // List rows are full-bleed: their text lines up with the headings at x 64.
+  const int lpad = !theme_.is_default() && theme_.row_style == theme::RowStyle::List ? 64 - x : pad;
   const bool mount_on = item.rfind("[ON]  ", 0) == 0, mount_off = item.rfind("[  ]  ", 0) == 0;
   if (mount_on || mount_off) {
     std::string rest = item.substr(6), name, point;
@@ -825,24 +827,31 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
     RoundRect(pill_x, pill_y, pill_w, pill_h, pill_r, pill, pill);
     const char* label = mount_on ? "ON" : "OFF";
     // Every ink is lifted to a readable contrast on what it sits on.
-    const Rgb card = pal ? (selected ? theme_.sel : theme_.surface) : selected ? Rgb{ 62, 40, 33 } : Rgb{ 34, 34, 38 };
+    const Rgb card = pal ? RowGround(selected ? 1 : 0) : selected ? Rgb{ 62, 40, 33 } : Rgb{ 34, 34, 38 };
     Col(theme::Readable(mount_on ? (pal ? theme_.bg : Rgb{ 255, 255, 255 }) : pal ? theme_.mute : Rgb{ 170, 166, 172 },
                         pill));
     DrawTextLine(pill_x + (pill_w - static_cast<int>(strlen(label)) * char_width_) / 2,
                  pill_y + (pill_h - char_height_) / 2, label, true);
-    const int text_w = pill_x - 24 - (x + pad);
+    const int text_w = pill_x - 24 - (x + lpad);
     const int top = y + (h - (ch + 6 + char_height_)) / 2;
     gr_color(255, 255, 255, 255);
     if (!selected) gr_color(0xe8, 0xe4, 0xe2, 255);
-    if (pal) Col(selected ? theme_.ink : theme_.text);
-    MenuText(x + pad, top, FitEnd(name, text_w / cw), true);
+    if (pal) Col(theme::Readable(selected ? theme_.ink : theme_.text, card));
+    if (pal) {
+      // Theme type for the volume name, as on every other row.
+      const std::string n = theme_.row_upper ? Upper(name) : name;
+      if (theme_.row_display && mid_font_w_ && MidW(n) <= text_w) MidT(x + lpad, top - (mid_font_h_ - ch) / 2, n);
+      else TText(x + lpad, top, Fit(n, text_w, TCW()), true);
+    } else {
+      MenuText(x + pad, top, FitEnd(name, text_w / cw), true);
+    }
     Col(theme::Readable(pal ? theme_.mute : Rgb{ 150, 142, 140 }, card));
-    DrawTextLine(x + pad, top + ch + 6, FitMiddle(point, text_w / std::max(1, char_width_)), false);
+    DrawTextLine(x + lpad, top + ch + 6, FitMiddle(point, text_w / std::max(1, char_width_)), false);
     return;
   }
+  if (!theme_.is_default()) return DrawRowTextThemed(x, y, w, h, item, selected);
   if (selected) gr_color(255, 255, 255, 255);
   else gr_color(0xd8, 0xd8, 0xd8, 255);
-  if (!theme_.is_default()) Col(selected ? theme_.ink : theme_.text);
   MenuText(x + pad, y + (h - ch) / 2, FitMiddle(item, (w - 2 * pad) / cw), false);
 }
 

@@ -242,9 +242,9 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
     cairo_surface_flush(buffer.get());
     Surface bare(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1080, 2400), cairo_surface_destroy);
     { cairo_t* c = cairo_create(bare.get()); cairo_set_source_surface(c, buffer.get(), 0, 0); cairo_paint(c); cairo_destroy(c); }
-    const auto hits = art::Check(bare.get(), ui.spans, ui.icons);
     ui.spans.clear(); ui.icons.clear();
     Clear(); draw();
+    const auto hits = art::Check(bare.get(), ui.spans, ui.icons, buffer.get());
     art::Report(buffer.get(), hits, id, page);
   };
   corner("home", true, [&] { ui.DrawDashboard(); });
