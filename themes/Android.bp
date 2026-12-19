@@ -25,7 +25,7 @@ prebuilt_etc {
     name: "recovery-theme-dashboard-gauges",
     recovery: true,
     sub_dir: "recovery-themes/dashboard-gauges",
-    srcs: ["dashboard-gauges/body.metrics", "dashboard-gauges/body.png", "dashboard-gauges/font.png", "dashboard-gauges/home.png", "dashboard-gauges/home_sel.png", "dashboard-gauges/mid.png", "dashboard-gauges/name.png", "dashboard-gauges/theme.conf", "dashboard-gauges/thumb.png"],
+    srcs: ["dashboard-gauges/body.metrics", "dashboard-gauges/body.png", "dashboard-gauges/font.png", "dashboard-gauges/home.png", "dashboard-gauges/home_sel.png", "dashboard-gauges/mid.png", "dashboard-gauges/name.png", "dashboard-gauges/page.png", "dashboard-gauges/theme.conf", "dashboard-gauges/thumb.png"],
 }
 
 prebuilt_etc {
