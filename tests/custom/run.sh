@@ -63,4 +63,9 @@ g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custo
 cred_out=${CREDENTIAL_OUT:-$work}
 mkdir -p "$cred_out"
 "$work/credential" "$cred_out" $(cd themes && ls -d */ | tr -d / | grep -v '^$')
+g++ -std=c++17 -Wall -Wextra -Werror tests/custom/bcb_keep.cpp -o "$work/bcb_keep"
+"$work/bcb_keep"
+# recovery_main must not write the BCB back for a plain recovery boot.
+grep -q 'bcb_keep::ClearAtStart' recovery_main.cpp || {
+  echo "FAIL recovery_main.cpp: plain boot-recovery BCB written back (reboot returns to recovery)" >&2; exit 1; }
 bash tests/datadecrypt/run.sh
