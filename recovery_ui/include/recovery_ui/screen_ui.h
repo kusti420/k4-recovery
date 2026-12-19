@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "ui.h"
+#include "../../page_hold.h"
 #include "../../theme.h"
 
 struct GRFont;
@@ -682,6 +683,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::vector<std::string> title_lines_;
 
   std::unique_ptr<Menu> menu_;
+  // The page just left stays on screen until the next one is complete (page_hold.h).
+  page_hold::PageHold<Menu> page_hold_;
   int menu_start_y_;
 
   // An alternate text screen, swapped with 'text_' when we're viewing a log file.

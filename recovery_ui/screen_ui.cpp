@@ -1185,6 +1185,7 @@ void ScreenRecoveryUI::ShowThemePicker() {
   }
   {
     std::lock_guard<std::mutex> lg(updateMutex);
+    page_hold_.Release();
     menu_ = CreateMenu({ "Theme", "Highlight to preview. Tap again or press power to keep." }, names, current);
     update_screen_locked();
   }
@@ -1227,7 +1228,10 @@ void ScreenRecoveryUI::ShowThemePicker() {
     }
   }
   std::lock_guard<std::mutex> lg(updateMutex);
-  menu_.reset();
+  // Back to the page that opened the picker: keep the picker on screen until
+  // that page is drawn complete (no frame of the bare log page in between).
+  if (Styled()) page_hold_.Leave(&menu_);
+  else menu_.reset();
   update_screen_locked();
 }
 
@@ -1248,6 +1252,8 @@ void ScreenRecoveryUI::draw_screen_locked() {
     }
     return;
   }
+  // Between two pages the one just left is drawn, never the bare log page.
+  page_hold::PageHold<Menu>::Draw hold(page_hold_, &menu_);
   if (!show_text) {
     if (Styled() && max_stage == -1) {
       // Our own progress page replaces the stock text image and animation.
@@ -1351,6 +1357,9 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
 
   // Display from the bottom up, until we hit the top of the screen, the bottom of the menu, or
   // we've displayed the entire text buffer.
+  // Styled menus carry no log lines: every Print would change the page under
+  // the user's finger. The Activity panel shows the newest line, the console all.
+  if (Styled() && menu_ && tiles_ && !fastbootd_logo_enabled_) return;
   SetColor(UIElement::LOG);
   int row = text_row_;
   size_t count = 0;
@@ -1524,6 +1533,8 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
     bool redraw = false;
     {
       std::lock_guard<std::mutex> lg(updateMutex);
+      // Partial frames (fish, Activity) see the same page as the full frame.
+      page_hold::PageHold<Menu>::Draw hold(page_hold_, &menu_);
       const bool timing = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_;
       const double flip_before = g_fs.flip;
 
@@ -1841,6 +1852,7 @@ void ScreenRecoveryUI::LoadAnimation() {
 
 void ScreenRecoveryUI::SetBackground(Icon icon) {
   std::lock_guard<std::mutex> lg(updateMutex);
+  if (icon == INSTALLING_UPDATE || icon == ERASING) page_hold_.Release();  // an operation starts
 
   current_icon_ = icon;
   if (icon == INSTALLING_UPDATE) first_error_.clear();  // a new install starts
@@ -1849,6 +1861,9 @@ void ScreenRecoveryUI::SetBackground(Icon icon) {
 
 void ScreenRecoveryUI::SetProgressType(ProgressType type) {
   std::lock_guard<std::mutex> lg(updateMutex);
+  // An operation starts: its own progress page replaces the page left behind
+  // (a confirmation must not stay up with "Yes" lit while it runs).
+  if (type != EMPTY) page_hold_.Release();
   if (progressBarType != type) {
     progressBarType = type;
   }
@@ -2008,6 +2023,10 @@ static Point TouchPosition(const Point& p, int width, int height) {
 }
 
 void ScreenRecoveryUI::ShowFile(FILE* fp) {
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    page_hold_.Release();  // the file viewer draws the text buffer
+  }
   // Match draw_menu_and_text_buffer_locked, which reserves the activity bar.
   int bottom, top;
   {
@@ -2390,6 +2409,8 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
   // Starts and displays the menu
   {
     std::lock_guard<std::mutex> lg(updateMutex);
+    // The new page replaces the held one in the same complete frame.
+    page_hold_.Release();
     menu_ = std::move(menu);
     update_screen_locked();
   }
@@ -2503,7 +2524,9 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
   }
 
   std::lock_guard<std::mutex> lg(updateMutex);
-  menu_.reset();
+  // Keep the page on screen until the next one is ready (page_hold.h).
+  if (Styled()) page_hold_.Leave(&menu_);
+  else menu_.reset();
   return chosen_item;
 }
 
@@ -2512,12 +2535,24 @@ size_t ScreenRecoveryUI::ShowMenu(const std::vector<std::string>& headers,
                                   bool menu_only,
                                   const std::function<int(int, bool)>& key_handler,
                                   bool refreshable) {
+  // Navigable menus (not menu_only confirmations) come back on the row the
+  // user left them on, so going back does not jump to the top.
+  const std::string sig = menu_only ? std::string() : page_hold::Signature(headers, items);
+  if (!menu_only && initial_selection == 0) {
+    const int remembered = page_hold_.Recall(sig, 0);
+    if (remembered >= 0 && static_cast<size_t>(remembered) < items.size()) initial_selection = remembered;
+  }
   auto menu = CreateMenu(headers, items, initial_selection);
   if (menu == nullptr) {
     return initial_selection;
   }
 
-  return ShowMenu(std::move(menu), menu_only, key_handler, refreshable);
+  const size_t chosen = ShowMenu(std::move(menu), menu_only, key_handler, refreshable);
+  if (!menu_only) {
+    if (chosen < items.size()) page_hold_.Remember(sig, static_cast<int>(chosen));
+    else if (chosen == static_cast<size_t>(Device::kGoBack)) page_hold_.Forget(sig);
+  }
+  return chosen;
 }
 
 size_t ScreenRecoveryUI::ShowPromptWipeDataMenu(const std::vector<std::string>& backup_headers,
@@ -2559,6 +2594,9 @@ bool ScreenRecoveryUI::WasTextEverVisible() {
 
 void ScreenRecoveryUI::ShowText(bool visible) {
   std::lock_guard<std::mutex> lg(updateMutex);
+  // A real switch (graphics page <-> text) drops the held page; ShowText(true)
+  // while text is already up changes nothing and must not flash the log.
+  if (show_text != visible) page_hold_.Release();
   show_text = visible;
   if (show_text) show_text_ever = true;
   update_screen_locked();
