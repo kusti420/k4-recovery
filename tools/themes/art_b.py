@@ -59,6 +59,29 @@ def chevron(x, y, c, s=1.0, w=5):
             f'fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>')
 
 
+# Line icons for the eight actions, drawn as paths in a 48x48 box so they
+# never depend on a host font having the glyph (empty boxes on other PCs).
+ICON_PATHS = [
+    'M24 6 V32 M13 21 L24 32 L35 21 M10 41 H38',                                   # install
+    'M12 12 L36 36 M36 12 L12 36',                                                 # wipe
+    'M16 16 h22 v22 h-22 Z M10 32 V10 H32',                                        # backup
+    'M10 24 A14 14 0 1 0 15 13 M8 8 V16 H16',                                      # restore
+    'M24 8 L40 28 H8 Z M8 38 H40',                                                 # mount
+    'M10 8 H38 V40 H10 Z M17 18 H31 M17 25 H31 M17 32 H26',                        # files
+    'M24 15 A9 9 0 1 0 24.01 15 M24 4 V10 M24 38 V44 M4 24 H10 M38 24 H44 '
+    'M10 10 L14 14 M34 34 L38 38 M38 10 L34 14 M14 34 L10 38',                     # advanced
+    'M24 6 V22 M15 12 A16 16 0 1 0 33 12',                                         # reboot
+]
+
+
+def icon(i, cx, cy, size, c, sw=4.0):
+    """Action icon i centred on cx, cy, size px tall, stroke sw px."""
+    k = size / 48
+    return (f'<g transform="translate({cx - size / 2:.1f} {cy - size / 2:.1f}) scale({k:.4f})">'
+            f'<path d="{ICON_PATHS[i]}" fill="none" stroke="{c}" stroke-width="{sw / k:.2f}" '
+            f'stroke-linecap="round" stroke-linejoin="round"/></g>')
+
+
 def band():
     return R(0, 0, W, BAND, '#000')
 
@@ -68,7 +91,12 @@ def render(parts, path):
     with tempfile.TemporaryDirectory() as d:
         src, png = Path(d) / 's.svg', Path(d) / 's.png'
         src.write_text(svg)
-        subprocess.run(['rsvg-convert', '-w', str(W), '-h', str(H), '-o', str(png), str(src)], check=True)
+        # The shipped OFL fonts first, so the scene matches the atlases on any PC.
+        fc = Path(d) / 'fonts.conf'
+        fc.write_text(f'<?xml version="1.0"?><fontconfig><dir>{build.FONTS}</dir>'
+                      '<include ignore_missing="yes">/etc/fonts/fonts.conf</include></fontconfig>')
+        env = dict(__import__('os').environ, FONTCONFIG_FILE=str(fc))
+        subprocess.run(['rsvg-convert', '-w', str(W), '-h', str(H), '-o', str(png), str(src)], check=True, env=env)
         build.save(Image.open(png), path)
 
 
