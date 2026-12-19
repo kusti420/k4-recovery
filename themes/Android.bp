@@ -67,7 +67,7 @@ prebuilt_etc {
     name: "recovery-theme-minimal-mono",
     recovery: true,
     sub_dir: "recovery-themes/minimal-mono",
-    srcs: ["minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/mid.png", "minimal-mono/name.png", "minimal-mono/page.png", "minimal-mono/theme.conf"],
+    srcs: ["minimal-mono/big.png", "minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/mid.png", "minimal-mono/name.png", "minimal-mono/page.png", "minimal-mono/theme.conf"],
 }
 
 prebuilt_etc {
