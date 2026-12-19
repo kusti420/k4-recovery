@@ -178,7 +178,7 @@ STACK = ['#FC3A07', '#E0245E', '#7B3FE4', '#2D7FF9', '#11A683', '#E8A317', '#5C6
 def card_stack(geo, sel, page):
     o = [R(0, 0, W, H, '#000')]
     if page:
-        return o + page_title('Recovery', 'Galaxy A52s 5G', '#fff', '#888', 72, 34)
+        return o  # page_title = name: the phone draws the page name
     o += [T(60, 250, 'Recovery', '#fff', 80, 700), T(62, 306, 'Galaxy A52s 5G', '#888', 36)]
     for i in range(8):
         x, y, w, h = geo['items'][i]
@@ -186,7 +186,7 @@ def card_stack(geo, sel, page):
         o.append(R(x, y, w, h + 60 if i < 7 else h, STACK[i], 44))
         if sel:
             o.append(R(x + 6, y + 6, w - 12, (h + 60 if i < 7 else h) - 12, 'none', 38, ink, 5))
-        o += [T(x + 50, y + 88, A[i], ink, 64, 800), T(x + w - 50, y + 88, G[i], ink, 58, font=SYM, a='end')]
+        o += [T(x + 50, y + 88, A[i], ink, 64, 800), icon(i, x + w - 74, y + 66, 48, ink, 5)]
         if i == 7:
             o.append(T(x + 52, y + 150, HINTS[i] + '  →', ink, 36, op=.85))
     x, y, w, h = geo['console']

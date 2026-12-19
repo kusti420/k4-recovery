@@ -18,7 +18,7 @@ prebuilt_etc {
     name: "recovery-theme-card-stack",
     recovery: true,
     sub_dir: "recovery-themes/card-stack",
-    srcs: ["card-stack/font.png", "card-stack/home.png", "card-stack/home_sel.png", "card-stack/page.png", "card-stack/theme.conf"],
+    srcs: ["card-stack/font.png", "card-stack/home.png", "card-stack/home_sel.png", "card-stack/mid.png", "card-stack/name.png", "card-stack/page.png", "card-stack/theme.conf"],
 }
 
 prebuilt_etc {
