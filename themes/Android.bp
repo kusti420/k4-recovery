@@ -53,7 +53,7 @@ prebuilt_etc {
     name: "recovery-theme-ios-sheets",
     recovery: true,
     sub_dir: "recovery-themes/ios-sheets",
-    srcs: ["ios-sheets/font.png", "ios-sheets/home.png", "ios-sheets/home_sel.png", "ios-sheets/mid.png", "ios-sheets/name.png", "ios-sheets/page.png", "ios-sheets/theme.conf", "ios-sheets/thumb.png"],
+    srcs: ["ios-sheets/body.metrics", "ios-sheets/body.png", "ios-sheets/font.png", "ios-sheets/home.png", "ios-sheets/home_sel.png", "ios-sheets/mid.png", "ios-sheets/name.png", "ios-sheets/page.png", "ios-sheets/theme.conf", "ios-sheets/thumb.png"],
 }
 
 prebuilt_etc {
