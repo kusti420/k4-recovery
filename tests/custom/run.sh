@@ -86,10 +86,11 @@ g++ -std=c++17 -Wall -Wextra -Werror tests/custom/bcb_keep.cpp -o "$work/bcb_kee
 grep -q 'bcb_keep::ClearAtStart' recovery_main.cpp || {
   echo "FAIL recovery_main.cpp: plain boot-recovery BCB written back (reboot returns to recovery)" >&2; exit 1; }
 # Command-file installs: user 0 locked asks for the screen lock first, and a
-# failed or skipped install stays in recovery (no debuggable-only text, no reboot).
+# failed or skipped install stays in recovery (no debuggable-only text, no reboot);
+# a successful one hides the text the prompt showed, so it reboots.
 grep -q 'command_unlock::Prepare(update_package' recovery.cpp &&
-  grep -q 'if (status != INSTALL_SUCCESS && command_unlock::StayAfterFailure(false)) ui->ShowText(true);' recovery.cpp &&
+  grep -q 'ui->ShowText(command_unlock::ShowMenuAfter(status == INSTALL_SUCCESS) &&' recovery.cpp &&
   ! grep -q 'IsRoDebuggable()) {' recovery.cpp || {
-  echo "FAIL command-file install: no unlock prompt before a locked package, or a failure reboots" >&2; exit 1; }
+  echo "FAIL command-file install: no unlock prompt before a locked package, or a failure reboots, or a success stays" >&2; exit 1; }
 echo "PASS command-file install asks for the lock and stays on failure"
 bash tests/datadecrypt/run.sh
