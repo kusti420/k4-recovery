@@ -821,7 +821,8 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
     const int pill_w = 112, pill_h = 52, pill_x = x + w - pad + 8 - pill_w, pill_y = y + (h - pill_h) / 2;
     const bool pal = !theme_.is_default();
     const Rgb pill = mount_on ? (pal ? theme_.ok : Rgb{ 0, 120, 78 }) : pal ? theme_.track : Rgb{ 58, 56, 62 };
-    RoundRect(pill_x, pill_y, pill_w, pill_h, pill_h / 2, pill, pill);
+    const int pill_r = pal ? std::min(theme_.radius, pill_h / 2) : pill_h / 2;  // square themes, square pills
+    RoundRect(pill_x, pill_y, pill_w, pill_h, pill_r, pill, pill);
     const char* label = mount_on ? "ON" : "OFF";
     // Every ink is lifted to a readable contrast on what it sits on.
     const Rgb card = pal ? (selected ? theme_.sel : theme_.surface) : selected ? Rgb{ 62, 40, 33 } : Rgb{ 34, 34, 38 };

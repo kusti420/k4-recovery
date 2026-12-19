@@ -11,7 +11,7 @@ prebuilt_etc {
     name: "recovery-theme-brutalist-type",
     recovery: true,
     sub_dir: "recovery-themes/brutalist-type",
-    srcs: ["brutalist-type/big.png", "brutalist-type/font.png", "brutalist-type/home.png", "brutalist-type/home_sel.png", "brutalist-type/mid.png", "brutalist-type/page.png", "brutalist-type/theme.conf"],
+    srcs: ["brutalist-type/big.png", "brutalist-type/font.png", "brutalist-type/home.png", "brutalist-type/home_sel.png", "brutalist-type/mid.png", "brutalist-type/name.png", "brutalist-type/page.png", "brutalist-type/theme.conf"],
 }
 
 prebuilt_etc {

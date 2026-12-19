@@ -90,6 +90,33 @@ void ScreenRecoveryUI::MidT(int x, int y, const std::string& s) const {
   std::swap(self->theme_font_w_, self->mid_font_w_);
   std::swap(self->theme_font_h_, self->mid_font_h_);
 }
+int ScreenRecoveryUI::NameW(const std::string& s) const {
+  if (!name_font_w_) return static_cast<int>(s.size()) * TCW();
+  int w = 0;
+  for (char c : s) w += c >= ' ' && c < 127 ? name_adv_[c - ' '] : name_font_w_;
+  return w;
+}
+void ScreenRecoveryUI::NameT(int x, int y, const std::string& s) const {
+  if (!name_font_w_) {
+    TText(x, y, s, true);
+    return;
+  }
+  auto* self = const_cast<ScreenRecoveryUI*>(this);
+  std::swap(self->theme_font_, self->name_font_);
+  std::swap(self->theme_font_w_, self->name_font_w_);
+  std::swap(self->theme_font_h_, self->name_font_h_);
+  const int x0 = x;
+  TextRun(true, x, y, x, 0, s);
+  for (char c : s) {
+    if (c < ' ' || c >= 127) continue;
+    TText(x - name_left_[c - ' '], y, std::string(1, c), false);
+    x += name_adv_[c - ' '];
+  }
+  TextRun(false, x0, y, x, theme_font_h_, s);
+  std::swap(self->theme_font_, self->name_font_);
+  std::swap(self->theme_font_w_, self->name_font_w_);
+  std::swap(self->theme_font_h_, self->name_font_h_);
+}
 int ScreenRecoveryUI::BigH(int cell) const { return big_font_w_ ? big_font_h_ : cell * 7; }
 void ScreenRecoveryUI::BigT(int x, int y, const std::string& s, int cell, bool dots) const {
   if (!big_font_w_) {
@@ -116,6 +143,14 @@ void ScreenRecoveryUI::BigT(int x, int y, const std::string& s, int cell, bool d
 static inline void Col(theme::Rgb c) { gr_color(c.r, c.g, c.b, 255); }
 static inline theme::Rgb StateTint(const theme::Theme& t, int state) {
   return state == 1 ? t.accent : state == 2 ? t.ok : state == 3 ? t.danger : t.idle;
+}
+// Like Fit, but a cut falls between words, never inside one.
+static std::string FitWords(const std::string& s, int px, int cw) {
+  const size_t n = static_cast<size_t>(std::max(0, px / std::max(1, cw)));
+  if (s.size() <= n) return s;
+  if (n <= 3) return s.substr(0, n);
+  const size_t sp = s.rfind(' ', n - 3);
+  return (sp == std::string::npos || sp == 0 ? s.substr(0, n - 3) : s.substr(0, sp)) + "...";
 }
 static std::string Fit(const std::string& s, int px, int cw) {
   const size_t n = static_cast<size_t>(std::max(0, px / std::max(1, cw)));
@@ -209,9 +244,63 @@ void ScreenRecoveryUI::DrawBackArrow(bool selected) const {
   }
 }
 
+// Page name in the header band: one line in name_font when it fits, else
+// wrapped by words in mid_font (or bold body type), never cut.
+void ScreenRecoveryUI::DrawPageName(int x0) const {
+  const theme::Theme& t = theme_;
+  Col(t.bg);
+  gr_fill(0, theme::kStatusBand, 1080, 396);
+  const std::string n = Upper(page_name_);
+  const int avail = 1080 - 40 - x0, base = 372;
+  Col(t.ink);
+  if (name_font_w_ && NameW(n) <= avail) {
+    NameT(x0, base - name_font_h_, n);
+  } else {
+    const bool mid = mid_font_w_ > 0;
+    auto width = [&](const std::string& s) { return mid ? MidW(s) : static_cast<int>(s.size()) * TCW(); };
+    std::vector<std::string> lines;
+    std::string cur;
+    size_t at = 0;
+    while (at < n.size()) {
+      size_t sp = n.find(' ', at);
+      std::string word = n.substr(at, sp == std::string::npos ? std::string::npos : sp - at);
+      at = sp == std::string::npos ? n.size() : sp + 1;
+      const std::string next = cur.empty() ? word : cur + " " + word;
+      if (width(next) <= avail) {
+        cur = next;
+        continue;
+      }
+      if (!cur.empty()) lines.push_back(cur);
+      cur.clear();
+      while (width(word) > avail) {  // one word wider than the band: split it
+        size_t k = word.size();
+        while (k > 1 && width(word.substr(0, k)) > avail) --k;
+        lines.push_back(word.substr(0, k));
+        word = word.substr(k);
+      }
+      cur = word;
+    }
+    if (!cur.empty()) lines.push_back(cur);
+    const int lh = mid ? mid_font_h_ - 4 : TCH() + 8;
+    int y = std::max(theme::kStatusBand + 8, base - static_cast<int>(lines.size()) * lh);
+    for (const auto& l : lines) {
+      if (mid) MidT(x0, y, l);
+      else TText(x0, y, l, true);
+      y += lh;
+    }
+  }
+  Col(t.rim);
+  gr_fill(0, 392, 1080, 396);
+}
+
 void ScreenRecoveryUI::DrawPageHeaderThemed(bool back, bool back_selected) {
   const theme::Theme& t = theme_;
   DrawStatusBar();
+  if (t.page_name) {
+    DrawPageName(back ? kBackX + kBackSize + 32 : 40);
+    if (back) DrawBackArrow(back_selected);
+    return;
+  }
   if (!page_img_ && title_img_) {
     // Pre-rendered title, shifted right of the back arrow.
     const int x = back ? kBackX + kBackSize + 16 : 0;
@@ -398,11 +487,12 @@ void ScreenRecoveryUI::DrawActivityThemed() {
         // the step on one line, the bar, the USB line beside the console button.
         const int w = r.w - 80;
         Col(ink);
-        MidT(r.x + 40, y - 6, Upper(a.label));
+        const bool done = a.state == 1 && a.show_percent && a.percent >= 100;
+        MidT(r.x + 40, y - 6, done ? "DONE" : Upper(a.label));
         if (!pct.empty()) MidT(r.x + r.w - 40 - MidW(pct), y - 6, pct);
         y += mid_font_h_ - 2;
         Col(mute);
-        TText(r.x + 40, y, Fit(a.detail, w, cw), false);
+        TText(r.x + 40, y, FitWords(a.detail, w, cw), false);
         live_bar_ = { r.x + 40, y + ch + 22, w, 16 };
         Col(ink);
         MidT(r.x + 40, r.y + r.h - mid_font_h_ - 18, Upper(adb));
@@ -696,14 +786,30 @@ void ScreenRecoveryUI::DrawInstallThemed() {
       Col(error ? t.danger : t.ink);
       BigT(540 - BigW(big, cell) / 2, 560, big, cell, t.big_dots);
       Col(t.text);
-      TCenter(540, 560 + BigH(cell) + 60, Fit(Upper(step), 960, cw), true);
+      // The step under the number, two lines at most, cut only between words;
+      // the bar and the warning follow it (no empty band).
+      const std::string s = determinate && percent >= 100 && !error ? "DONE" : Upper(step);
+      const size_t cols = static_cast<size_t>(960 / std::max(1, cw));
+      int ty = 560 + BigH(cell) + 60;
+      std::string first = s, second;
+      if (s.size() > cols) {
+        size_t sp = s.rfind(' ', cols);
+        if (sp == std::string::npos || sp == 0) sp = cols;
+        first = s.substr(0, sp);
+        second = FitWords(s.substr(sp + (s[sp] == ' ' ? 1 : 0)), 960, cw);
+      }
+      TCenter(540, ty, first, true);
+      if (!second.empty()) TCenter(540, ty += ch + 16, second, true);
+      const int bar_y = ty + ch + 80;
       // Segmented bar: 20 opaque blocks.
       for (int k = 0; k < 20; ++k) {
         Col(determinate && k < percent / 5 ? t.accent : t.track);
-        gr_fill(90 + k * 46, 1240, 90 + k * 46 + 36, 1330);
+        gr_fill(90 + k * 46, bar_y, 90 + k * 46 + 36, bar_y + 90);
       }
       Col(t.danger);
-      TCenter(540, 1400, "DO NOT POWER OFF", true);
+      const std::string warn = determinate && percent >= 100 ? "" : "DO NOT POWER OFF";
+      if (mid_font_w_) MidT(540 - MidW(warn) / 2, bar_y + 130, warn);
+      else TCenter(540, bar_y + 160, warn, true);
       break;
     }
   }

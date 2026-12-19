@@ -80,6 +80,7 @@ struct Theme {
   Rgb act{ 40, 30, 30 }, act2{ 20, 17, 19 }, track{ 22, 16, 16 }, track2{ 48, 34, 32 };
   int radius = 28, act_radius = 40, rim_width = 1;
   bool shadow = true, glow = true, fish = true, highlight = true;
+  bool page_name = false;  // sub pages show their own name in name_font, not the title
   // Activity panel body comes from the backdrop image (glass and other baked looks).
   bool activity_image = false;
   bool big_dots = false;  // big type as LED dots instead of blocks
@@ -88,7 +89,7 @@ struct Theme {
   // Text drawn by the engine when the theme has no title sprite.
   std::string title_text = "Recovery", subtitle_text;
   // Optional assets, paths relative to dir.
-  std::string home_image, home_sel_image, page_image, title_image, font, big_font, mid_font, tiles;
+  std::string home_image, home_sel_image, page_image, title_image, font, big_font, mid_font, name_font, tiles;
   // Layout parameters (0 = preset default).
   int cols = 0, top = 0, item_h = 0, gap = -1, margin = -1;
   Rect activity_rect, console_rect;
@@ -145,6 +146,27 @@ inline std::string Trim(const std::string& s) {
   return a == std::string::npos ? "" : s.substr(a, b - a + 1);
 }
 
+// Page name from a menu's first header line: "Mount / unmount  -  2 of 8" gives
+// the name and leaves the rest as the first line; "Choose a package:" gives the
+// name and drops the line; a long sentence stays in the body (name "Recovery").
+inline void SplitPageName(const std::string& h, std::string* name, std::string* rest) {
+  const size_t d = h.find("  -  ");
+  if (d != std::string::npos) {
+    *name = h.substr(0, d);
+    *rest = h.substr(d + 5);
+    return;
+  }
+  std::string n = h;
+  if (!n.empty() && n.back() == ':') n.pop_back();
+  if (n.size() > 32) {
+    *name = "Recovery";
+    *rest = h;
+    return;
+  }
+  *name = n;
+  rest->clear();
+}
+
 inline Rgb Mix(Rgb a, Rgb b, int t, int n) {
   return { a.r + (b.r - a.r) * t / n, a.g + (b.g - a.g) * t / n, a.b + (b.b - a.b) * t / n };
 }
@@ -189,13 +211,13 @@ inline bool Parse(const std::string& text, Theme* t) {
                                     { "top", &t->top }, { "item_h", &t->item_h },
                                     { "gap", &t->gap }, { "margin", &t->margin } };
   std::map<std::string, bool*> bools{ { "shadow", &t->shadow }, { "glow", &t->glow },
-                                      { "fish", &t->fish }, { "highlight", &t->highlight },
+                                      { "fish", &t->fish }, { "page_name", &t->page_name }, { "highlight", &t->highlight },
                                       { "activity_image", &t->activity_image },
                                       { "big_dots", &t->big_dots } };
   std::map<std::string, std::string*> assets{ { "home_image", &t->home_image },
                                               { "home_sel_image", &t->home_sel_image },
                                               { "page_image", &t->page_image }, { "font", &t->font },
-                                              { "big_font", &t->big_font }, { "mid_font", &t->mid_font },
+                                              { "big_font", &t->big_font }, { "mid_font", &t->mid_font }, { "name_font", &t->name_font },
                                               { "title_image", &t->title_image } };
   // Unset sub page card colours derive from the palette, not the default theme.
   if (!kv.count("sel") && kv.count("surface")) {

@@ -221,6 +221,13 @@ struct ScreenRecoveryUI {
   std::vector<int> mid_left_, mid_adv_;
   int MidW(const std::string& s) const;
   void MidT(int x, int y, const std::string& s) const;
+  Surface name_font_;
+  int name_font_w_ = 0, name_font_h_ = 0;
+  std::vector<int> name_left_, name_adv_;
+  int NameW(const std::string& s) const;
+  void NameT(int x, int y, const std::string& s) const;
+  std::string page_name_ = "Recovery";
+  void DrawPageName(int x0) const;
   bool console_open_ = false;
   double console_px_ = 0;
   std::string console_title_ = "CONSOLE";

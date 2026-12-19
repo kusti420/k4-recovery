@@ -51,6 +51,7 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
     ui.console_lines_.clear();
     ui.console_scroll_ = 0;
     ui.console_px_ = p.scroll_px;
+    ui.page_name_ = "Console";
     ui.DrawPageHeader(true, false);
     ui.DrawConsole();
     ui.progressBarType = ScreenRecoveryUI::EMPTY;
@@ -59,6 +60,15 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
     return;
   }
   const bool menu = !p.items.empty();
+  // The phone's page name (draw_menu_and_text_buffer_locked, TextMenu::DrawHeader).
+  std::vector<std::string> headers = p.headers;
+  ui.page_name_ = p.progress >= 0 ? "Install" : "Recovery";
+  if (ui.theme_.page_name && menu && !headers.empty()) {
+    std::string rest;
+    theme::SplitPageName(headers.front(), &ui.page_name_, &rest);
+    if (rest.empty()) headers.erase(headers.begin());
+    else headers[0] = rest;
+  }
   ui.DrawPageHeader(menu, menu && p.selection == -1);
   // x = margin_width_ (at least 40) + kMenuIndent, as on the phone.
   int y = kPageTop, x = 40 + 24;
@@ -66,7 +76,7 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   // Headers wrap like DrawWrappedTextLines: (width - 2x) / char width columns.
   // Menu headers use the menu font (MenuDrawFunctions::DrawWrappedTextLines).
   const size_t hcols = (1080 - x * 2) / ui.menu_char_width_;
-  for (auto& h : p.headers)
+  for (auto& h : headers)
     for (size_t at = 0; at < h.size(); at += hcols) {
       // The phone's colour (ScreenRecoveryUI::SetColor): accent2 when themed.
       if (ui.theme_.is_default()) gr_color(0xff, 0x71, 0x4a, 255);

@@ -349,6 +349,10 @@ def build(theme_id):
         # Display type for slab lines and page names (theme key mid_font).
         build_font(kv, out, 'art.mid_font', 'mid.png')
         made.append('mid.png')
+    if 'art.name_font' in kv:
+        # Page names on sub pages (theme key name_font).
+        build_font(kv, out, 'art.name_font', 'name.png')
+        made.append('name.png')
     if 'art.title' in kv and 'art.scene' not in kv:
         build_title(kv, out)
         made.append('title.png')

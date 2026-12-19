@@ -184,6 +184,13 @@ int TextMenu::DrawHeader(int x, int y) const {
   int offset = 0;
 
   draw_funcs_.SetColor(UIElement::HEADER);
+  if (header_override_ && !text_headers_.empty()) {
+    std::vector<std::string> lines = text_headers_;
+    if (first_header_.empty()) lines.erase(lines.begin());
+    else lines[0] = first_header_;
+    offset += draw_funcs_.DrawWrappedTextLines(x, y + offset, lines);
+    return offset;
+  }
   offset += draw_funcs_.DrawWrappedTextLines(x, y + offset, text_headers());
 
   return offset;
@@ -990,7 +997,7 @@ struct FontFree {
 bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   theme::Theme t;
   std::unique_ptr<GRSurface> home, sel, page, title;
-  std::unique_ptr<GRFont, FontFree> font, big, mid;
+  std::unique_ptr<GRFont, FontFree> font, big, mid, name;
   if (!id.empty() && id != "default") {
     const std::string dir = ThemeDir(id);
     std::string text;
@@ -1050,6 +1057,14 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
         return false;
       }
     }
+    if (!t.name_font.empty()) {
+      GRFont* loaded = nullptr;
+      if (gr_init_font((dir + "/" + t.name_font).c_str(), &loaded) == 0) name.reset(loaded);
+      if (!name || name->char_width < 8 || name->char_height < 16) {
+        LOG(ERROR) << "Theme " << id << ": bad name font " << t.name_font;
+        return false;
+      }
+    }
   }
   if (theme_font_) {
     res_free_surface(theme_font_->texture);
@@ -1079,6 +1094,17 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   if (mid_font_) {
     const GRSurface* tex = mid_font_->texture;
     theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), mid_font_w_, mid_font_h_, &mid_left_, &mid_adv_);
+  }
+  if (name_font_) {
+    res_free_surface(name_font_->texture);
+    free(name_font_);
+  }
+  name_font_w_ = name ? name->char_width : 0;
+  name_font_h_ = name ? name->char_height : 0;
+  name_font_ = name.release();
+  if (name_font_) {
+    const GRSurface* tex = name_font_->texture;
+    theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), name_font_w_, name_font_h_, &name_left_, &name_adv_);
   }
   theme_ = t;
   home_img_ = std::move(home);
@@ -1251,12 +1277,14 @@ void ScreenRecoveryUI::draw_screen_locked() {
       gr_clear();
       pagesIdentical = false;
       DrawBackdrop();
+      page_name_ = "Install";
       DrawPageHeader(false, false);
       DrawInstallHero();
       DrawActivity();
       return;
     }
     draw_background_locked();
+    page_name_ = "Install";
     if (Styled()) DrawPageHeader(false, false);
     draw_foreground_locked();
     return;
@@ -1267,6 +1295,7 @@ void ScreenRecoveryUI::draw_screen_locked() {
 
   if (console_open_ && Styled()) {
     DrawBackdrop();
+    page_name_ = "Console";
     DrawPageHeader(true, false);
     DrawConsole();
     DrawActivity();
@@ -1289,6 +1318,14 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
 
   if (Styled()) {
     DrawBackdrop();
+    page_name_ = "Recovery";
+    if (menu_) menu_->SetFirstHeader(nullptr);
+    const std::vector<std::string>* heads = menu_ ? menu_->Headers() : nullptr;
+    if (theme_.page_name && heads && !heads->empty()) {
+      std::string rest;
+      theme::SplitPageName(heads->front(), &page_name_, &rest);
+      menu_->SetFirstHeader(&rest);
+    }
     DrawPageHeader(menu_ && !menu_->IsMain(), menu_ && menu_->selection() == -1);
     y = kPageTop;
     if (!menu_) DrawCard(24, y - 16, ScreenWidth() - 48, bottom - y - 8, 0);

@@ -122,6 +122,10 @@ class Menu {
   virtual bool IsDashboard() const { return false; }
   // Text of an item, empty for menus without text items (no RTTI on device).
   virtual std::string TextItem(size_t /* index */) const { return {}; }
+  // Header lines (text menus only) and a replacement for the first one when the
+  // page shows it as its name: nullptr draws all, "" drops it, else replaces it.
+  virtual const std::vector<std::string>* Headers() const { return nullptr; }
+  virtual void SetFirstHeader(const std::string* /* line */) {}
   virtual void SetMenuHeight(int height) = 0;
   // Moves a scrollable menu by |dy| screen pixels (finger down shows earlier items).
   // Returns false when nothing moved: not scrollable, or already at that end.
@@ -154,6 +158,11 @@ class TextMenu : public Menu {
   int SelectVisible(int relative_sel) override;
   int Scroll(int updown) override;
   int DrawHeader(int x, int y) const override;
+  const std::vector<std::string>* Headers() const override { return &text_headers_; }
+  void SetFirstHeader(const std::string* line) override {
+    header_override_ = line != nullptr;
+    first_header_ = line ? *line : std::string();
+  }
   int DrawItems(int x, int y, int screen_width, bool long_press) const override;
   size_t ItemsCount() const override;
   bool ScrollPixels(int dy) override;
@@ -223,6 +232,8 @@ class TextMenu : public Menu {
   const size_t max_item_length_;
   // The menu headers.
   std::vector<std::string> text_headers_;
+  bool header_override_ = false;
+  std::string first_header_;
   // The actual menu items trimmed to fit the given properties.
   std::vector<std::string> text_items_;
   // The first item to display on the screen.
@@ -609,6 +620,17 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   // Host tests group glyph-by-glyph type into one text span; nothing on the phone.
   void TextRun(bool, int, int, int, int, const std::string&) const {}
   void MidT(int x, int y, const std::string& s) const;
+  // Optional page-name type (theme key name_font).
+  GRFont* name_font_ = nullptr;
+  int name_font_w_ = 0, name_font_h_ = 0;
+  std::vector<int> name_left_, name_adv_;
+  int NameW(const std::string& s) const;
+  // Host tests group glyph-by-glyph type into one text span; nothing on the phone.
+  void TextRun(bool, int, int, int, int, const std::string&) const {}
+  void NameT(int x, int y, const std::string& s) const;
+  // Name of the page in the header (themes with page_name).
+  std::string page_name_ = "Recovery";
+  void DrawPageName(int x0) const;
   bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);
 
