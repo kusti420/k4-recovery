@@ -4,7 +4,7 @@ prebuilt_etc {
     name: "recovery-theme-bottom-sheet-activity",
     recovery: true,
     sub_dir: "recovery-themes/bottom-sheet-activity",
-    srcs: ["bottom-sheet-activity/font.png", "bottom-sheet-activity/theme.conf", "bottom-sheet-activity/title.png"],
+    srcs: ["bottom-sheet-activity/font.png", "bottom-sheet-activity/home.png", "bottom-sheet-activity/home_sel.png", "bottom-sheet-activity/mid.png", "bottom-sheet-activity/name.png", "bottom-sheet-activity/page.png", "bottom-sheet-activity/theme.conf"],
 }
 
 prebuilt_etc {
@@ -109,7 +109,7 @@ prebuilt_etc {
     name: "recovery-theme-statusbar-activity",
     recovery: true,
     sub_dir: "recovery-themes/statusbar-activity",
-    srcs: ["statusbar-activity/font.png", "statusbar-activity/theme.conf", "statusbar-activity/title.png"],
+    srcs: ["statusbar-activity/font.png", "statusbar-activity/home.png", "statusbar-activity/home_sel.png", "statusbar-activity/mid.png", "statusbar-activity/name.png", "statusbar-activity/page.png", "statusbar-activity/theme.conf"],
 }
 
 prebuilt_etc {

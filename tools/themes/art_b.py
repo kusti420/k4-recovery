@@ -273,9 +273,48 @@ def ios_sheets(geo, sel, page):
     return o
 
 
+# ---------------------------------------------------------------- 14/15 tiles
+def tiles(geo, sel, page, centred, title_y, sub):
+    """Icon tiles (bottom sheet: icon over a centred label; status bar: icon
+    top left, label bottom left), the title baked above them."""
+    o = [R(0, 0, W, H, '#0a0a0a' if centred else '#000')]
+    if page:
+        return o
+    o += [T(60, title_y, 'Recovery', '#fff', 84, 700), T(62, title_y + 52, sub, '#8a8a8a', 34)]
+    tile, rim, acc = '#161616', '#fc3a07', '#fc3a07'
+    for i, a in enumerate(A):
+        x, y, w, h = geo['items'][i]
+        o.append(R(x, y, w, h, '#3a1206' if sel else tile, 36))
+        if sel:
+            o.append(R(x + 2, y + 2, w - 4, h - 4, 'none', 34, rim, 4))
+        ic = '#ffffff' if sel else acc
+        if centred:
+            o += [icon(i, x + w / 2, y + h / 2 - 34, 64, ic, 5), T(x + w / 2, y + h / 2 + 64, a, '#fff', 42, 600, 'middle')]
+        else:
+            o += [icon(i, x + 64, y + 66, 52, ic, 5), T(x + 40, y + h - 44, a, '#fff', 52, 700)]
+    x, y, w, h = geo['console']
+    o.append(R(x, y, w, h, '#3a1206' if sel else tile, 36))
+    if sel:
+        o.append(R(x + 2, y + 2, w - 4, h - 4, 'none', 34, rim, 4))
+    if centred:
+        o += [T(x + w / 2, y + h / 2 - 10, '>_', acc, 64, 700, 'middle', MONO), T(x + w / 2, y + h / 2 + 64, 'Console', '#fff', 42, 600, 'middle')]
+    else:
+        o += [T(x + 40, y + h / 2 + 18, 'Console', '#fff', 48, 600), chevron(x + w - 44, y + h / 2, '#8a8a8a', 0.9, 5)]
+    return o
+
+
+def bottom_sheet(geo, sel, page):
+    return tiles(geo, sel, page, True, 250, 'a52sxq')
+
+
+def statusbar_tiles(geo, sel, page):
+    return tiles(geo, sel, page, False, geo['items'][0][1] - 90, 'Galaxy A52s 5G  ·  a52sxq')
+
+
 SCENES = {
     'dashboard-gauges': dashboard_gauges, 'single-column-list': single_column_list, 'card-stack': card_stack,
     'minimal-mono': minimal_mono, 'dot-matrix': dot_matrix, 'ios-sheets': ios_sheets,
+    'bottom-sheet-activity': bottom_sheet, 'statusbar-activity': statusbar_tiles,
 }
 
 
