@@ -66,6 +66,7 @@ using namespace std::chrono_literals;
 
 bool ask_to_ab_reboot(Device* device);
 bool ask_to_cancel_ota(Device* device);
+bool ask_to_continue_install(Device* device, const char* reason);
 static constexpr int kRecoveryApiVersion = 3;
 // We define RECOVERY_API_VERSION in Android.mk, which will be picked up by build system and packed
 // into target_files.zip. Assert the version defined in code and in Android.mk are consistent.
@@ -149,6 +150,42 @@ static void ReadSourceTargetBuild(const std::map<std::string, std::string>& meta
   }
 }
 
+// True when the zip's metadata names this device (pre-device).
+static bool ZipNamesThisDevice(const std::map<std::string, std::string>& metadata) {
+  auto device = android::base::GetProperty("ro.product.device", "");
+  auto pkg_device = get_value(metadata, "pre-device");
+  return !device.empty() && !pkg_device.empty() &&
+         isInStringList(device, pkg_device, FINGERPRING_SEPARATOR ":" ",");
+}
+
+// A failed install check: stop, ask (default No) or continue, per ManualInstall.
+// The reason is printed, so it shows in the Activity panel and the log.
+static bool ContinueDespite(Device* device, ManualInstall::Risk risk, bool zip_names_this_device) {
+  auto ui = device->GetUI();
+  const char* why = ManualInstall::Reason(risk);
+  switch (device->manual_install.Decide(risk, zip_names_this_device)) {
+    case ManualInstall::Verdict::kContinue:
+      LOG(WARNING) << why << "; continuing, the zip names this device";
+      ui->Print("%s. Continuing: the zip is for this device.\n", why);
+      return true;
+    case ManualInstall::Verdict::kAsk:
+      ui->ShowText(true);
+      if (ask_to_continue_install(device, why)) {
+        LOG(WARNING) << why << "; installing on the user's confirmation";
+        ui->Print("%s. Installing on your confirmation.\n", why);
+        return true;
+      }
+      LOG(ERROR) << why << "; the user cancelled";
+      ui->Print("%s. Install cancelled.\n", why);
+      return false;
+    case ManualInstall::Verdict::kStop:
+      break;
+  }
+  LOG(ERROR) << why << "; install stopped";
+  ui->Print("%s. Install stopped.\n", why);
+  return false;
+}
+
 // Checks the build version, fingerprint and timestamp in the metadata of the A/B package.
 // Downgrading is not allowed unless explicitly enabled in the package and only for
 // incremental packages.
@@ -196,20 +233,23 @@ static bool CheckAbSpecificMetadata(const std::map<std::string, std::string>& me
   }
   const auto post_build = get_value(metadata, "post-build");
   const auto build_fingerprint = android::base::Tokenize(post_build, "/");
-  const bool manual = ui && ui->GetDevice() && ui->GetDevice()->manual_install.active();
-  if (!manual && !build_fingerprint.empty() &&
+  Device* device = ui ? ui->GetDevice() : nullptr;
+  const bool names_device = ZipNamesThisDevice(metadata);
+  if (!build_fingerprint.empty() &&
       android::base::GetProperty("ro.build.type", "") == "user") {
     const auto& post_build_tag = build_fingerprint.back();
     const auto build_tag = android::base::GetProperty("ro.build.tags", "");
     if (build_tag != post_build_tag) {
       LOG(ERROR) << "Post build-tag " << post_build_tag << " does not match device build tag "
                  << build_tag;
-      return false;
+      if (!device || !ContinueDespite(device, ManualInstall::Risk::kBuildTag, names_device)) {
+        return false;
+      }
     }
   }
 
   if (!spl_downgrade_approved && undeclared_downgrade &&
-      !manual) {
+      (!device || !ContinueDespite(device, ManualInstall::Risk::kDowngrade, names_device))) {
     return false;
   }
 
@@ -433,12 +473,16 @@ static InstallResult TryUpdateBinary(Package* package, bool* wipe_cache,
 
   bool spl_downgrade_approved = false;
   const auto current_spl = android::base::GetProperty("ro.build.version.security_patch", "");
+  const bool names_device = ZipNamesThisDevice(metadata);
+  if (!package_is_ab && has_metadata && !get_value(metadata, "pre-device").empty() &&
+      !names_device && !ContinueDespite(device, ManualInstall::Risk::kWrongDevice, false)) {
+    return INSTALL_ERROR;
+  }
   if (ViolatesSPLDowngrade(zip, current_spl)) {
-    if (!device->manual_install.active()) {
+    if (!ContinueDespite(device, ManualInstall::Risk::kSplDowngrade, names_device)) {
       LOG(ERROR) << "Denying OTA because it's SPL downgrade";
       return INSTALL_ERROR;
     }
-    LOG(WARNING) << "Manual install requests a security patch downgrade";
     spl_downgrade_approved = true;
   }
 
@@ -656,12 +700,14 @@ static InstallResult VerifyAndInstallPackage(Package* package, bool* wipe_cache,
 
   // Verify package.
   if (!verify_package(package, ui)) {
-    if (!device->manual_install.active()) {
+    std::map<std::string, std::string> metadata;
+    const bool names_device = ReadMetadataFromPackage(package->GetZipArchiveHandle(), &metadata) &&
+                              ZipNamesThisDevice(metadata);
+    if (!ContinueDespite(device, ManualInstall::Risk::kUnsigned, names_device)) {
       log_buffer->push_back(android::base::StringPrintf("error: %d", kZipVerificationFailure));
       return INSTALL_CORRUPT;
     }
     log_buffer->push_back("Manual install: package signature unverified");
-    ui->Print("Signature unverified. Continuing manual installation.\n");
   }
 
   // Verify and install the contents of the package.

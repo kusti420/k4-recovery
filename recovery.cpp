@@ -184,6 +184,11 @@ bool ask_to_ab_reboot(Device* device) {
                 "Do you want to reboot to recovery now?");
 }
 
+bool ask_to_continue_install(Device* device, const char* reason) {
+  device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
+  return yes_no(device, reason, "Install anyway?");
+}
+
 static bool ask_to_wipe_data(Device* device) {
   std::vector<std::string> headers{ "Format user data?", "This includes internal storage.", "THIS CANNOT BE UNDONE!" };
   std::vector<std::string> items{ " Cancel", " Format data" };
@@ -1140,7 +1145,12 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
       ui->ShowText(true);
     }
     ui->SetSideloadAutoReboot(sideload_auto_reboot);
-    status = ApplyFromAdb(device, false /* rescue_mode */, &next_action);
+    {
+      // Started by the PC: nobody answers a prompt, see ManualInstall.
+      ManualInstall::Selection selection(device->manual_install,
+                                         ManualInstall::Mode::kUnattended);
+      status = ApplyFromAdb(device, false /* rescue_mode */, &next_action);
+    }
     ui->Print("\nInstall from ADB complete (status: %d).\n", status);
     if (sideload_auto_reboot) {
       status = INSTALL_REBOOT;
