@@ -8,9 +8,8 @@ void ScreenRecoveryUI::DrawCredential() {
   const size_t cols = static_cast<size_t>(std::max(1, (1080 - 48) / std::max(1, TCW())));
   auto fit = [&](const std::string& s) { return s.size() <= cols ? s : s.substr(0, cols - 3) + "..."; };
   DrawBackdrop();
+  page_name_ = cred_title_;  // not the page that was open before (it showed "Log")
   DrawPageHeader(false, false);
-  style::Color(t.ink);
-  TCenter(540, credential::kTitleY, fit(cred_title_), true);
   style::Color(t.mute);
   TCenter(540, credential::kMessageY, fit(cred_msg_), false);
 

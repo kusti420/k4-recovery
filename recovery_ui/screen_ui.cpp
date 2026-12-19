@@ -2482,6 +2482,9 @@ bool ScreenRecoveryUI::AskCredential(int kind, const std::string& title, const s
   const auto k = kind == 2 ? credential::Kind::kPattern : kind == 1 ? credential::Kind::kPassword
                                                                     : credential::Kind::kPin;
   if (!Styled()) return false;
+  // Drop stale input only when the page first opens, and before it is drawn: on a
+  // retry the page stayed up during the check, so taps made then are meant for it.
+  if (attempts == 0) FlushKeys();
   {
     std::lock_guard<std::mutex> lg(updateMutex);
     cred_pad_ = credential::Pad();
@@ -2493,7 +2496,6 @@ bool ScreenRecoveryUI::AskCredential(int kind, const std::string& title, const s
     cred_open_ = true;
     update_screen_locked();
   }
-  FlushKeys();
   credential::Result result = credential::Result::kNone;
   while (result == credential::Result::kNone) {
     const InputEvent evt = WaitInputEvent();
@@ -2520,11 +2522,55 @@ bool ScreenRecoveryUI::AskCredential(int kind, const std::string& title, const s
     update_screen_locked();
   }
   std::lock_guard<std::mutex> lg(updateMutex);
-  if (result == credential::Result::kSubmit) *out = cred_pad_.entry;
+  const bool submit = result == credential::Result::kSubmit;
+  if (submit) *out = cred_pad_.entry;
+  cred_pad_.Wipe();
+  if (submit) {
+    // The page stays up while the secret is checked; EndCredential() or the next
+    // AskCredential() follows.
+    cred_pad_ = credential::Pad();
+    cred_pad_.kind = k;
+    cred_msg_ = "Checking...";
+    cred_err_.clear();
+  } else {
+    cred_open_ = false;
+  }
+  update_screen_locked();
+  return submit;
+}
+
+// Runs on the input thread: a pattern drawn by dragging over the dots. Lifting
+// the finger submits it (as on the lock screen); too short a line starts over.
+bool ScreenRecoveryUI::OnTouchPath(const Point& raw, int phase) {
+  bool submit = false;
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    if (!cred_open_ || cred_pad_.kind != credential::Kind::kPattern) return false;
+    const auto p = TouchPosition(raw, ScreenWidth(), ScreenHeight());
+    const bool on_dot = cred_pad_.Trace(p.x(), p.y(), phase == 0);
+    if (phase == 0 && !on_dot) return false;  // a tap on Clear, OK or Skip
+    if (phase == 0) cred_err_.clear();
+    if (phase == 2) {
+      if (cred_pad_.Ready()) {
+        cred_pad_.focus = cred_pad_.OkIndex();
+        submit = true;
+      } else {
+        cred_pad_.entry.clear();
+        cred_err_ = "Connect at least 4 dots";
+      }
+    }
+    update_screen_locked();
+  }
+  if (submit) EnqueueKey(KEY_ENTER);
+  return true;
+}
+
+void ScreenRecoveryUI::EndCredential() {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (!cred_open_) return;
   cred_pad_.Wipe();
   cred_open_ = false;
   update_screen_locked();
-  return result == credential::Result::kSubmit;
 }
 
 void ScreenRecoveryUI::ShowConsole(const std::string& path) {

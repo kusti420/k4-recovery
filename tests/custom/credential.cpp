@@ -3,6 +3,7 @@
 // its centre, labels inside their keys, the secret never drawn, Skip reachable
 // by touch and by keys, pattern and PIN entry rules.
 #include <cstdio>
+#include <utility>
 #include <string>
 #include <vector>
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
@@ -87,6 +88,23 @@ static void Behaviour() {
   Tap(pat, credential::kDot0 - 0);
   Tap(pat, credential::kDot0 - 5);  // knight move: nothing between
   assert(pat.entry == "16");
+  // Drawn by dragging: down on 1, through 2 and 3, down to 6 (the L shape).
+  {
+    Pad d;
+    d.kind = Kind::kPattern;
+    auto at = [](int i, int dx, int dy) { return std::make_pair(540 + (i % 3 - 1) * credential::kPatternStep + dx,
+                                                               credential::kPatternTop + (i / 3) * credential::kPatternStep + dy); };
+    auto [x0, y0] = at(0, 0, 0);
+    assert(d.Trace(x0, y0, true));
+    for (int x = x0; x <= x0 + 2 * credential::kPatternStep; x += 20) d.Trace(x, y0 + 5, false);
+    auto [x2, y2] = at(2, 0, 0);
+    for (int y = y2; y <= y2 + credential::kPatternStep; y += 20) d.Trace(x2 - 4, y, false);
+    assert(d.entry == "1236" && d.Ready() && d.OkIndex() >= 0);
+    assert(!d.Trace(540, 100, true) && d.entry == "1236");  // off the grid: not a pattern touch
+    assert(d.Trace(x0, y0, true) && d.entry == "1");        // a new drag starts over
+    Pad pin;
+    assert(!pin.Trace(x0, y0, true));                       // PIN pad: never traced
+  }
 
   // Keys only: the focus walks over every key and wraps; Skip is reachable.
   for (Kind k : { Kind::kPin, Kind::kPassword, Kind::kPattern }) {
@@ -126,9 +144,10 @@ int main(int argc, char** argv) {
       ui.cred_err_ = std::string("Wrong ") + credential::Noun(k);
       ui.cred_attempts_ = 2;
       ui.cred_open_ = true;
+      ui.page_name_ = "Log";  // whatever page was open before: the headline must not keep it
       ui.spans.clear();
       ui.DrawCredential();
-      bool err = false, skip = false;
+      bool err = false, skip = false, head = false;
       for (const auto& s : ui.spans) {
         if (s.x < 0 || s.r > 1080) { fprintf(stderr, "%s: \"%s\" off screen (%d..%d)\n", id.c_str(), s.text.c_str(), s.x, s.r); return 1; }
         assert(s.text.find(secret) == std::string::npos && s.text.find("1593") == std::string::npos);
@@ -152,7 +171,10 @@ int main(int argc, char** argv) {
           assert(s.y + s.h <= credential::kPadTop);
         }
         skip |= s.text == "Skip (leave data locked)";
+        head |= s.text == "Unlock data" || s.text == "UNLOCK DATA";
+        if (s.text == "Log" || s.text == "LOG") { fprintf(stderr, "%s: headline still \"Log\" on the unlock page\n", id.c_str()); return 1; }
       }
+      if (!head) { fprintf(stderr, "%s: no \"Unlock data\" headline\n", id.c_str()); for (const auto& s : ui.spans) if (s.y < credential::kFieldY) fprintf(stderr, "  span \"%s\" y=%d\n", s.text.c_str(), s.y); return 1; }
       assert(err && skip);
       // Key labels stay inside their keys.
       for (const auto& key : ui.cred_pad_.Keys()) {

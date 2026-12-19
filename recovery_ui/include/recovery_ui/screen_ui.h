@@ -669,6 +669,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
 
  protected:
   void ShowConsole(const std::string& path = "");
+  void EndCredential() override;
+  bool OnTouchPath(const Point& raw, int phase) override;
   bool AskCredential(int kind, const std::string& title, const std::string& message,
                      const std::string& error, int attempts, std::string* out) override;
   void DrawCredential();

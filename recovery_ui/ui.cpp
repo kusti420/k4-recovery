@@ -280,6 +280,7 @@ void RecoveryUI::OnTouchPress() {
   touch_velocity_ = 0;
   touch_last_time_ = std::chrono::steady_clock::now();
   touch_start_mapped_ = touch_last_mapped_ = MapTouch(touch_pos_);
+  touch_path_ = OnTouchPath(touch_pos_, 0);
 }
 
 Point RecoveryUI::MapTouch(const Point& pos) const {
@@ -308,6 +309,10 @@ Point RecoveryUI::MapTouch(const Point& pos) const {
 }
 
 void RecoveryUI::OnTouchTrack() {
+  if (touch_path_) {
+    OnTouchPath(touch_pos_, 1);
+    return;
+  }
   if (touch_pos_.y() <= gr_fb_height_real()) {
     const Point point = MapTouch(touch_pos_);
     // Velocity in px/s, smoothed, for a fling after release.
@@ -343,6 +348,11 @@ void RecoveryUI::OnTouchTrack() {
 }
 
 void RecoveryUI::OnTouchRelease() {
+  if (touch_path_) {
+    touch_path_ = false;
+    OnTouchPath(touch_pos_, 2);
+    return;
+  }
   // Allow turning on text mode with any swipe, if bootloader has set a bootreason of recovery_ui.
   if (is_bootreason_recovery_ui_ && !IsTextVisible()) {
     ShowText(true);

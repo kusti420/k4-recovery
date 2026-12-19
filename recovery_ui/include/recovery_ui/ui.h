@@ -267,6 +267,8 @@ class RecoveryUI {
                              int /* attempts */, std::string* /* out */) {
     return false;
   }
+  // After a submitted secret was accepted: closes the prompt (kept up while checking).
+  virtual void EndCredential() {}
 
   // Displays the localized wipe data menu with pre-generated graphs. If there's an issue
   // with the graphs, falls back to use the backup string headers and items instead. The initial
@@ -341,6 +343,11 @@ class RecoveryUI {
   // rows. Called once more with release set (dy 0) and the fling velocity in px/s.
   virtual bool OnDrag(int /* dy */, bool /* release */, double /* velocity */) { return false; }
   static constexpr int kTouchSlop = 24;
+  // A touch path in raw touch coordinates (phase 0 down, 1 move, 2 up), offered to a
+  // page that follows the finger itself (the unlock pattern). Return true on down to
+  // take the whole gesture: then it is neither a tap nor a scroll.
+  virtual bool OnTouchPath(const Point& /* raw */, int /* phase */) { return false; }
+  bool touch_path_ = false;
 
   void EnqueueKey(int key_code);
   void EnqueueTouch(const Point& pos);

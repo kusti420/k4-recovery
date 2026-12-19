@@ -63,6 +63,13 @@ g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custo
 cred_out=${CREDENTIAL_OUT:-$work}
 mkdir -p "$cred_out"
 "$work/credential" "$cred_out" $(cd themes && ls -d */ | tr -d / | grep -v '^$')
+# A wrong PIN keeps the prompt up while it is checked; taps made then reach the
+# retry (no FlushKeys on a retry), and a success closes it.
+awk '/^bool ScreenRecoveryUI::AskCredential/,/^}/' recovery_ui/screen_ui.cpp | grep -q 'if (attempts == 0) FlushKeys();' &&
+  ! awk '/^bool ScreenRecoveryUI::AskCredential/,/^}/' recovery_ui/screen_ui.cpp | grep -q '^  FlushKeys();' &&
+  grep -q 'ui->EndCredential();' data_decrypt.cpp || {
+  echo "FAIL unlock prompt: retry drops taps made during the check, or a success leaves it open" >&2; exit 1; }
+echo "PASS unlock prompt keeps taps made during the check"
 g++ -std=c++17 -Wall -Wextra -Werror tests/custom/bcb_keep.cpp -o "$work/bcb_keep"
 "$work/bcb_keep"
 # recovery_main must not write the BCB back for a plain recovery boot.

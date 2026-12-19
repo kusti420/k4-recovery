@@ -87,6 +87,28 @@ struct Pad {
     return -1;
   }
 
+  // A finger drawing the pattern at (x, y): |start| on touch-down begins a new
+  // pattern. Returns true when the point is on a dot (that dot is added once).
+  bool Trace(int x, int y, bool start) {
+    if (kind != Kind::kPattern) return false;
+    const int i = Hit(x, y);
+    const auto keys = Keys();
+    if (i < 0 || keys[i].action > kDot0 || keys[i].action <= kDot0 - 9) return false;
+    if (start) entry.clear();
+    const int keep = focus;
+    Press(i);
+    focus = keep;
+    return true;
+  }
+
+  // Index of the OK key (focus target when a drawn pattern is submitted).
+  int OkIndex() const {
+    const auto keys = Keys();
+    for (size_t i = 0; i < keys.size(); ++i)
+      if (keys[i].action == kOk) return static_cast<int>(i);
+    return -1;
+  }
+
   void MoveFocus(int delta) {
     const int n = static_cast<int>(Keys().size());
     focus = ((focus + delta) % n + n) % n;

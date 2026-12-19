@@ -158,6 +158,7 @@ bool data_unlock_prompt(RecoveryUI* ui, bool wait_start) {
     });
     std::fill(cred.begin(), cred.end(), '\0');
     if (rc == 0) {
+      ui->EndCredential();
       unlink(kDataLockFile);
       CopyAdbKeys();
       LOG(INFO) << "Data unlocked after " << attempts << " attempt(s)";
