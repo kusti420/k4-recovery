@@ -425,3 +425,24 @@ ground as other rows. The page console pill shortens its label (`Console`,
 then `>_`) rather than overrun the pill. All inks pass through `Readable`.
 pages.cpp renders every sub page (now including Settings and the theme
 picker) in every theme and runs the art checks on each.
+
+## Fonts (shipped)
+
+tools/themes/build.py bakes atlases from the OFL fonts in tools/themes/fonts
+(Inter, JetBrains Mono, Space Grotesk, Barlow Condensed, Nunito, VT323, Noto
+Sans Mono, Noto Serif; licences beside them), not from the host. A spec is
+`Family` or `Family:weight=N` (fontconfig weights: 80 regular, 200 bold, 205
+extra bold, 210 black); variable fonts get that weight and an optical size.
+A family not shipped falls back to fc-match with a warning. Atlases are minui
+fonts sized for 1080x2400 at 450 dpi: `art.font_size` 40-56 for body,
+`art.mid_font_size` 72-96 for display, `art.big_font_size` up to 230.
+The default theme's sub page headline uses res-xxhdpi/images/custom_display.png
+(`build.py --default`, Inter ExtraBold 84).
+
+## Shapes
+
+RoundRect, Rim and Dot draw antialiased corners from a coverage mask baked
+once per radius (4x4 supersampled); only the partly covered edge pixels are
+blended. Cards cast an 8-row soft shadow; Glow is six 2 px rings with a
+quadratic falloff. Large gradients, glass and blur stay baked into the
+backdrop images by build.py.

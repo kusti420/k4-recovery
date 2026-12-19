@@ -1,3 +1,5 @@
+#include <map>
+#include <vector>
 // Included by screen_ui.cpp. Drawing and input share the same 1080 x 2400 layout.
 // All methods run under updateMutex.
 #include "recovery_ui/custom_settings.h"
@@ -66,17 +68,57 @@ inline int Inset(int r, int i) {
   return r - static_cast<int>(std::sqrt(static_cast<double>(r * r - d * d)));
 }
 
-// Rounded rectangle. With top != bottom the body is a vertical gradient drawn in
-// bands of 6 rows.
+// Antialiased corner of radius r, baked once per radius (4x4 supersampled
+// coverage): for row i (0 = outer edge), the first fully covered column and
+// the partly covered columns before it with their coverage 1..254.
+struct CornerRow { int solid; std::vector<std::pair<int, int>> part; };
+inline const std::vector<CornerRow>& CornerMask(int r) {
+  static std::map<int, std::vector<CornerRow>> cache;
+  auto it = cache.find(r);
+  if (it != cache.end()) return it->second;
+  std::vector<CornerRow> rows(r);
+  for (int i = 0; i < r; ++i) {
+    rows[i].solid = r;
+    for (int c = r - 1; c >= 0; --c) {
+      int in = 0;
+      for (int sy = 0; sy < 4; ++sy)
+        for (int sx = 0; sx < 4; ++sx) {
+          const double dx = r - (c + (sx + .5) / 4), dy = r - (i + (sy + .5) / 4);
+          in += dx * dx + dy * dy <= double(r) * r;
+        }
+      if (in == 16) rows[i].solid = c;
+      else if (in) rows[i].part.push_back({ c, in * 255 / 16 });
+      else break;
+    }
+  }
+  return cache.emplace(r, std::move(rows)).first->second;
+}
+
+// The partly covered pixels of the four corners, blended in colour c.
+inline void CornerEdges(int x, int y, int w, int h, int r, int row, Rgb c, int a, bool bottom) {
+  const auto& m = CornerMask(r)[row];
+  const int yy = bottom ? y + h - row - 1 : y + row;
+  for (auto [col, cov] : m.part) {
+    Color(c, cov * a / 255);
+    gr_fill(x + col, yy, x + col + 1, yy + 1);
+    gr_fill(x + w - col - 1, yy, x + w - col, yy + 1);
+  }
+}
+
+// Rounded rectangle with antialiased corners. With top != bottom the body is
+// a vertical gradient drawn in bands of 6 rows.
 inline void RoundRect(int x, int y, int w, int h, int r, Rgb top, Rgb bottom, int a = 255) {
   if (w <= 0 || h <= 0) return;
   r = std::min({ r, w / 2, h / 2 });
   for (int i = 0; i < r; ++i) {
-    int in = Inset(r, i);
-    Color(Mix(top, bottom, i, h), a);
+    const int in = CornerMask(r)[i].solid;
+    const Rgb ct = Mix(top, bottom, i, h), cb = Mix(top, bottom, h - i - 1, h);
+    Color(ct, a);
     gr_fill(x + in, y + i, x + w - in, y + i + 1);
-    Color(Mix(top, bottom, h - i - 1, h), a);
+    Color(cb, a);
     gr_fill(x + in, y + h - i - 1, x + w - in, y + h - i);
+    CornerEdges(x, y, w, h, r, i, ct, a, false);
+    CornerEdges(x, y, w, h, r, i, cb, a, true);
   }
   const bool flat = top.r == bottom.r && top.g == bottom.g && top.b == bottom.b;
   for (int row = y + r; row < y + h - r; row += flat ? h : 6) {
@@ -92,7 +134,11 @@ inline void Rim(int x, int y, int w, int h, int r, int t, Rgb c, int a = 255) {
   r = std::min({ r, w / 2, h / 2 });
   Color(c, a);
   for (int i = 0; i < r; ++i) {
-    int out = Inset(r, i), in = i < t ? w / 2 : Inset(r - t, i - t) + t;
+    // Outer edge antialiased from the baked corner mask.
+    CornerEdges(x, y, w, h, r, i, c, a, false);
+    CornerEdges(x, y, w, h, r, i, c, a, true);
+    Color(c, a);
+    int out = CornerMask(r)[i].solid, in = i < t ? w / 2 : Inset(r - t, i - t) + t;
     in = std::min(in, w / 2);
     if (i >= t && r - t <= 0) in = t;
     for (int row : { y + i, y + h - i - 1 }) {
@@ -106,20 +152,30 @@ inline void Rim(int x, int y, int w, int h, int r, int t, Rgb c, int a = 255) {
 
 // Soft halo: a few translucent rims growing outwards.
 inline void Glow(int x, int y, int w, int h, int r, Rgb c, int strength) {
-  for (int k = 1; k <= 4; ++k) {
-    int g = k * 3;
+  // Six 2 px rings, quadratic falloff: a soft halo without visible steps.
+  for (int k = 1; k <= 6; ++k) {
+    const int g = k * 2;
     if (x - g < 0 || y - g < 0 || x + w + g > 1080 || y + h + g > 2400) break;
-    Rim(x - g, y - g, w + 2 * g, h + 2 * g, r + g, 3, c, strength / k);
+    const int f = 7 - k;
+    Rim(x - g, y - g, w + 2 * g, h + 2 * g, r + g, 2, c, strength * f * f / 36);
   }
 }
 
-inline void Dot(int cx, int cy, int r, Rgb c, int a = 255) {
-  Color(c, a);
-  for (int dy = -r; dy < r; ++dy) {
-    double yy = dy + 0.5;
-    int half = static_cast<int>(std::sqrt(std::max(0.0, r * r - yy * yy)) + 0.5);
-    if (half > 0) gr_fill(cx - half, cy + dy, cx + half, cy + dy + 1);
+// Soft drop shadow under a box: eight 1 px rows, fading and drawing in
+// along the rounded corners, so the card lifts without a hard band.
+inline void SoftShadow(int x, int y, int w, int h, int r) {
+  for (int k = 0; k < 8 && y + h + k + 1 <= 2400; ++k) {
+    gr_color(0, 0, 0, (8 - k) * (8 - k) * 110 / 64);
+    const int in = r + k * 2;
+    if (w - 2 * in <= 0) break;
+    gr_fill(x + in, y + h + k, x + w - in, y + h + k + 1);
   }
+}
+
+// Antialiased disc: a RoundRect whose corners make the whole circle.
+inline void Dot(int cx, int cy, int r, Rgb c, int a = 255) {
+  if (r <= 0) return;
+  RoundRect(cx - r, cy - r, 2 * r, 2 * r, r, c, c, a);
 }
 
 // Breathing factor 0..255 with a 2.4 s period.
@@ -150,10 +206,7 @@ void ScreenRecoveryUI::DrawCard(int x, int y, int w, int h, int kind) const {
   if (w <= 0 || h <= 0) return;
   const int r = 28;
   // Drop shadow below the card.
-  for (int k = 0; k < 3 && y + h + k * 2 + 2 <= 2400; ++k) {
-    gr_color(0, 0, 0, 110 - k * 30);
-    gr_fill(x + r, y + h + k * 2, x + w - r, y + h + k * 2 + 2);
-  }
+  SoftShadow(x, y, w, h, r);
   Rgb top{ 34, 34, 38 }, bottom{ 24, 24, 27 }, rim{ 48, 48, 54 };
   if (kind == 1) top = { 62, 40, 33 }, bottom = { 44, 30, 27 }, rim = kAccent;
   if (kind == 2) top = { 0, 104, 70 }, bottom = { 0, 78, 52 }, rim = kGood;
@@ -177,7 +230,13 @@ void ScreenRecoveryUI::DrawPageHeader(bool back, bool back_selected) {
   if (!theme_.is_default()) return DrawPageHeaderThemed(back, back_selected);
   DrawStatusBar();
   const int shift = back ? kBackX + kBackSize : 0;
-  DrawSurface(title_.get(), 0, 0, 1080 - shift, 250, shift, 146);
+  if (!page_name_.empty() && mid_font_w_ && MidW(page_name_) <= 1040 - (shift + 40)) {
+    // Sub page: its name as the headline in the display type (custom_display).
+    gr_color(255, 255, 255, 255);
+    MidT(shift + 40, 273 - mid_font_h_ / 2, page_name_);
+  } else {
+    DrawSurface(title_.get(), 0, 0, 1080 - shift, 250, shift, 146);
+  }
   if (back && back_icon_) {
     // The stock selected arrow is purple; selection shows as an orange halo.
     DrawSurface(back_icon_.get(), 0, 0, std::min<int>(kBackSize, gr_get_width(back_icon_.get())),
@@ -955,6 +1014,18 @@ void ScreenRecoveryUI::DrawMenuRow(int x, int y, int w, int h, const std::string
   if (!theme_.is_default()) return DrawRowTextThemed(x, y, w, h, item, selected);
   if (selected) gr_color(255, 255, 255, 255);
   else gr_color(0xd8, 0xd8, 0xd8, 255);
+  // "Label     value" rows (Settings): value right-aligned in a dimmer ink.
+  if (const size_t gap = item.find("  "); gap != std::string::npos && gap > 0) {
+    const size_t v = item.find_first_not_of(' ', gap);
+    if (v != std::string::npos) {
+      const std::string value = item.substr(v);
+      const int vw = static_cast<int>(value.size()) * cw;
+      MenuText(x + pad, y + (h - ch) / 2, FitEnd(item.substr(0, gap), (w - 3 * pad - vw) / cw), false);
+      gr_color(selected ? 255 : 0xb4, selected ? 200 : 0xae, selected ? 190 : 0xac, 255);
+      MenuText(x + w - pad - vw, y + (h - ch) / 2, value, false);
+      return;
+    }
+  }
   MenuText(x + pad, y + (h - ch) / 2, FitMiddle(item, (w - 2 * pad) / cw), false);
 }
 

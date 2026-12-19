@@ -1087,6 +1087,12 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
       }
     }
   }
+  if (id.empty() || id == "default") {
+    // The default theme's display type for sub page headlines (optional).
+    GRFont* loaded = nullptr;
+    if (gr_init_font("custom_display", &loaded) == 0) mid.reset(loaded);
+    if (mid && (mid->char_width < 8 || mid->char_height < 16)) mid.reset();
+  }
   if (theme_font_) {
     res_free_surface(theme_font_->texture);
     free(theme_font_);
@@ -1128,6 +1134,11 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), name_font_w_, name_font_h_, &name_left_, &name_adv_);
   }
   theme_ = t;
+  // Log rows wrap at the theme type's width (never wider than the buffer).
+  {
+    const int cw = std::max(char_width_, mono_w_);  // rows use the fixed font (DrawLogRow)
+    wrap_cols_ = std::min(text_cols_, static_cast<size_t>((ScreenWidth() - 2 * 56) / std::max(1, cw)));
+  }
   home_img_ = std::move(home);
   home_sel_img_ = std::move(sel);
   page_img_ = std::move(page);
@@ -1411,7 +1422,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
       SetColor(UIElement::INFO);
       y += DrawTextLines(x, y, title_lines_);
     }
-    if (Styled() && !theme_.is_default() && !menu_->TextHeaders().empty())
+    if (Styled() && (!theme_.is_default() || !page_name_.empty()) && !menu_->TextHeaders().empty())
       y += DrawPageHeadings(x, y, menu_->TextHeaders());
     else
       y += menu_->DrawHeader(x, y);
@@ -1441,26 +1452,29 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     // Text page (install log, error): a card sized to the log, read from the
     // top, newest line last; older lines drop off the top when it is full.
     std::vector<const char*> rows;
-    const int fit = std::max(1, (bottom - 8 - y - 48) / std::max(1, char_height_));
+    const int pitch = LogPitch();
+    const int fit = std::max(1, (bottom - 8 - y - 48) / std::max(1, pitch));
     for (int r = text_row_; static_cast<int>(rows.size()) < fit && count < text_rows_; ++count) {
       rows.push_back(text_[r]);
       if (--r < 0) r = text_rows_ - 1;
     }
     while (!rows.empty() && !rows.back()[0]) rows.pop_back();  // unused rows above the log
     if (rows.empty()) return;
-    const int h = static_cast<int>(rows.size()) * char_height_ + 48;
-    DrawCard(24, y - 16, ScreenWidth() - 48, h, 0);
+    const int h = static_cast<int>(rows.size()) * pitch + 48;
+    DrawLogPanel(24, y - 16, ScreenWidth() - 48, h);
     SetColor(UIElement::LOG);
     int ty = y + 8;
-    for (auto it = rows.rbegin(); it != rows.rend(); ++it, ty += char_height_) DrawMonoLine(56, ty, *it, false);
+    for (auto it = rows.rbegin(); it != rows.rend(); ++it, ty += pitch) DrawLogRow(56, ty, *it);
     return;
   }
   // Styled pages: the log sits inside the card, clear of its edges.
   const int log_x = Styled() ? std::max(margin_width_, 56) : margin_width_;
   const int log_bottom = Styled() && !menu_ ? bottom - 48 : menu_bottom - margin_height_;
-  for (int ty = log_bottom - char_height_; ty >= y && count < text_rows_;
-       ty -= char_height_, ++count) {
-    DrawMonoLine(log_x, ty, text_[row], false);
+  const int pitch = Styled() ? LogPitch() : char_height_;
+  for (int ty = log_bottom - pitch; ty >= y && count < text_rows_;
+       ty -= pitch, ++count) {
+    if (Styled()) DrawLogRow(log_x, ty, text_[row]);
+    else DrawMonoLine(log_x, ty, text_[row], false);
     --row;
     if (row < 0) row = text_rows_ - 1;
   }
@@ -2033,12 +2047,12 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
     for (const char* ptr = str.c_str(); *ptr != '\0'; ++ptr) {
       // A full row of ASCII art (installer banner, rule of '*') is cut with
       // "..." instead of wrapping the rest under it out of its columns.
-      if (*ptr != '\n' && text_col_ >= text_cols_ && text_cols_ > 3 &&
+      if (*ptr != '\n' && text_col_ >= WrapCols() && WrapCols() > 3 &&
           IsArtLine(std::string(text_[text_row_], text_col_))) {
-        memcpy(text_[text_row_] + text_cols_ - 3, "...", 3);
+        memcpy(text_[text_row_] + WrapCols() - 3, "...", 3);
         continue;
       }
-      if (*ptr == '\n' || text_col_ >= text_cols_) {
+      if (*ptr == '\n' || text_col_ >= WrapCols()) {
         text_[text_row_][text_col_] = '\0';
         text_col_ = 0;
         text_row_ = (text_row_ + 1) % text_rows_;
@@ -2067,7 +2081,7 @@ void ScreenRecoveryUI::PrintOnScreenOnly(const char* fmt, ...) {
 void ScreenRecoveryUI::PutChar(char ch) {
   std::lock_guard<std::mutex> lg(updateMutex);
   if (ch != '\n') text_[text_row_][text_col_++] = ch;
-  if (ch == '\n' || text_col_ >= text_cols_) {
+  if (ch == '\n' || text_col_ >= WrapCols()) {
     text_col_ = 0;
     ++text_row_;
   }

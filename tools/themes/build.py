@@ -39,13 +39,73 @@ def rgb(v, default='#000000'):
     return tuple(int(v[i:i + 2], 16) for i in (1, 3, 5))
 
 
+# Shipped OFL fonts (tools/themes/fonts, licences beside them): the build
+# does not depend on what the host has installed. Family -> (file, weight
+# axis?); static families list one file per weight.
+FONTS = Path(__file__).resolve().parent / 'fonts'
+SHIPPED = {
+    'Inter': 'Inter-VF.ttf',
+    'JetBrains Mono': 'JetBrainsMono-VF.ttf',
+    'JetBrainsMono Nerd Font Mono': 'JetBrainsMono-VF.ttf',
+    'Space Grotesk': 'SpaceGrotesk-VF.ttf',
+    'Nunito': 'Nunito-VF.ttf',
+    'VT323': {400: 'VT323-Regular.ttf'},
+    'Barlow Condensed': {400: 'BarlowCondensed-Regular.ttf', 700: 'BarlowCondensed-Bold.ttf',
+                         900: 'BarlowCondensed-Black.ttf'},
+    'Noto Sans Mono': {400: 'NotoSansMono-Regular.ttf', 700: 'NotoSansMono-Bold.ttf'},
+    'Noto Serif': {400: 'NotoSerif-Regular.ttf', 700: 'NotoSerif-Bold.ttf'},
+}
+# fontconfig weights (as in theme.conf specs like Inter:weight=210) to CSS.
+FC_WEIGHT = {0: 100, 40: 200, 50: 300, 80: 400, 100: 500, 180: 600, 200: 700, 205: 800, 210: 900, 215: 950}
+
+
+def parse_spec(family, bold=False):
+    """'Inter:weight=210' -> ('Inter', 900)."""
+    name, weight = family, 700 if bold else 400
+    if ':' in family:
+        name, _, rest = family.partition(':')
+        for part in rest.split(':'):
+            k, _, v = part.partition('=')
+            if k == 'weight' and v.isdigit():
+                n = int(v)
+                weight = FC_WEIGHT.get(n, min(FC_WEIGHT.values(), key=lambda w: abs(w - n)))
+            elif k == 'bold' or part == 'bold':
+                weight = 700
+    if bold:
+        weight = max(weight, 700)
+    return name.strip(), weight
+
+
 def font_file(family, bold=False):
+    name, weight = parse_spec(family, bold)
+    entry = SHIPPED.get(name)
+    if isinstance(entry, dict):
+        best = min(entry, key=lambda w: abs(w - weight))
+        return str(FONTS / entry[best])
+    if entry:
+        return str(FONTS / entry)
     spec = family + (':bold' if bold else '')
+    print(f'warning: font {name!r} is not shipped; using the host font', file=sys.stderr)
     return subprocess.run(['fc-match', '-f', '%{file}', spec], capture_output=True, text=True, check=True).stdout
 
 
 def font(family, size, bold=False):
-    return ImageFont.truetype(font_file(family, bold), size)
+    f = ImageFont.truetype(font_file(family, bold), size)
+    name, weight = parse_spec(family, bold)
+    if isinstance(SHIPPED.get(name), str):
+        axes = f.get_variation_axes()
+        vals = []
+        for a in axes:
+            n = a.get('name')
+            n = n.decode() if isinstance(n, bytes) else n
+            if n == 'Weight':
+                vals.append(max(a['minimum'], min(a['maximum'], weight)))
+            elif n == 'Optical size':
+                vals.append(max(a['minimum'], min(a['maximum'], size * 3 // 4)))
+            else:
+                vals.append(a['default'])
+        f.set_variation_by_axes(vals)
+    return f
 
 
 _geometry_bin = None
@@ -185,7 +245,7 @@ def scene(kv, geo, selected, page):
     accent2, text, mute = rgb(kv.get('accent2', kv.get('accent'))), rgb(kv.get('text', kv.get('ink'))), rgb(kv.get('mute', '#888888'))
     img = Image.new('RGB', (W, H), bg)
     lf = font(kv.get('art.label_font', 'Inter'), int(kv.get('art.label_size', '44')), kv.get('art.label_weight') == 'bold')
-    icon_font = font('DejaVu Sans', int(kv.get('art.icon_size', '56')))
+    icon_font = font(kv.get('art.icon_font', 'DejaVu Sans'), int(kv.get('art.icon_size', '56')))
     case = kv.get('art.label_case', '')
     label = lambda s: s.upper() if case == 'upper' else s.lower() if case == 'lower' else s
     act = geo['page_activity'] if page else geo['activity']
@@ -381,7 +441,18 @@ def write_bp():
     (THEMES / 'Android.bp').write_text('\n'.join(out))
 
 
+def build_default():
+    """The default theme's display type (sub page headlines):
+    res-xxhdpi/images/custom_display.png, Inter ExtraBold."""
+    kv = {'art.mid_font': 'Inter:weight=205', 'art.mid_font_size': '84'}
+    build_font(kv, ROOT / 'res-xxhdpi/images', 'art.mid_font', 'custom_display.png')
+    print('default custom_display.png')
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--default']:
+        build_default()
+        sys.exit(0)
     ids = sys.argv[1:] or sorted(p.name for p in THEMES.iterdir() if (p / 'theme.conf').exists())
     for i in ids:
         build(i)

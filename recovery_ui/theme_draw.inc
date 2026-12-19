@@ -217,10 +217,7 @@ void ScreenRecoveryUI::DrawCardThemed(int x, int y, int w, int h, int kind) cons
   if (kind == 3) top = t.dsel, bottom = t.dsel2, rim = t.danger;
   if (kind == 4) top = t.dpress, bottom = t.dpress2, rim = t.danger;
   if (t.shadow)
-    for (int k = 0; k < 3 && y + h + k * 2 + 2 <= 2400; ++k) {
-      gr_color(0, 0, 0, 110 - k * 30);
-      gr_fill(x + r, y + h + k * 2, x + w - r, y + h + k * 2 + 2);
-    }
+    SoftShadow(x, y, w, h, r);
   if (kind && t.glow) Glow(x, y, w, h, r, rim, 90);
   RoundRect(x, y, w, h, r, top, bottom);
   if (t.rim_width || kind) Rim(x, y, w, h, r, kind ? std::max(3, t.rim_width) : t.rim_width, rim);
@@ -924,4 +921,34 @@ std::string ScreenRecoveryUI::PageNameOf(const std::vector<std::string>& headers
   for (size_t i = 0; i < h.size(); ++i)  // a path, not a name
     if (h[i] == '/' && i + 1 < h.size() && h[i + 1] != ' ') return {};
   return h;
+}
+
+// ---- Text-only pages (logs, install log, errors).
+// The panel the log sits in: a card, or for list/flat rows a plain page
+// under a hairline.
+void ScreenRecoveryUI::DrawLogPanel(int x, int y, int w, int h) const {
+  const theme::Theme& t = theme_;
+  if (t.is_default() || t.row_style == theme::RowStyle::Card) return DrawCard(x, y, w, h, 0);
+  Col(t.rim);
+  gr_fill(52, y, 1028, y + std::max(1, t.rim_width));
+}
+int ScreenRecoveryUI::LogPitch() const {
+  return theme_.is_default() ? char_height_ : std::max(char_height_, TCH() + 8);
+}
+// One log row: errors in danger, warnings in warn, the rest in text, every
+// ink readable on the page; fixed font, so installer columns line up.
+void ScreenRecoveryUI::DrawLogRow(int x, int y, const std::string& row) const {
+  const theme::Theme& t = theme_;
+  theme::Rgb ink = t.is_default() ? theme::Rgb{ 196, 196, 196 } : t.text;
+  std::string low = row;
+  std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+  if (row.rfind("E:", 0) == 0 || low.find("error") != std::string::npos || low.find("aborted") != std::string::npos ||
+      low.find("failed") != std::string::npos)
+    ink = t.danger;
+  else if (row.rfind("W:", 0) == 0)
+    ink = t.warn;
+  const theme::Rgb ground = t.is_default() || t.row_style == theme::RowStyle::Card ? t.surface : t.bg;
+  Col(theme::Readable(ink, ground));
+  // Built-in fixed font in every theme: installer output keeps its columns.
+  DrawMonoLine(x, y + (LogPitch() - mono_h_) / 2, row, false);
 }

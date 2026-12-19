@@ -45,7 +45,7 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
     }
   }
   auto atlas = [&](const std::string& file, Surface* out, int* cw, int* ch) {
-    Surface png = LoadPng(dir + "/" + file);
+    Surface png = LoadPng(file.rfind("res-", 0) == 0 ? file : dir + "/" + file);
     if (!png) return false;
     const int w = cairo_image_surface_get_width(png.get()), h = cairo_image_surface_get_height(png.get());
     Surface a8(cairo_image_surface_create(CAIRO_FORMAT_A8, w, h), cairo_surface_destroy);
@@ -84,6 +84,10 @@ inline bool LoadThemeHost(ScreenRecoveryUI& ui, const std::string& dir, const st
   if (ui.name_font_)
     theme::InkSpans(cairo_image_surface_get_data(ui.name_font_.get()), cairo_image_surface_get_stride(ui.name_font_.get()),
                     ui.name_font_w_, ui.name_font_h_, &ui.name_left_, &ui.name_adv_);
+  if (id == "default" && atlas("res-xxhdpi/images/custom_display.png", &ui.mid_font_, &ui.mid_font_w_, &ui.mid_font_h_))
+    // As LoadTheme: the default theme's display type for sub page headlines.
+    theme::InkSpans(cairo_image_surface_get_data(ui.mid_font_.get()), cairo_image_surface_get_stride(ui.mid_font_.get()),
+                    ui.mid_font_w_, ui.mid_font_h_, &ui.mid_left_, &ui.mid_adv_);
   ui.theme_ = t;
   ui.geo_ = theme::HomeGeometry(t);
   ui.steps_.clear();

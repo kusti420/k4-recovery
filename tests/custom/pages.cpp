@@ -72,7 +72,7 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   // Headers wrap like DrawWrappedTextLines: (width - 2x) / char width columns.
   // Menu headers use the menu font (MenuDrawFunctions::DrawWrappedTextLines).
   const size_t hcols = (1080 - x * 2) / ui.menu_char_width_;
-  if (!ui.theme_.is_default() && !p.headers.empty()) {
+  if ((!ui.theme_.is_default() || !ui.page_name_.empty()) && !p.headers.empty()) {
     y += ui.DrawPageHeadings(x, y, p.headers);
   } else {
     // As MenuDrawFunctions::DrawWrappedTextLines: break at the last space.
@@ -119,29 +119,26 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   int ty = (menu ? kActivityTop : kActivityTop - 48) - kCharH;
   // The text buffer wraps at print time to text_cols_ (screen width / char width).
   std::vector<std::string> rows;
-  const size_t tcols = (1080 - 2 * 56) / ui.char_width_;  // text_cols_
+  // WrapCols(): log rows use the fixed font in every theme.
+  const size_t tcols = (1080 - 2 * 56) / std::max(ui.char_width_, ui.mono_w_);
   for (auto& l : p.log)
     for (size_t at = 0; at < l.size(); at += tcols) rows.push_back(l.substr(at, tcols));
   if (!menu && p.progress < 0 && !rows.empty()) {
     // As draw_menu_and_text_buffer_locked: a card sized to the log, from the top.
-    const size_t fit = std::max(1, (kActivityTop - 8 - y - 48) / kCharH);
+    const int pitch = ui.LogPitch();
+    const size_t fit = std::max(1, (kActivityTop - 8 - y - 48) / pitch);
     if (rows.size() > fit) rows.erase(rows.begin(), rows.end() - fit);
-    ui.DrawCard(24, y - 16, 1032, static_cast<int>(rows.size()) * kCharH + 48, 0);
+    ui.DrawLogPanel(24, y - 16, 1032, static_cast<int>(rows.size()) * pitch + 48);
     int ly = y + 8;
     for (auto& r : rows) {
-      if (ui.theme_.is_default()) gr_color(196, 196, 196, 255);
-      else gr_color(ui.theme_.text.r, ui.theme_.text.g, ui.theme_.text.b, 255);
-      ui.DrawTextLine(56, ly, r, false);
-      ly += kCharH;
+      ui.DrawLogRow(56, ly, r);
+      ly += pitch;
     }
     rows.clear();
   }
-  for (auto it = rows.rbegin(); it != rows.rend() && ty >= y; ++it, ty -= kCharH)
-  {
-    if (ui.theme_.is_default()) gr_color(196, 196, 196, 255);
-    else gr_color(ui.theme_.text.r, ui.theme_.text.g, ui.theme_.text.b, 255);
-    ui.DrawTextLine(56, ty, *it, false);
-  }
+  const int pitch = ui.LogPitch();
+  ty = (menu ? kActivityTop : kActivityTop - 48) - pitch;
+  for (auto it = rows.rbegin(); it != rows.rend() && ty >= y; ++it, ty -= pitch) ui.DrawLogRow(56, ty, *it);
   if (p.progress >= 0) {
     ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
     ui.progress = p.progress / 100.f;
@@ -252,7 +249,9 @@ int main(int argc, char** argv) {
   for (int i = 2; i < argc; ++i) themes.push_back(argv[i]);
   int overflow = 0;
   for (const auto& id : themes) {
-  if (!id.empty()) {
+  if (id.empty()) {
+    assert(LoadThemeHost(ui, "themes/default", "default"));
+  } else {
     assert(LoadThemeHost(ui, "themes/" + id, id));
     mkdir((std::string(argv[1]) + "/" + id).c_str(), 0755);
   }

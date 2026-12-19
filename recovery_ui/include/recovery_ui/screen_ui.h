@@ -603,6 +603,9 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawRowTextThemed(int x, int y, int w, int h, const std::string& item, bool selected) const;
   int DrawPageHeadings(int x, int y, const std::vector<std::string>& headers) const;
   static std::string PageNameOf(const std::vector<std::string>& headers);
+  void DrawLogPanel(int x, int y, int w, int h) const;
+  int LogPitch() const;
+  void DrawLogRow(int x, int y, const std::string& row) const;
   std::string page_name_;
   std::vector<std::string> page_items_;
   void DrawSelection(const theme::Rect& r) const;
@@ -707,6 +710,9 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   bool pagesIdentical;
 
   size_t text_cols_, text_rows_;
+  // Columns new log text wraps at: text_cols_, less for a wider theme font.
+  size_t wrap_cols_ = 0;
+  size_t WrapCols() const { return wrap_cols_ ? wrap_cols_ : text_cols_; }
 
   // Log text overlay, displayed when a magic key is pressed.
   char** text_;
