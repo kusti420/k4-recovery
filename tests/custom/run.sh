@@ -30,6 +30,9 @@ settings_out=${SETTINGS_OUT:-$work}
 mkdir -p "$settings_out"
 "$work/settings" "$work" "$settings_out"
 echo "PASS settings file and settings page rendering"
+g++ -fno-rtti -Irecovery_ui/include -std=c++17 -Wall -Wextra -Werror tests/custom/joel.cpp -o "$work/joel" $(pkg-config --cflags --libs cairo)
+"$work/joel"
+echo "PASS Joel off: no fish, no fish frames"
 python3 -I tests/custom/theme_pngs.py
 echo "PASS theme images load in minui"
 g++ -fno-rtti -Irecovery_ui/include -O2 -std=c++17 -Wall -Wextra -Werror tests/custom/themes.cpp -o "$work/themes" $(pkg-config --cflags --libs cairo)

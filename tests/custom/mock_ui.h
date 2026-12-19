@@ -158,6 +158,8 @@ struct ScreenRecoveryUI {
   void DrawHeroRing();
   void DrawFish();
   bool DrawAnimationFrame(bool install_page);
+  bool FishOn() const;
+  bool anim_drew_ = false;  // the last animation frame changed pixels
   Activity activity_;
   double anim_poll_at_ = 0;
   long drawn_minute_ = 0;
