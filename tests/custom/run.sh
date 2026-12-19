@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 export ART_STRICT_THEMES="${ART_STRICT_THEMES-brutalist-type default terminal-cli material-you-pills retro-crt timeline-stepper dashboard-gauges card-stack dot-matrix ios-sheets minimal-mono bottom-sheet-activity split-console radial-menu e-ink-paper industrial-hud oneui-native memeui}"
 work=$(mktemp -d tests/custom/run.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
-for test in home manual image backup backup_set files file_ops install_queue terminal install_ux menu_rows input_wait durable mount_status logical_mount page_switch key_nav shot_request flip_capture size_text arbiter command_unlock run_child volume_use; do
+for test in home manual image backup backup_set files file_ops install_queue terminal install_ux menu_rows input_wait durable mount_status logical_mount page_switch key_nav shot_request flip_capture size_text arbiter command_unlock install_console run_child volume_use; do
   g++ -fno-rtti -Irecovery_ui/include -Wall -Wextra -Werror -std=c++17 "tests/custom/$test.cpp" -o "$work/$test" -lcrypto
   "$work/$test"
   echo "PASS $test"
@@ -96,6 +96,14 @@ grep -q 'command_unlock::Prepare(update_package' recovery.cpp &&
   ! grep -q 'IsRoDebuggable()) {' recovery.cpp || {
   echo "FAIL command-file install: no unlock prompt before a locked package, or a failure reboots, or a success stays" >&2; exit 1; }
 echo "PASS command-file install asks for the lock and stays on failure"
+# Installs draw by install_console::Shown (no styled hero), and the input
+# thread handles the Console button while nobody reads the queue.
+grep -q 'if (OnInstallInput(InputEvent(pos))) return;' recovery_ui/ui.cpp &&
+  grep -q 'OnInstallInput(InputEvent(key_code))' recovery_ui/ui.cpp &&
+  [ "$(grep -c 'install_console::Shown(show_text, console_open_, Styled())' recovery_ui/screen_ui.cpp)" = 2 ] &&
+  ! grep -q 'DrawInstallHero();' recovery_ui/screen_ui.cpp || {
+  echo "FAIL install page: a styled install can draw the hero, or Console is not handled during the install" >&2; exit 1; }
+echo "PASS install page: LOG on every path, Console works during the install"
 bash tests/datadecrypt/run.sh
 # Pages that mount a removable volume go through volume_use (automount may hold it).
 for f in recovery_ui/custom_backup.h recovery_ui/custom_backup_set.h recovery_ui/custom_install_queue.h; do

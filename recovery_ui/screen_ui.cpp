@@ -1514,19 +1514,9 @@ void ScreenRecoveryUI::draw_screen_locked() {
       if (ui->RainOn() && ui->activity_.state == 1 && now() - t0 > 0.008) ui->rain_pause_until_ = now() + 3;
     }
   } rain_pace{ this };
-  if (!show_text) {
-    if (Styled() && max_stage == -1) {
-      // Our own progress page replaces the stock text image and animation.
-      gr_color(0, 0, 0, 255);
-      gr_clear();
-      pagesIdentical = false;
-      DrawBackdrop();
-      page_name_ = "Install";
-      DrawPageHeader(false, false);
-      DrawInstallHero();
-      DrawActivity();
-      return;
-    }
+  // Styled pages never draw the progress hero for an install: the LOG page with
+  // the installer text, on every path (install_console.h).
+  if (install_console::Shown(show_text, console_open_, Styled()) == install_console::View::kHero) {
     draw_background_locked();
     page_name_ = "Install";
     if (Styled()) DrawPageHeader(false, false);
@@ -1903,7 +1893,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
         }
         if (console_open_ && console_px_ != want) fling_v_ = 0;  // DrawConsole clamped at an end
       } else if (animated) {
-        const bool install_page = !show_text;
+        const bool install_page = install_console::Shown(show_text, console_open_, Styled()) == install_console::View::kHero;
         if (full_pending_ > 0) {
           draw_screen_locked();
           TimedFlip();
@@ -2644,6 +2634,72 @@ void ScreenRecoveryUI::EndCredential() {
   update_screen_locked();
 }
 
+bool ScreenRecoveryUI::InstallPageLocked() const {
+  return install_console::InputThreadHandles(Styled() && max_stage == -1 && tiles_ && !fastbootd_logo_enabled_,
+                                             menu_ != nullptr, picker_ || cred_open_ || HasDashboard(),
+                                             ReaderWaiting(), console_open_, install_console_);
+}
+
+// The console over the install page, opened and closed on the input thread
+// (ShowConsole's own loop needs the main thread, which runs the installer).
+// The same controls as ShowConsole: the Console button or power with volume
+// up opens it; the button, the back arrow, power or back close it; volume scrolls.
+bool ScreenRecoveryUI::OnInstallInput(const InputEvent& evt) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (!InstallPageLocked()) return false;
+  install_console::Input in;
+  if (evt.type() == EventType::TOUCH) {
+    const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
+    in.touch = true;
+    in.on_button = theme_.is_default() ? InConsoleButton(p.x(), p.y()) : theme::PageConsoleOf(theme_).in(p.x(), p.y());
+    in.on_back = p.x() >= kBackX && p.x() <= kBackX + kBackSize && p.y() >= kBackY && p.y() <= kBackY + kBackSize;
+    in.on_pill = console_pill_w_ && p.x() >= console_pill_x_ && p.x() <= console_pill_x_ + console_pill_w_ &&
+                 p.y() >= console_pill_y_ - 20 && p.y() <= console_pill_y_ + console_pill_h_ + 20;
+    in.in_page = p.y() >= kPageTop && p.y() < kActivityTop;
+    in.upper = p.y() < (kPageTop + kActivityTop) / 2;
+  } else if (evt.type() == EventType::KEY) {
+    in.key = evt.key();
+    if (in.key == KEY_POWER) in.volup_held = IsKeyPressed(KEY_VOLUMEUP);
+  } else {
+    return false;
+  }
+  int delta = 0;
+  const auto act = install_console::Decide(console_open_, in, std::max(1, console_rows_ - 2), &delta);
+  auto reset = [this] {
+    console_bg_uses_ = 0;  // the buffers hold the hero
+    console_scroll_ = 0;
+    console_px_ = 0;
+    fling_v_ = 0;
+    console_lines_.clear();
+    console_size_ = -1;
+    console_read_at_ = 0;
+  };
+  switch (act) {
+    case install_console::Act::kPass: return false;
+    case install_console::Act::kSwallow: return true;
+    case install_console::Act::kOpen:
+      reset();
+      console_log_ = "/tmp/recovery.log";
+      console_title_ = "CONSOLE";
+      console_open_ = install_console_ = true;
+      break;
+    case install_console::Act::kClose:
+      reset();
+      console_open_ = install_console_ = false;
+      break;
+    case install_console::Act::kJump:
+      fling_v_ = 0;
+      console_px_ = 0;
+      break;
+    case install_console::Act::kScroll:
+      fling_v_ = 0;
+      console_px_ += delta * console_line_h_;  // DrawConsole clamps
+      break;
+  }
+  update_screen_locked();
+  return true;
+}
+
 void ScreenRecoveryUI::ShowConsole(const std::string& path) {
   const std::string live_log = console_log_;
   {
@@ -3086,6 +3142,9 @@ void ScreenRecoveryUI::ShowText(bool visible) {
   // A real switch (graphics page <-> text) drops the held page; ShowText(true)
   // while text is already up changes nothing and must not flash the log.
   if (show_text != visible) page_hold_.Release();
+  // The console opened over the install page belongs to it: the menu that
+  // follows (a failed install) opens its own with its own loop.
+  if (visible && !show_text && install_console_) console_open_ = install_console_ = false;
   show_text = visible;
   if (show_text) show_text_ever = true;
   update_screen_locked();

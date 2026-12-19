@@ -345,6 +345,11 @@ class RecoveryUI {
   // when the page scrolls by pixels itself; otherwise the drag steps the menu by
   // rows. Called once more with release set (dy 0) and the fling velocity in px/s.
   virtual bool OnDrag(int /* dy */, bool /* release */, double /* velocity */) { return false; }
+  // Input on the install page, on the input thread: the main thread is busy
+  // installing and reads no events, so the page's own controls (the Console
+  // button) are handled here. True: used, not queued.
+  virtual bool OnInstallInput(const InputEvent& /* evt */) { return false; }
+  bool ReaderWaiting() const { return reader_waiting_; }
   static constexpr int kTouchSlop = 24;
   // A touch path in raw touch coordinates (phase 0 down, 1 move, 2 up), offered to a
   // page that follows the finger itself (the unlock pattern). Return true on down to
@@ -412,6 +417,7 @@ class RecoveryUI {
   void PokeScreensaver();
   InputEvent event_queue[256];
   int event_queue_len;
+  std::atomic<bool> reader_waiting_{ false };  // WaitInputEvent is waiting (under event_queue_mutex)
 
   // key press events
   std::mutex key_press_mutex;

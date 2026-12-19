@@ -17,6 +17,7 @@
 #ifndef RECOVERY_SCREEN_UI_H
 #define RECOVERY_SCREEN_UI_H
 
+#include "recovery_ui/install_console.h"
 #include "../../custom_home.h"
 #include <stdio.h>
 
@@ -689,6 +690,10 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
 
  protected:
   void ShowConsole(const std::string& path = "");
+  bool OnInstallInput(const InputEvent& evt) override;
+  // Nobody reads the input queue (the main thread installs): the input thread
+  // opens and closes the console over the LOG page (install_console.h).
+  bool InstallPageLocked() const;
   void EndCredential() override;
   bool OnTouchPath(const Point& raw, int phase) override;
   bool AskCredential(int kind, const std::string& title, const std::string& message,
@@ -718,6 +723,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   bool OnDrag(int dy, bool release, double velocity) override;
   void StepFling(double t);
   bool console_open_ = false;
+  bool install_console_ = false;  // opened over the install page (OnInstallInput)
   double console_px_ = 0;     // scrolled back from the newest line, in pixels
   bool drag_dirty_ = false;   // the console moved and waits for the next frame
   double fling_v_ = 0, menu_fling_v_ = 0, menu_fling_px_ = 0, fling_t_ = 0;
