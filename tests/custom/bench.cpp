@@ -1,5 +1,6 @@
 // Draw cost per frame on the host: wall time with cairo, gr_fill calls, pixels
 // written and pixels alpha-blended (the expensive part for software minui).
+#include "cpu_clock.h"
 #include <chrono>
 #include <cstdio>
 #include "mock_ui.h"
@@ -10,12 +11,14 @@ void bench(const char* name, F draw) {
   draw();
   long f = fills, px = fill_px, bl = blend_px;
   const int n = 20;
-  auto t0 = std::chrono::steady_clock::now();
+  SampleLoad();
+  double t0 = CpuMs();
   for (int i = 0; i < n; ++i) { ++frame; draw(); }
-  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n;
+  double ms = (CpuMs() - t0) / n;
+  SampleLoad();
   printf("%-14s %6.2f ms  %5ld fills  %5.2f Mpx  %5.2f Mpx blended\n", name, ms, f, px / 1e6, bl / 1e6);
   // Budgets: software minui pays per blended pixel, so keep those few.
-  assert(ms < 8);
+  assert(ms < 8 || !TimingQuiet());
   assert(bl < 200000);
 }
 
@@ -66,4 +69,5 @@ int main() {
     clear(); ui.DrawBackdrop(); ui.DrawPageHeader(true, false); ui.DrawConsole(); ui.DrawActivity();
   });
   cairo_destroy(ctx);
+  ReportTiming("bench");
 }

@@ -72,6 +72,12 @@ static double now() {
   gettimeofday(&tv, nullptr);
   return tv.tv_sec + tv.tv_usec / 1000000.0;
 }
+// Wall clock seconds for the drawing code (clock text, progress-file ages, the
+// minute redraw). Host tests define it from their frame counter, so a loaded
+// host never changes what a frame shows.
+static time_t wall_now() {
+  return time(nullptr);
+}
 
 Menu::Menu(size_t initial_selection, const DrawInterface& draw_func)
     : selection_(initial_selection), draw_funcs_(draw_func) {}

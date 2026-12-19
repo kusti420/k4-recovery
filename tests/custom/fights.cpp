@@ -92,13 +92,13 @@ int main(int argc, char** argv) {
         unlink(push_file.c_str());
         if (st.push) {
           FILE* f = fopen(push_file.c_str(), "w");
-          fprintf(f, "%ld %s\n", static_cast<long>(time(nullptr)), st.push);
+          fprintf(f, "%ld %s\n", static_cast<long>(wall_now()), st.push);
           fclose(f);
         }
         // Flip sequence as ProgressThreadLoop runs it: full on buffer 0, the
         // owed full on buffer 1, then live frames alternating 0, 1, 0, ...
         frame = 100;
-        const long minute0 = time(nullptr) / 60;
+        const long minute0 = wall_now() / 60;
         Use(0); gr_color(0, 0, 0, 255); cairo_paint(ctx); pg.draw();
         ++frame;
         Use(1); gr_color(0, 0, 0, 255); cairo_paint(ctx); pg.draw();
@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
           const int b = k % 2;
           Use(b);
           ui.anim_poll_at_ = 0;
-          const long minute = time(nullptr) / 60;
+          const long minute = wall_now() / 60;
           const bool live = ui.DrawAnimationFrame(pg.install);
           if (!live) {  // the phone redraws the whole frame here: nothing to compare
             gr_color(0, 0, 0, 255); cairo_paint(ctx); pg.draw();
@@ -125,7 +125,7 @@ int main(int argc, char** argv) {
             memcpy(cairo_image_surface_get_data(bufs[1 - b].get()), keep.data(), keep.size());
             cairo_surface_mark_dirty(bufs[1 - b].get());
           }
-          if (time(nullptr) / 60 != minute || minute != minute0) continue;  // the phone redraws all on a new minute
+          if (wall_now() / 60 != minute || minute != minute0) continue;  // the phone redraws all on a new minute
           ++checked;
           const int stride = cairo_image_surface_get_stride(bufs[0].get());
           int x0 = 1080, y0 = 2400, x1 = -1, y1 = -1;

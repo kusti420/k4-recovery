@@ -39,6 +39,9 @@ bool no_text = false;
 int cur_rgb[3];
 int frame;
 double now() { return (frame + 0.1) / 24; }
+// Wall clock from the frame counter too (2026-01-01 00:00:10 at frame 0):
+// a slow, loaded host must not move a minute or a progress-file age.
+time_t wall_now() { return 1767225610 + static_cast<time_t>(now()); }
 void gr_color(int r, int g, int b, int a) {
   cur_alpha = a / 255.;
   cur_rgb[0] = r, cur_rgb[1] = g, cur_rgb[2] = b;

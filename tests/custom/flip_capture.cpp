@@ -1,5 +1,6 @@
 // Flip capture (minui/flip_capture.h): request parsing, the /tmp cap, and the
 // per-flip copy (half size, rect, RGB order), plus its cost per frame.
+#include "cpu_clock.h"
 #include "../../minui/flip_capture.h"
 #include <cassert>
 #include <chrono>
@@ -64,11 +65,14 @@ int main() {
   // (the phone's number comes from index.txt on every capture).
   flip_capture::Parse("1", W, H, &p);
   dst.assign(p.frame_bytes, 0);
-  auto t0 = std::chrono::steady_clock::now();
+  SampleLoad();
+  double t0 = CpuMs();
   std::vector<uint8_t> st(flip_capture::StageBytes(p, PB));
   for (int i = 0; i < 20; ++i) flip_capture::Stage(p, src.data(), rb, PB, st.data());
-  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
+  double ms = (CpuMs() - t0) / 20;
+  SampleLoad();
   printf("half frame stage %.2f ms\n", ms);
-  assert(ms < 4);
+  assert(ms < 4 || !TimingQuiet());
+  ReportTiming("flip_capture");
   return 0;
 }
