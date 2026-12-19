@@ -68,6 +68,10 @@ on init
     mount pstore pstore /sys/fs/pstore
 
 on boot
+    # a52sxq touch (stm_ts on i2c 25-0049) always defers its first probe and waits for a
+    # later bind that never comes in recovery. Ask for the retry once the modules are in.
+    write /sys/bus/i2c/drivers_probe 25-0049
+
     ifup lo
     hostname localhost
     domainname localdomain
