@@ -54,7 +54,9 @@ def scene(b, kv, geo, selected, page):
 
     ax, ay, aw, ah = geo['activity']
     b.chamfer(d, (ax, ay, aw, ah), rgb(PANEL), rgb(YEL), 3)
-    spaced(d, (ax + 40, ay + 80), 'TASK', f_tag, rgb(YEL), 6)
+    # Tag in the top right corner: the big state word owns the left.
+    tw = sum(f_tag.getlength(c) for c in 'TASK') + 6 * 3
+    spaced(d, (ax + aw - 40 - tw, ay + 70), 'TASK', f_tag, rgb(YEL), 6)
 
     cx, cy, cw, ch = geo['console']
     b.chamfer(d, (cx, cy, cw, ch), rgb(PLATE), rgb(YEL), 2)

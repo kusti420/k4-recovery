@@ -239,7 +239,7 @@ def dot_text(x, y, text, cell, c='#fff', font='JetBrains Mono:bold', px=11):
 def dot_matrix(geo, sel, page):
     o = [R(0, 0, W, H, '#000')]
     if page:
-        return o + [C(1000, 250, 14, '#d71921')]  # page_title = name
+        return o + [C(1000, 166, 14, '#d71921')]  # page_title = name
     o += dot_text(64, 200, 'RECOVERY', 10) + [C(1000, 240, 18, '#d71921'), T(60, 360, 'A52SXQ', '#888', 36, font=MONO, ls=6)]
     for i, a in enumerate(A):
         x, y, w, h = geo['items'][i]
