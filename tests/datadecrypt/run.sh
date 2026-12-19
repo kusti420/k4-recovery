@@ -12,4 +12,9 @@ g++ -std=c++17 -Wall -Wextra -Werror tests/datadecrypt/qsee_node_test.cpp -o "$w
 # StartQsee must hand the nodes to system:drmrpc before qseecomd runs.
 awk '/^static bool StartQsee/{s=1} s&&/qsee_node::Prepare/{p=1} s&&/execl\("\/tmp\/qseecomd"/{exit !p}' datadecrypt/datadecrypt.cpp || {
   echo "FAIL datadecrypt.cpp: StartQsee runs qseecomd before qsee_node::Prepare" >&2; exit 1; }
+# The keystore2 reader on a real SQLite file and on damaged copies, under ASan/UBSan.
+python3 -I tests/datadecrypt/gen_sql.py "$work/keystore.sqlite"
+g++ -std=c++17 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
+  tests/datadecrypt/sql_reader_test.cpp -o "$work/sql_reader"
+"$work/sql_reader" "$work/keystore.sqlite"
 echo "datadecrypt: ok"

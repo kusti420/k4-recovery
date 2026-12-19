@@ -311,6 +311,9 @@ class RecoveryUI {
   // Settings page: brightness in percent (0 = device default) and seconds of
   // no input before dimming (0 = never dim).
   void ApplyDisplaySettings(int brightness_percent, int dim_seconds);
+  // Runs |f| while no frame is being drawn (settings that the draw thread reads:
+  // the time zone, clock24, joel).
+  virtual void WithDrawLock(const std::function<void()>& f) { f(); }
   // While set, input waits never dim the screen (sideload in progress).
   void SetKeepAwake(bool awake);
 

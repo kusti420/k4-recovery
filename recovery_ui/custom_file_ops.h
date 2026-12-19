@@ -46,9 +46,9 @@ inline std::vector<std::string> Names(int fd) {
 
 inline std::string Rename(int fd, const std::string& from, const std::string& to) {
   if (!ValidName(from) || !ValidName(to)) return "Invalid name";
-  struct stat st{};
-  if (fstatat(fd, to.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0) return "Name already exists";
-  if (renameat(fd, from.c_str(), fd, to.c_str()) != 0) return strerror(errno);
+  // RENAME_NOREPLACE: a name that appears between a check and the rename is never overwritten.
+  if (renameat2(fd, from.c_str(), fd, to.c_str(), RENAME_NOREPLACE) != 0)
+    return errno == EEXIST ? "Name already exists" : strerror(errno);
   return fsync(fd) == 0 ? std::string{} : "Renamed, directory sync failed";
 }
 
@@ -58,12 +58,19 @@ inline std::string MakeDir(int fd, const std::string& name) {
   return fsync(fd) == 0 ? std::string{} : "Created, directory sync failed";
 }
 
+// A folder that is another filesystem's mount point (/data, /proc, a card).
+inline bool OtherMount(int parent, const struct stat& st) {
+  struct stat p{};
+  return fstat(parent, &p) == 0 && p.st_dev != st.st_dev;
+}
+
 // Bytes and entries below name (symlinks count as themselves).
 inline uint64_t TreeSize(int fd, const std::string& name, uint64_t* count = nullptr) {
   struct stat st{};
   if (fstatat(fd, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) return 0;
   if (count) ++*count;
   if (!S_ISDIR(st.st_mode)) return S_ISREG(st.st_mode) ? st.st_size : 0;
+  if (OtherMount(fd, st)) return 0;  // /proc, /sys, a card below /storage: not walked
   int child = openat(fd, name.c_str(), kDir);
   if (child < 0) return 0;
   uint64_t total = 0;
@@ -78,6 +85,9 @@ inline std::string RemoveTree(int fd, const std::string& name) {
   struct stat st{};
   if (fstatat(fd, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) return strerror(errno);
   if (S_ISDIR(st.st_mode)) {
+    // Never descend into a mounted filesystem: deleting "data" in / would
+    // empty the mounted /data.
+    if (OtherMount(fd, st)) return name + " is a mount point: unmount it first";
     int child = openat(fd, name.c_str(), kDir);
     if (child < 0) return strerror(errno);
     std::string why;

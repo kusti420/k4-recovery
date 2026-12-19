@@ -277,6 +277,8 @@ struct ScreenRecoveryUI {
   int console_pill_x_ = 0, console_pill_y_ = 0, console_pill_w_ = 0, console_pill_h_ = 0;
   std::string console_log_ = "/tmp/recovery.log";
   std::string sys_root_ = "tests/custom/fakeroot/ready";
+  // Directory of the harness and adb push progress files (host tests: a private one).
+  std::string tmp_dir_ = "tests/custom/fakeroot/tmp";
   void DrawCredential();
   bool cred_open_ = false;
   credential::Pad cred_pad_;

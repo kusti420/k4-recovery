@@ -1002,6 +1002,9 @@ static bool UnmountOne(const MountRow& row, int* err = nullptr) {
   return ok;
 }
 
+static std::mutex g_mount_mu;
+static bool g_mounts_released = false;
+
 static void ShowMountPage(Device* device) {
   RecoveryUI* ui = device->GetUI();
   using Row = MountRow;
@@ -1041,9 +1044,17 @@ static void ShowMountPage(Device* device) {
     std::string why;
     int err = 0;  // errno of a direct mount()/umount() only (mount_status.h)
     const bool vol = android::base::StartsWith(row.source, "@vol:");
+    // The start-up automount may still be mounting (the /data step takes
+    // seconds): never run a second mount of the same partition beside it.
+    std::unique_lock<std::mutex> lk(g_mount_mu, std::try_to_lock);
+    if (!lk.owns_lock()) {
+      status = "Mount at start is still running: try again in a moment";
+      continue;
+    }
     errno = 0;
     const bool ok = on ? UnmountOne(row) : MountOne(row, &why);
     if (!ok && !vol && (on || row.source == "@efs")) err = errno;
+    lk.unlock();
     status = why.empty() ? MountStatusText(ok, on, row.mount_point, err)
                          : "Could not mount " + row.mount_point + ": " + why;
     if (ok && !on && row.mount_point == "/data" && DataLocked() && data_unlock_prompt)
@@ -1055,7 +1066,8 @@ static void ShowMountPage(Device* device) {
 // Automount at start (Settings > Mount at start). Never efs/persist/modem,
 // never formats; firmware partitions read-only under /mnt. Progress goes to
 // /tmp/automount.status, which the startup step of the Activity panel shows.
-static std::mutex g_mount_mu;
+// g_mount_mu covers this and AutoRelease; g_mounts_released (under it) holds
+// back a late automount thread while an install or wipe has the partitions.
 
 // fstab asks for file or metadata encryption on /data.
 static bool DataIsEncrypted() {
@@ -1073,6 +1085,9 @@ constexpr const char* kAutoStatus = "/tmp/automount.status";
 
 static void AutoMountAll() {
   std::lock_guard<std::mutex> lg(g_mount_mu);
+  // An automount thread that got the lock only after an install or wipe took
+  // the partitions: AutoRestore mounts them again when that is over.
+  if (g_mounts_released) return;
   // A card is found by the volume manager shortly after start.
   for (int i = 0; i < 6; ++i) {
     std::vector<VolumeInfo> volumes;
@@ -1109,6 +1124,7 @@ static void AutoMountAll() {
 
 static void AutoRelease(bool wipe) {
   std::lock_guard<std::mutex> lg(g_mount_mu);
+  g_mounts_released = true;
   for (const auto& row : MountRows()) {
     const bool firmware = row.mount_point.rfind("/mnt/", 0) == 0 && row.source != "@efs";
     const bool wiped = wipe && (row.mount_point == "/data" || row.mount_point == "/cache" ||
@@ -1121,6 +1137,10 @@ static void AutoRelease(bool wipe) {
 }
 
 static void AutoRestore() {
+  {
+    std::lock_guard<std::mutex> lg(g_mount_mu);
+    g_mounts_released = false;
+  }
   if (custom_settings::Current().automount) AutoMountAll();
 }
 

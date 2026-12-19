@@ -21,6 +21,7 @@
 #include <android-base/strings.h>
 
 #include "recovery_ui/data_lock.h"
+#include "recovery_ui/run_child.h"
 #include "recovery_ui/ui.h"
 #include "recovery_utils/roots.h"
 
@@ -39,44 +40,14 @@ static bool DataMounted() {
 // The /data step of this start has finished (mount_data ran to its end).
 static std::atomic<bool> g_data_step_done{false};
 
-// Runs datadecrypt with |args|, |input| on its stdin; every output line goes to
+// Runs datadecrypt with |arg|, |input| on its stdin; every output line goes to
 // the log and to |line|. Returns the exit code.
 static int RunDecrypt(const char* arg, const std::string& input, const std::function<void(const std::string&)>& line) {
-  int out[2], in[2];
-  if (pipe(out) != 0) return -1;
-  if (pipe(in) != 0) {
-    close(out[0]);
-    close(out[1]);
-    return -1;
-  }
-  pid_t pid = fork();
-  if (pid == 0) {
-    dup2(in[0], STDIN_FILENO);
-    dup2(out[1], STDOUT_FILENO);
-    dup2(out[1], STDERR_FILENO);
-    close(in[0]);
-    close(in[1]);
-    close(out[0]);
-    close(out[1]);
-    setenv("LD_LIBRARY_PATH", "/kmlib", 1);
-    execl("/system/bin/datadecrypt", "datadecrypt", arg, nullptr);
-    _exit(127);
-  }
-  close(in[0]);
-  close(out[1]);
-  if (!input.empty()) android::base::WriteFully(in[1], input.data(), input.size());
-  close(in[1]);
-  FILE* f = fdopen(out[0], "r");
-  char buf[512];
-  while (f && fgets(buf, sizeof(buf), f)) {
-    std::string s = android::base::Trim(buf);
+  return run_child::Run("/system/bin/datadecrypt", arg, "/kmlib", input, [&](const std::string& raw) {
+    const std::string s = android::base::Trim(raw);
     LOG(INFO) << "datadecrypt: " << s;
     line(s);
-  }
-  if (f) fclose(f);
-  int status = 0;
-  waitpid(pid, &status, 0);
-  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  });
 }
 
 static void CopyAdbKeys() {
@@ -156,7 +127,8 @@ bool data_unlock_prompt(RecoveryUI* ui, bool wait_start) {
     }
     ++attempts;
     std::string last_error, retry;
-    const int rc = RunDecrypt("--unlock", cred + "\n", [&](const std::string& s) {
+    cred += '\n';
+    const int rc = RunDecrypt("--unlock", cred, [&](const std::string& s) {
       if (android::base::StartsWith(s, "error: ")) last_error = s.substr(7);
       if (android::base::StartsWith(s, "retry: ")) retry = s.substr(7);
     });

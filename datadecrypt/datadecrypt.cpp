@@ -48,6 +48,7 @@
 #include <libdm/dm.h>
 
 #include "lskf.h"
+#include "sql_reader.h"
 #include "qsee_node.h"
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -97,7 +98,7 @@ extern "C" int property_get(const char* key, char* value, const char* default_va
   int len = __system_property_get(key, value);
   if (len > 0) return len;
   if (default_value) {
-    strlcpy(value, default_value, 92);
+    strlcpy(value, default_value, PROP_VALUE_MAX);
     return strlen(value);
   }
   value[0] = 0;
@@ -436,105 +437,10 @@ static bool AddKey(const std::string& raw, const std::string& what) {
 }
 
 // Minimal read-only SQLite table reader (enough for the keystore2 database).
-struct Sql {
-  std::string db;
-  uint32_t ps = 4096, usable = 4096;
+struct Sql : sql_reader::Reader {
   bool Open(const std::string& f) {
-    if (!ReadFile(f, &db) || db.size() < 100 || db.compare(0, 15, "SQLite format 3") != 0) return false;
-    ps = (uint8_t(db[16]) << 8) | uint8_t(db[17]);
-    if (ps == 1) ps = 65536;
-    usable = ps - uint8_t(db[20]);
-    return true;
-  }
-  const uint8_t* Page(uint32_t n) {
-    if (n == 0 || uint64_t(n) * ps > db.size()) return nullptr;
-    return reinterpret_cast<const uint8_t*>(db.data()) + uint64_t(n - 1) * ps;
-  }
-  static uint64_t Varint(const uint8_t* p, int* len) {
-    uint64_t v = 0;
-    for (int i = 0; i < 9; ++i) {
-      if (i == 8) { v = (v << 8) | p[i]; *len = 9; return v; }
-      v = (v << 7) | (p[i] & 0x7f);
-      if (!(p[i] & 0x80)) { *len = i + 1; return v; }
-    }
-    return v;
-  }
-  struct Val { int type = 0; int64_t i = 0; std::string s; };  // 0 null, 1 int, 2 bytes
-  using Row = std::vector<Val>;
-  bool Payload(const uint8_t* cell, const uint8_t* end, std::string* out, int64_t* rowid) {
-    int n;
-    uint64_t size = Varint(cell, &n);
-    cell += n;
-    *rowid = Varint(cell, &n);
-    cell += n;
-    uint64_t X = usable - 35, M = ((usable - 12) * 32 / 255) - 23, local;
-    if (size <= X) local = size;
-    else { uint64_t K = M + ((size - M) % (usable - 4)); local = K <= X ? K : M; }
-    if (cell + local > end) return false;
-    out->assign(reinterpret_cast<const char*>(cell), local);
-    if (local < size) {
-      uint32_t ov = (cell[local] << 24) | (cell[local + 1] << 16) | (cell[local + 2] << 8) | cell[local + 3];
-      while (out->size() < size && ov) {
-        const uint8_t* p = Page(ov);
-        if (!p) return false;
-        uint32_t next = (p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
-        size_t take = std::min<uint64_t>(usable - 4, size - out->size());
-        out->append(reinterpret_cast<const char*>(p + 4), take);
-        ov = next;
-      }
-    }
-    return out->size() == size;
-  }
-  static Row Record(const std::string& pl, int64_t rowid) {
-    Row row;
-    const uint8_t* p = reinterpret_cast<const uint8_t*>(pl.data());
-    int n;
-    uint64_t hdr = Varint(p, &n);
-    size_t h = n, body = hdr;
-    while (h < hdr && body <= pl.size()) {
-      uint64_t t = Varint(p + h, &n);
-      h += n;
-      Val v;
-      static const int isz[] = {0, 1, 2, 3, 4, 6, 8};
-      if (t == 0) { v.type = 0; }
-      else if (t <= 6) {
-        int64_t x = int8_t(p[body]);
-        for (int i = 1; i < isz[t]; ++i) x = (x << 8) | p[body + i];
-        v.type = 1; v.i = x; body += isz[t];
-      } else if (t == 7) { body += 8; }
-      else if (t == 8 || t == 9) { v.type = 1; v.i = t - 8; }
-      else if (t >= 12) {
-        size_t len = (t - 12) / 2;
-        v.type = 2; v.s = pl.substr(body, len); body += len;
-      }
-      row.push_back(v);
-    }
-    if (!row.empty() && row[0].type == 0) { row[0].type = 1; row[0].i = rowid; }  // INTEGER PRIMARY KEY
-    return row;
-  }
-  void Walk(uint32_t pg, std::vector<Row>* rows, int depth = 0) {
-    const uint8_t* p = Page(pg);
-    if (!p || depth > 20) return;
-    const uint8_t* h = pg == 1 ? p + 100 : p;
-    int type = h[0], cells = (h[3] << 8) | h[4];
-    const uint8_t* ptrs = h + (type == 0x05 ? 12 : 8);
-    for (int i = 0; i < cells; ++i) {
-      const uint8_t* c = p + ((ptrs[2 * i] << 8) | ptrs[2 * i + 1]);
-      if (type == 0x05) Walk((c[0] << 24) | (c[1] << 16) | (c[2] << 8) | c[3], rows, depth + 1);
-      else if (type == 0x0d) {
-        std::string pl;
-        int64_t rowid;
-        if (Payload(c, p + ps, &pl, &rowid)) rows->push_back(Record(pl, rowid));
-      }
-    }
-    if (type == 0x05) Walk((h[8] << 24) | (h[9] << 16) | (h[10] << 8) | h[11], rows, depth + 1);
-  }
-  std::vector<Row> Table(const std::string& name) {
-    std::vector<Row> master, rows;
-    Walk(1, &master);
-    for (auto& r : master)
-      if (r.size() >= 4 && r[0].s == "table" && r[1].s == name && r[3].type == 1) Walk(r[3].i, &rows);
-    return rows;
+    std::string bytes;
+    return ReadFile(f, &bytes) && Load(std::move(bytes));
   }
 };
 

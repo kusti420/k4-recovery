@@ -47,6 +47,7 @@ inline std::string BaseName(const std::string& p) {
 
 #include "install/fuse_install.h"
 #include "recovery_ui/device.h"
+#include "recovery_ui/volume_use.h"
 
 namespace install_queue {
 using android::volmgr::VolumeManager;
@@ -96,11 +97,13 @@ inline InstallResult QueuePage(Device* device) {
       size_t v = choose({"Add zip from"}, labels);
       if (v >= volumes.size()) continue;
       if (std::find(mounted.begin(), mounted.end(), volumes[v].mId) == mounted.end()) {
-        if (!VolumeManager::Instance()->volumeMount(volumes[v].mId)) {
+        bool owned = false;  // automount may hold it already: then leave it mounted
+        if (!volume_use::Acquire(volume_use::MountedAt(volumes[v].mPath),
+                                 [&] { return VolumeManager::Instance()->volumeMount(volumes[v].mId); }, &owned)) {
           status = "Mount failed";
           continue;
         }
-        mounted.push_back(volumes[v].mId);
+        if (owned) mounted.push_back(volumes[v].mId);
       }
       auto path = BrowseDirectory(volumes[v].mPath, device, ui);
       if (path.empty() || path == "@") continue;

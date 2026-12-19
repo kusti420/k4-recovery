@@ -330,17 +330,17 @@ static style::Rgb ActivityTint(int state) {
 ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
   // Never wait on a pipe or follow a symlink supplied in the temporary filesystem.
   const auto timestamp = time(nullptr);
-  auto read_activity = [timestamp](const char* path) {
+  auto read_activity = [this, timestamp](const char* name) {
     char line[384]{};
-    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    int fd = open((tmp_dir_ + name).c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
     if (fd >= 0) {
       if (read(fd, line, sizeof(line) - 1) < 0) line[0] = 0;
       close(fd);
     }
     return custom::activity(line, timestamp);
   };
-  auto task = read_activity("/tmp/harness.progress");
-  auto push = read_activity("/tmp/adb.progress");
+  auto task = read_activity("/harness.progress");
+  auto push = read_activity("/adb.progress");
   bool raw = custom::prefer_push(task, push);
   const auto side = [this, timestamp] {
     char line[384]{};

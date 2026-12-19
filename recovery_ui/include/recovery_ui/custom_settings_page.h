@@ -40,9 +40,13 @@ inline void KeepAdbSettingAfterSideload() {
 }
 
 inline void Apply(RecoveryUI* ui, const Settings& s, bool adb = true) {
-  Current() = s;
-  setenv("TZ", ZoneTz(s.zone), 1);
-  tzset();
+  // The draw thread formats the clock (localtime_r reads TZ) and reads these
+  // settings every frame: setenv may move the environment under it.
+  ui->WithDrawLock([&] {
+    Current() = s;
+    setenv("TZ", ZoneTz(s.zone), 1);
+    tzset();
+  });
   ui->ApplyDisplaySettings(s.brightness, s.dim);
   android::base::SetMinimumLogSeverity(s.verbose ? android::base::VERBOSE : android::base::INFO);
   if (adb) SetAdb(s.adb);

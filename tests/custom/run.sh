@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 export ART_STRICT_THEMES="${ART_STRICT_THEMES-brutalist-type default terminal-cli material-you-pills retro-crt timeline-stepper dashboard-gauges single-column-list card-stack dot-matrix ios-sheets minimal-mono bottom-sheet-activity statusbar-activity split-console radial-menu e-ink-paper industrial-hud oneui-native memeui}"
 work=$(mktemp -d tests/custom/run.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
-for test in home manual image backup backup_set files file_ops install_queue terminal install_ux menu_rows input_wait durable mount_status logical_mount page_switch key_nav shot_request flip_capture size_text arbiter command_unlock; do
+for test in home manual image backup backup_set files file_ops install_queue terminal install_ux menu_rows input_wait durable mount_status logical_mount page_switch key_nav shot_request flip_capture size_text arbiter command_unlock run_child volume_use; do
   g++ -fno-rtti -Irecovery_ui/include -Wall -Wextra -Werror -std=c++17 "tests/custom/$test.cpp" -o "$work/$test" -lcrypto
   "$work/$test"
   echo "PASS $test"
@@ -90,3 +90,14 @@ grep -q 'command_unlock::Prepare(update_package' recovery.cpp &&
   echo "FAIL command-file install: no unlock prompt before a locked package, or a failure reboots" >&2; exit 1; }
 echo "PASS command-file install asks for the lock and stays on failure"
 bash tests/datadecrypt/run.sh
+# Pages that mount a removable volume go through volume_use (automount may hold it).
+for f in recovery_ui/custom_backup.h recovery_ui/custom_backup_set.h recovery_ui/custom_install_queue.h; do
+  if grep -q 'volumeMount(' "$f" && ! grep -q 'volume_use::Acquire' "$f"; then
+    echo "FAIL $f mounts a volume without volume_use::Acquire" >&2; exit 1; fi
+done
+echo "PASS volumes that automount holds are reused, not mounted twice"
+# Host tests share /tmp with every other checkout: the Activity panel reads its
+# progress files below tmp_dir_ (a private dir in tests), never a literal /tmp path.
+if grep -n 'read_activity("/tmp/' recovery_ui/dashboard.inc; then
+  echo "FAIL dashboard.inc reads a progress file from the host /tmp (flaky host tests)" >&2; exit 1; fi
+echo "PASS progress files read below tmp_dir_"

@@ -43,6 +43,13 @@ int main() {
   assert(!Parse("id short\n", &bad));
   Manifest bad2;
   assert(!Parse("id " + m.id + "\n" + std::string(64, 'a') + " 5 ../boot\n", &bad2));
+  // Only partitions a backup makes: an edited manifest cannot aim a restore at the bootloader.
+  for (const char* part : {"abl", "xbl", "vbmeta", "..", "userdata"}) {
+    Manifest other;
+    assert(!Parse("id " + m.id + "\n" + std::string(64, 'a') + " 5 " + part + "\n", &other));
+  }
+  Manifest modem;
+  assert(Parse("id " + m.id + "\n" + std::string(64, 'a') + " 5 modem\n", &modem));
   assert(Format(m).find("TEST") == std::string::npos);
 
   char tmpl[] = "/tmp/backup_set.XXXXXX";
