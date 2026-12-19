@@ -339,9 +339,9 @@ def statusbar_tiles(geo, sel, page):
 
 
 SCENES = {
-    'dashboard-gauges': dashboard_gauges, 'single-column-list': single_column_list, 'card-stack': card_stack,
-    'material-you-pills': material_you_pills, 'minimal-mono': minimal_mono, 'dot-matrix': dot_matrix, 'ios-sheets': ios_sheets,
-    'bottom-sheet-activity': bottom_sheet, 'statusbar-activity': statusbar_tiles,
+    'single-column-list': single_column_list,
+    'material-you-pills': material_you_pills, 'minimal-mono': minimal_mono, 'ios-sheets': ios_sheets,
+    'statusbar-activity': statusbar_tiles,
 }
 
 

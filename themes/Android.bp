@@ -4,7 +4,7 @@ prebuilt_etc {
     name: "recovery-theme-bottom-sheet-activity",
     recovery: true,
     sub_dir: "recovery-themes/bottom-sheet-activity",
-    srcs: ["bottom-sheet-activity/font.png", "bottom-sheet-activity/home.png", "bottom-sheet-activity/home_sel.png", "bottom-sheet-activity/mid.png", "bottom-sheet-activity/name.png", "bottom-sheet-activity/page.png", "bottom-sheet-activity/theme.conf", "bottom-sheet-activity/thumb.png"],
+    srcs: ["bottom-sheet-activity/big.png", "bottom-sheet-activity/body.metrics", "bottom-sheet-activity/body.png", "bottom-sheet-activity/font.png", "bottom-sheet-activity/home.png", "bottom-sheet-activity/home_sel.png", "bottom-sheet-activity/mid.png", "bottom-sheet-activity/name.png", "bottom-sheet-activity/page.png", "bottom-sheet-activity/theme.conf", "bottom-sheet-activity/thumb.png"],
 }
 
 prebuilt_etc {
@@ -18,14 +18,14 @@ prebuilt_etc {
     name: "recovery-theme-card-stack",
     recovery: true,
     sub_dir: "recovery-themes/card-stack",
-    srcs: ["card-stack/font.png", "card-stack/home.png", "card-stack/home_sel.png", "card-stack/mid.png", "card-stack/name.png", "card-stack/page.png", "card-stack/theme.conf", "card-stack/thumb.png"],
+    srcs: ["card-stack/big.png", "card-stack/body.metrics", "card-stack/body.png", "card-stack/font.png", "card-stack/home.png", "card-stack/home_sel.png", "card-stack/mid.png", "card-stack/name.png", "card-stack/page.png", "card-stack/theme.conf", "card-stack/thumb.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-dashboard-gauges",
     recovery: true,
     sub_dir: "recovery-themes/dashboard-gauges",
-    srcs: ["dashboard-gauges/body.metrics", "dashboard-gauges/body.png", "dashboard-gauges/font.png", "dashboard-gauges/home.png", "dashboard-gauges/home_sel.png", "dashboard-gauges/mid.png", "dashboard-gauges/name.png", "dashboard-gauges/theme.conf", "dashboard-gauges/thumb.png"],
+    srcs: ["dashboard-gauges/body.metrics", "dashboard-gauges/body.png", "dashboard-gauges/font.png", "dashboard-gauges/home.png", "dashboard-gauges/home_sel.png", "dashboard-gauges/mid.png", "dashboard-gauges/name.png", "dashboard-gauges/page.png", "dashboard-gauges/theme.conf", "dashboard-gauges/thumb.png"],
 }
 
 prebuilt_etc {
@@ -39,7 +39,7 @@ prebuilt_etc {
     name: "recovery-theme-e-ink-paper",
     recovery: true,
     sub_dir: "recovery-themes/e-ink-paper",
-    srcs: ["e-ink-paper/font.png", "e-ink-paper/home.png", "e-ink-paper/home_sel.png", "e-ink-paper/name.png", "e-ink-paper/page.png", "e-ink-paper/theme.conf", "e-ink-paper/thumb.png", "e-ink-paper/title.png"],
+    srcs: ["e-ink-paper/body.metrics", "e-ink-paper/body.png", "e-ink-paper/font.png", "e-ink-paper/home.png", "e-ink-paper/home_sel.png", "e-ink-paper/name.png", "e-ink-paper/page.png", "e-ink-paper/theme.conf", "e-ink-paper/thumb.png", "e-ink-paper/title.png"],
 }
 
 prebuilt_etc {
