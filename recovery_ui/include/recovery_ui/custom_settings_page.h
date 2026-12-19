@@ -1,4 +1,5 @@
 #pragma once
+#include "data_lock.h"
 // Settings page and the hooks that apply settings. Included by recovery.cpp only.
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -77,6 +78,12 @@ inline LogSave SaveLogTo(int where) {
   if (where == kLogCache) {
     const bool ready = ensure_path_mounted("/cache") == 0 && (mkdir("/cache/recovery", 0770) == 0 || errno == EEXIST);
     return SaveLogInto("/tmp/recovery.log", "/cache/recovery", "/cache", ready);
+  }
+  if (where == kLogSdcard && DataLocked()) {
+    LogSave r;
+    r.dest = std::string("/data/media/0/") + kLogName;
+    r.reason = kDataLockedText;
+    return r;
   }
   const bool ready = ensure_path_mounted("/data") == 0 && access("/data/media/0", W_OK) == 0;
   return SaveLogInto("/tmp/recovery.log", "/data/media/0", "Internal storage", ready);

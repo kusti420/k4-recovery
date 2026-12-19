@@ -16,6 +16,7 @@
 #include "../../recovery_ui/custom_home.h"
 #include "../../recovery_ui/theme.h"
 #include "../../recovery_ui/include/recovery_ui/sideload_status.h"
+#include "../../recovery_ui/include/recovery_ui/credential_pad.h"
 namespace android::base {
 std::map<std::string, std::string> props{{"sys.usb.state", "adb"}};
 std::string GetProperty(const char* k, const char* d) { auto it = props.find(k); return it == props.end() ? d : it->second; }
@@ -260,6 +261,12 @@ struct ScreenRecoveryUI {
   int console_pill_x_ = 0, console_pill_y_ = 0, console_pill_w_ = 0, console_pill_h_ = 0;
   std::string console_log_ = "/tmp/recovery.log";
   std::string sys_root_ = "tests/custom/fakeroot/ready";
+  void DrawCredential();
+  bool cred_open_ = false;
+  credential::Pad cred_pad_;
+  std::string cred_title_, cred_msg_, cred_err_;
+  int cred_attempts_ = 0;
 };
 #include "../../recovery_ui/dashboard.inc"
+#include "../../recovery_ui/credential.inc"
 custom_settings::Settings& custom_settings::Current() { static Settings s; return s; }

@@ -29,6 +29,7 @@
 #include "ui.h"
 #include "../../page_hold.h"
 #include "../../theme.h"
+#include "credential_pad.h"
 
 struct GRFont;
 
@@ -651,6 +652,13 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
 
  protected:
   void ShowConsole(const std::string& path = "");
+  bool AskCredential(int kind, const std::string& title, const std::string& message,
+                     const std::string& error, int attempts, std::string* out) override;
+  void DrawCredential();
+  bool cred_open_ = false;
+  credential::Pad cred_pad_;
+  std::string cred_title_, cred_msg_, cred_err_;
+  int cred_attempts_ = 0;
   bool OnDrag(int dy, bool release, double velocity) override;
   void StepFling(double t);
   bool console_open_ = false;

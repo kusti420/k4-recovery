@@ -8,6 +8,7 @@ cc_binary {
     recovery: true,
     srcs: ["datadecrypt.cpp"],
     local_include_dirs: ["hidl"],
+    header_libs: ["libhardware_headers"],
     cflags: ["-Wall", "-Wno-unused-parameter"],
     // property_get / __system_property_get are interposed for the vendor libraries.
     ldflags: [

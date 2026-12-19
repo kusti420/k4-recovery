@@ -260,6 +260,14 @@ class RecoveryUI {
                           bool menu_only, const std::function<int(int, bool)>& key_handler,
                           bool refreshable = false) = 0;
 
+  // Screen lock prompt for /data (credential_pad.h). |kind|: 0 PIN, 1 password,
+  // 2 pattern (digits '1'..'9'). Returns false on Skip or when the UI cannot ask.
+  virtual bool AskCredential(int /* kind */, const std::string& /* title */,
+                             const std::string& /* message */, const std::string& /* error */,
+                             int /* attempts */, std::string* /* out */) {
+    return false;
+  }
+
   // Displays the localized wipe data menu with pre-generated graphs. If there's an issue
   // with the graphs, falls back to use the backup string headers and items instead. The initial
   // selection is the 0th item in the menu, which is expected to reboot the device without a wipe.
