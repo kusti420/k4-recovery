@@ -60,6 +60,7 @@
 #include "otautil/paths.h"
 #include "otautil/sysutil.h"
 #include "recovery_ui/screen_ui.h"
+#include "recovery_ui/data_lock.h"
 #include "recovery_ui/ui.h"
 #include "recovery_ui/custom_files.h"
 #include "recovery_ui/custom_image.h"
@@ -223,8 +224,12 @@ bool ask_to_cancel_ota(Device* device) {
   return (chosen_item == 1);
 }
 
+// Screen lock prompt for a locked user 0 (data_decrypt.cpp); true when unlocked.
+bool data_unlock_prompt(RecoveryUI* ui, bool wait_start) __attribute__((weak));
+static bool DataLockGate(Device* device);
 static InstallResult InstallLocal(Device* device) {
   auto ui = device->GetUI();
+  if (!DataLockGate(device)) return INSTALL_NONE;
   auto path = BrowseDirectory("/", device, ui, true);
   if (path.empty() || path == "@") return INSTALL_NONE;
   if (!android::base::EndsWithIgnoreCase(path, ".img")) {
@@ -523,6 +528,12 @@ static void AutoRestore();
 
 static Device::BuiltinAction PromptAndWait(Device* device, InstallResult status) {
   auto ui = device->GetUI();
+  // Once per start: a phone with a screen lock asks for it before the menu.
+  static bool unlock_asked = false;
+  if (!unlock_asked && data_unlock_prompt) {
+    unlock_asked = true;
+    data_unlock_prompt(ui, true);
+  }
   bool update_in_progress = (device->GetReason().value_or("") == "update_in_progress");
   for (;;) {
     FinishRecovery(ui);
@@ -588,7 +599,7 @@ change_menu:
         CustomBackup(device, chosen_action == Device::RESTORE_IMAGE);
         break;
       case Device::BROWSE_FILES:
-        CustomFiles(device);
+        if (DataLockGate(device)) CustomFiles(device);
         break;
       case Device::SETTINGS:
         custom_settings::SettingsPage(device);
@@ -787,6 +798,24 @@ static std::vector<MountRow> MountRows() {
 // is linked in, /data mounts plainly (works only when it is not encrypted).
 bool mount_data(std::string* why) __attribute__((weak));
 
+// Before a page that reads /data: while user 0 is locked, say so and offer
+// the unlock. Returns false when the user goes back.
+static bool DataLockGate(Device* device) {
+  if (!DataLocked()) return true;
+  auto ui = device->GetUI();
+  for (;;) {
+    const size_t chosen = ui->ShowMenu(
+        { kDataLockedText, "Files in /data cannot be read until the screen lock is given." },
+        { "Unlock data", "Continue (data stays locked)", "Back" }, 0, true,
+        std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    if (chosen == 0 && data_unlock_prompt) {
+      if (data_unlock_prompt(ui, false) || !DataLocked()) return true;
+      continue;
+    }
+    return chosen == 1;
+  }
+}
+
 // Mounts one row; firmware partitions read-only under /mnt, efs read-only.
 static bool MountOne(const MountRow& row, std::string* why) {
   if (row.mount_point == "/data" && mount_data) return mount_data(why);
@@ -842,6 +871,12 @@ static void ShowMountPage(Device* device) {
     selected = chosen;
     const Row& row = rows[chosen];
     const bool on = IsMountedAt(row.mount_point);
+    // Locked user 0: the Data row asks for the screen lock instead of unmounting.
+    if (row.mount_point == "/data" && on && DataLocked() && data_unlock_prompt) {
+      status = data_unlock_prompt(ui, false) ? "Data unlocked" : kDataLockedText;
+      ui->Print("%s\n", status.c_str());
+      continue;
+    }
     std::string why;
     int err = 0;  // errno of a direct mount()/umount() only (mount_status.h)
     const bool vol = android::base::StartsWith(row.source, "@vol:");
@@ -850,6 +885,8 @@ static void ShowMountPage(Device* device) {
     if (!ok && !vol && (on || row.source == "@efs")) err = errno;
     status = why.empty() ? MountStatusText(ok, on, row.mount_point, err)
                          : "Could not mount " + row.mount_point + ": " + why;
+    if (ok && !on && row.mount_point == "/data" && DataLocked() && data_unlock_prompt)
+      status = data_unlock_prompt(ui, false) ? "Data mounted and unlocked" : kDataLockedText;
     ui->Print("%s\n", status.c_str());
   }
 }

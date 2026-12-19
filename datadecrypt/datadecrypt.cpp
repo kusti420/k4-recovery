@@ -43,7 +43,11 @@
 #include <android-base/properties.h>
 #include <android-base/strings.h>
 #include <android/hardware/keymaster/4.0/IKeymasterDevice.h>
+#include <hardware/gatekeeper.h>
+#include <hardware/hardware.h>
 #include <libdm/dm.h>
+
+#include "lskf.h"
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/sha.h>
@@ -243,7 +247,8 @@ static KeyParameter PBytes(Tag t, const std::string& s) {
 
 // One AES-GCM decrypt with a Keymaster key blob. Never upgrades the blob.
 static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
-                      const std::string& input, std::string* out, const std::string& what) {
+                      const std::string& input, std::string* out, const std::string& what,
+                      const HardwareAuthToken& auth = HardwareAuthToken()) {
   // Blobs made through keystore2's km_compat carry this prefix before the
   // Keymaster 4 blob itself.
   static const std::string kHwPrefix("pKMblob\0", 8);
@@ -253,7 +258,7 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
   ErrorCode err = ErrorCode::UNKNOWN_ERROR;
   uint64_t handle = 0;
   auto r = g_km->begin(KeyPurpose::DECRYPT, hidl_vec<uint8_t>(blob.begin(), blob.end()),
-                       hidl_vec<KeyParameter>(params), HardwareAuthToken(),
+                       hidl_vec<KeyParameter>(params), auth,
                        [&](ErrorCode e, const hidl_vec<KeyParameter>&, uint64_t h) {
                          err = e;
                          handle = h;
@@ -270,7 +275,7 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
   while (pos < input.size()) {
     uint32_t used = 0;
     std::string chunk = input.substr(pos);
-    r = g_km->update(handle, {}, hidl_vec<uint8_t>(chunk.begin(), chunk.end()), HardwareAuthToken(),
+    r = g_km->update(handle, {}, hidl_vec<uint8_t>(chunk.begin(), chunk.end()), auth,
                      VerificationToken(),
                      [&](ErrorCode e, uint32_t c, const hidl_vec<KeyParameter>&, const hidl_vec<uint8_t>& o) {
                        err = e;
@@ -285,7 +290,7 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
     pos += used;
   }
   std::string rest = input.substr(pos);
-  r = g_km->finish(handle, {}, hidl_vec<uint8_t>(rest.begin(), rest.end()), {}, HardwareAuthToken(),
+  r = g_km->finish(handle, {}, hidl_vec<uint8_t>(rest.begin(), rest.end()), {}, auth,
                    VerificationToken(),
                    [&](ErrorCode e, const hidl_vec<KeyParameter>&, const hidl_vec<uint8_t>& o) {
                      err = e;
@@ -299,36 +304,8 @@ static bool KmDecrypt(std::string blob, std::vector<KeyParameter> params,
 }
 
 // ---------------------------------------------------------------------------
-// Hashes, as in vold KeyStorage.cpp and LockSettings SyntheticPasswordCrypto.
-static std::string HashWithPrefix(const char* prefix, const std::string& data) {
-  std::string pad = prefix;
-  pad.resize(SHA512_CBLOCK);
-  SHA512_CTX c;
-  SHA512_Init(&c);
-  SHA512_Update(&c, pad.data(), pad.size());
-  SHA512_Update(&c, data.data(), data.size());
-  std::string res(SHA512_DIGEST_LENGTH, '\0');
-  SHA512_Final(reinterpret_cast<uint8_t*>(&res[0]), &c);
-  return res;
-}
-
-static bool GcmDecrypt(const std::string& key32, const std::string& msg, std::string* out) {
-  // msg = nonce(12) + ciphertext + tag(16)
-  if (msg.size() < 28) return false;
-  EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
-  bool ok = EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr,
-                               reinterpret_cast<const uint8_t*>(key32.data()),
-                               reinterpret_cast<const uint8_t*>(msg.data())) == 1;
-  out->assign(msg.size() - 28, '\0');
-  int len = 0;
-  ok = ok && EVP_DecryptUpdate(ctx, reinterpret_cast<uint8_t*>(&(*out)[0]), &len,
-                               reinterpret_cast<const uint8_t*>(msg.data() + 12), out->size()) == 1;
-  ok = ok && EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, 16,
-                                 const_cast<char*>(msg.data() + msg.size() - 16)) == 1;
-  ok = ok && EVP_DecryptFinal_ex(ctx, reinterpret_cast<uint8_t*>(&(*out)[0]) + len, &len) == 1;
-  EVP_CIPHER_CTX_free(ctx);
-  return ok;
-}
+using lskf::GcmDecrypt;
+using lskf::HashWithPrefix;
 
 static bool ReadFile(const std::string& f, std::string* s) {
   return android::base::ReadFileToString(f, s);
@@ -553,32 +530,50 @@ struct Sql {
   }
 };
 
-static std::string Sp800(const std::string& key, const char* label, const char* context) {
-  HMAC_CTX* ctx = HMAC_CTX_new();
-  HMAC_Init_ex(ctx, key.data(), key.size(), EVP_sha256(), nullptr);
-  auto be32 = [&](uint32_t v) {
-    uint8_t b[4] = {uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v)};
-    HMAC_Update(ctx, b, 4);
-  };
-  be32(1);
-  HMAC_Update(ctx, reinterpret_cast<const uint8_t*>(label), strlen(label));
-  uint8_t zero = 0;
-  HMAC_Update(ctx, &zero, 1);
-  HMAC_Update(ctx, reinterpret_cast<const uint8_t*>(context), strlen(context));
-  be32(strlen(context) * 8);
-  be32(256);
-  std::string out(32, '\0');
-  unsigned int len = 0;
-  HMAC_Final(ctx, reinterpret_cast<uint8_t*>(&out[0]), &len);
-  HMAC_CTX_free(ctx);
-  return out;
+// Gatekeeper (Samsung legacy HAL module): verifies the credential for
+// fakeUserId(0) = 100000 and returns the auth token the protector key needs.
+// 0 ok, >0 throttled for that many ms, <0 wrong credential or error.
+static int GatekeeperVerify(const std::string& handle, const std::string& gk_password, HardwareAuthToken* out) {
+  void* h = dlopen("/kmlib/hw/gatekeeper.mdfpp.so", RTLD_NOW);
+  if (!h) {
+    say(std::string("error: gatekeeper module: ") + dlerror());
+    return -1000;
+  }
+  auto* module = static_cast<hw_module_t*>(dlsym(h, HAL_MODULE_INFO_SYM_AS_STR));
+  hw_device_t* dev = nullptr;
+  if (!module || !module->methods || module->methods->open(module, HARDWARE_GATEKEEPER, &dev) != 0 || !dev) {
+    say("error: gatekeeper device not opened");
+    return -1000;
+  }
+  auto* gk = reinterpret_cast<gatekeeper_device_t*>(dev);
+  uint8_t* token = nullptr;
+  uint32_t token_len = 0;
+  bool reenroll = false;
+  int rc = gk->verify(gk, 100000, 0, reinterpret_cast<const uint8_t*>(handle.data()), handle.size(),
+                      reinterpret_cast<const uint8_t*>(gk_password.data()), gk_password.size(), &token,
+                      &token_len, &reenroll);
+  if (rc == 0) {
+    lskf::AuthToken at;
+    if (!token || !lskf::ParseAuthToken(token, token_len, &at)) {
+      say("error: gatekeeper auth token has " + std::to_string(token_len) + " bytes");
+      rc = -1000;
+    } else {
+      out->challenge = at.challenge;
+      out->userId = at.user_id;
+      out->authenticatorId = at.authenticator_id;
+      out->authenticatorType = static_cast<HardwareAuthenticatorType>(at.authenticator_type);
+      out->timestamp = at.timestamp_ms;
+      out->mac = hidl_vec<uint8_t>(at.hmac.begin(), at.hmac.end());
+      say("step: gatekeeper accepted the credential");
+    }
+  }
+  free(token);
+  dev->close(dev);
+  return rc;
 }
 
-// Returns 0 unlocked, 3 credential needed or failure.
-static int UnlockUser0Ce() {
-  const std::string spdir = "/data/system_de/0/spblob/";
+static std::string Protector(const std::string& spdir) {
   std::string handle;
-  bool has_pwd = false;
   if (DIR* d = opendir(spdir.c_str())) {
     while (dirent* e = readdir(d)) {
       std::string n = e->d_name;
@@ -586,26 +581,58 @@ static int UnlockUser0Ce() {
     }
     closedir(d);
   }
+  return handle;
+}
+
+// User 0 CE. |credential| null: unlock only when there is no screen lock.
+// 0 unlocked, 3 credential needed or failure, 4 wrong credential, 5 throttled.
+static int UnlockUser0Ce(const std::string* credential) {
+  const std::string spdir = "/data/system_de/0/spblob/";
+  std::string handle = Protector(spdir);
   if (handle.empty()) {
     say("error: no synthetic password blob for user 0");
     return 3;
   }
   struct stat st;
-  has_pwd = stat((spdir + handle + ".pwd").c_str(), &st) == 0;
-  if (has_pwd || stat((spdir + handle + ".weaver").c_str(), &st) == 0) {
-    say("locked: user 0 has a screen lock credential; storage stays encrypted (needs PIN)");
+  if (stat((spdir + handle + ".weaver").c_str(), &st) == 0) {
+    say("error: this protector uses Weaver, which recovery does not support");
+    return 3;
+  }
+  std::string pwd_bytes;
+  lskf::PasswordData pd;
+  const bool has_pwd = ReadFile(spdir + handle + ".pwd", &pwd_bytes);
+  if (has_pwd && !lskf::ParsePasswordData(pwd_bytes, &pd)) {
+    say("error: password data unreadable");
+    return 3;
+  }
+  const bool locked = has_pwd && !pd.password_handle.empty() && pd.credential_type != lskf::kNone;
+  if (locked && !credential) {
+    say(std::string("locked: ") + lskf::KindName(pd.credential_type));
     return 3;
   }
   std::string spblob, secdis;
-  if (!ReadFile(spdir + handle + ".spblob", &spblob) || spblob.size() < 2 + 12 + 16 ||
-      !ReadFile(spdir + handle + ".secdis", &secdis)) {
-    say("error: spblob/secdis unreadable");
+  lskf::SpBlob sb;
+  if (!ReadFile(spdir + handle + ".spblob", &spblob) || !ReadFile(spdir + handle + ".secdis", &secdis) ||
+      !lskf::ParseSpBlob(spblob, &sb)) {
+    say("error: spblob/secdis unreadable or of an unknown format");
     return 3;
   }
-  int version = uint8_t(spblob[0]);
-  if (uint8_t(spblob[1]) != 0 || version < 1 || version > 3) {
-    say("error: spblob version " + std::to_string(version) + " type " + std::to_string(uint8_t(spblob[1])));
+  std::string stretched;
+  if (!lskf::StretchLskf(credential ? *credential : "", locked ? &pd : nullptr, &stretched)) {
+    say("error: scrypt failed");
     return 3;
+  }
+  HardwareAuthToken auth;
+  if (locked) {
+    int rc = GatekeeperVerify(pd.password_handle, lskf::GkPassword(stretched), &auth);
+    if (rc > 0) {
+      say("retry: " + std::to_string(rc));
+      return 5;
+    }
+    if (rc < 0) {
+      say(rc == -1000 ? "error: gatekeeper unavailable" : "wrong: credential rejected");
+      return rc == -1000 ? 3 : 4;
+    }
   }
   // Protector key from keystore2: Domain SELINUX (2), namespace 103 (locksettings).
   Sql sql;
@@ -613,21 +640,17 @@ static int UnlockUser0Ce() {
     say("error: keystore2 database unreadable");
     return 3;
   }
+  const std::string alias = lskf::ProtectorKeyAlias(handle);
   int64_t keyid = 0;
   bool found = false;
   for (auto& r : sql.Table("keyentry")) {
-    if (r.size() < 5 || r[4].type != 2) continue;
-    if (r[4].s == "synthetic_password_" + handle && r[2].i == 2 && r[3].i == 103) {
+    if (r.size() >= 5 && r[4].type == 2 && r[4].s == alias && r[2].i == 2 && r[3].i == 103) {
       keyid = r[0].i;
       found = true;
     }
   }
   if (!found) {
-    for (auto& r : sql.Table("keyentry"))
-      if (r.size() >= 5 && r[4].s.find("synthetic") != std::string::npos)
-        say("info: keyentry id " + std::to_string(r[0].i) + " domain " + std::to_string(r[2].i) +
-            " ns " + std::to_string(r[3].i) + " alias " + r[4].s);
-    say("error: protector key synthetic_password_" + handle + " not in keystore2");
+    say("error: protector key " + alias + " not in keystore2");
     return 3;
   }
   std::string kmblob;
@@ -640,30 +663,21 @@ static int UnlockUser0Ce() {
     }
   }
   if (kmblob.empty()) {
-    say("error: no key blob for keyentry " + std::to_string(keyid));
+    say("error: no key blob for " + alias);
     return 3;
   }
   say("step: protector key found (" + std::to_string(kmblob.size()) + " bytes)");
-
-  std::string iv = spblob.substr(2, 12), ct = spblob.substr(14);
-  std::vector<KeyParameter> params{PAes(), PBlockGcm(), PPadNone(), PBytes(Tag::NONCE, iv), PMac128()};
-  std::string inter;
-  if (!KmDecrypt(kmblob, params, ct, &inter, "synthetic password protector")) return 3;
-
-  std::string token("default-password");
-  token.resize(32, '\0');
-  std::string appId = token + HashWithPrefix("secdiscardable-transform", secdis);
-  std::string k = HashWithPrefix("application-id", appId);
-  k.resize(32);
-  std::string sp;
-  if (!GcmDecrypt(k, inter, &sp)) {
+  std::vector<KeyParameter> params{PAes(), PBlockGcm(), PPadNone(),
+                                   PBytes(Tag::NONCE, sb.keystore_part.substr(0, 12)), PMac128()};
+  std::string inter, sp;
+  if (!KmDecrypt(kmblob, params, sb.keystore_part.substr(12), &inter, "synthetic password protector", auth))
+    return 3;
+  if (!lskf::UnwrapSp(inter, lskf::ProtectorSecretFromSecdiscardable(stretched, secdis), &sp)) {
     say("error: synthetic password does not open");
     return 3;
   }
-  std::string secret = version == 3 ? Sp800(sp, "fbe-key", "android-synthetic-password-personalization-context")
-                                    : HashWithPrefix("fbe-key", sp);
   std::string ce;
-  if (!RetrieveKey("/data/misc/vold/user_keys/ce/0/current", secret, &ce)) return 3;
+  if (!RetrieveKey("/data/misc/vold/user_keys/ce/0/current", lskf::FbeSecret(sb.version, sp), &ce)) return 3;
   return AddKey(ce, "user 0 CE") ? 0 : 3;
 }
 
@@ -682,11 +696,34 @@ int main(int argc, char** argv) {
     say(std::string("probe: metadata key ") + (ok ? "ok" : "FAILED"));
     ok = RetrieveKey("/data/unencrypted/key", "", &key) && AddKey(key, "system DE");
     ok = ok && RetrieveKey("/data/misc/vold/user_keys/de/0", "", &key) && AddKey(key, "user 0 DE");
-    int ce = UnlockUser0Ce();
+    int ce = UnlockUser0Ce(nullptr);
     g_km.clear();
     StopQsee();
     say("probe: DE " + std::string(ok ? "ok" : "FAILED") + ", CE " + (ce == 0 ? "ok" : "FAILED"));
     return ok && ce == 0 ? 0 : 3;
+  }
+  // --unlock: /data is mounted with the device keys; the screen lock
+  // credential comes on stdin (one line; a pattern as digits 1-9).
+  if (argc > 1 && std::string(argv[1]) == "--unlock") {
+    std::string cred;
+    char buf[256];
+    if (fgets(buf, sizeof(buf), stdin)) cred = buf;
+    memset(buf, 0, sizeof(buf));
+    while (!cred.empty() && (cred.back() == '\n' || cred.back() == '\r')) cred.pop_back();
+    if (!IsMounted("/data") || cred.empty()) {
+      say("error: /data not mounted or no credential");
+      return 3;
+    }
+    if (!MountFirmware() || !StartQsee() || !KmInit()) {
+      StopQsee();
+      return 3;
+    }
+    int rc = UnlockUser0Ce(&cred);
+    std::fill(cred.begin(), cred.end(), '\0');
+    g_km.clear();
+    StopQsee();
+    if (rc == 0) say("done: /data decrypted");
+    return rc;
   }
   if (IsMounted("/data")) {
     say("step: /data already mounted");
@@ -711,7 +748,7 @@ int main(int argc, char** argv) {
   std::string key;
   if (!RetrieveKey("/data/unencrypted/key", "", &key) || !AddKey(key, "system DE")) rc = 3;
   if (rc == 0 && (!RetrieveKey("/data/misc/vold/user_keys/de/0", "", &key) || !AddKey(key, "user 0 DE"))) rc = 3;
-  if (rc == 0) rc = UnlockUser0Ce();
+  if (rc == 0) rc = UnlockUser0Ce(nullptr);
   std::fill(key.begin(), key.end(), '\0');
   g_km.clear();
   StopQsee();

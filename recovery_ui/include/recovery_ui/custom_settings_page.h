@@ -1,4 +1,5 @@
 #pragma once
+#include "data_lock.h"
 // Settings page and the hooks that apply settings. Included by recovery.cpp only.
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -84,6 +85,10 @@ inline void SaveLogOnExit() {
   } else if (where == kLogSdcard && ensure_path_mounted("/data") == 0 &&
              access("/data/media/0", W_OK) == 0) {
     dest = "/data/media/0/k4-recovery.log";
+  }
+  if (dest.empty() && where == kLogSdcard && DataLocked()) {
+    LOG(WARNING) << "Could not save the recovery log to internal storage: " << kDataLockedText;
+    return;
   }
   if (dest.empty() || !android::base::WriteStringToFile(log, dest)) {
     LOG(WARNING) << "Could not save the recovery log";

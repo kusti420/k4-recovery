@@ -919,6 +919,7 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
 }
 
 #include "dashboard.inc"
+#include "credential.inc"
 
 // Frame-time statistics, logged at VERBOSE (Settings > Verbose log) every 30
 // frames while something moves: ms spent drawing, ms inside gr_flip (the commit
@@ -1247,6 +1248,12 @@ void ScreenRecoveryUI::draw_screen_locked() {
     return;
   }
 
+  if (cred_open_ && Styled()) {
+    gr_color(0, 0, 0, 255);
+    gr_clear();
+    DrawCredential();
+    return;
+  }
   if (console_open_ && Styled()) {
     // Everything but the console text is the same from frame to frame while
     // it scrolls: keep that background and repaint only the rows over it.
@@ -2133,6 +2140,60 @@ std::unique_ptr<Menu> ScreenRecoveryUI::CreateMenu(const std::vector<std::string
 // Live console over the current page. Touch: upper half scrolls back, lower half
 // forward, the back arrow or the Console button closes. Keys: volume scrolls,
 // power or enter closes.
+// The /data unlock prompt. Touch: the keys of the pad; keys: volume or arrows
+// move the focus, power or enter presses it, digits and backspace type
+// directly, back skips. Needs the styled 1080 x 2400 page; elsewhere it
+// returns false and /data stays locked.
+bool ScreenRecoveryUI::AskCredential(int kind, const std::string& title, const std::string& message,
+                                     const std::string& error, int attempts, std::string* out) {
+  const auto k = kind == 2 ? credential::Kind::kPattern : kind == 1 ? credential::Kind::kPassword
+                                                                    : credential::Kind::kPin;
+  if (!Styled()) return false;
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    cred_pad_ = credential::Pad();
+    cred_pad_.kind = k;
+    cred_title_ = title;
+    cred_msg_ = message;
+    cred_err_ = error;
+    cred_attempts_ = attempts;
+    cred_open_ = true;
+    update_screen_locked();
+  }
+  FlushKeys();
+  credential::Result result = credential::Result::kNone;
+  while (result == credential::Result::kNone) {
+    const InputEvent evt = WaitInputEvent();
+    std::lock_guard<std::mutex> lg(updateMutex);
+    if (evt.type() == EventType::EXTRA) {
+      if (evt.key() == static_cast<int>(KeyError::INTERRUPTED)) result = credential::Result::kSkip;
+      continue;
+    }
+    const size_t typed = cred_pad_.entry.size();
+    if (evt.type() == EventType::TOUCH) {
+      const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
+      result = cred_pad_.Press(cred_pad_.Hit(p.x(), p.y()));
+    } else {
+      const int key = evt.key();
+      if (key == KEY_UP || key == KEY_VOLUMEUP || key == KEY_LEFT) cred_pad_.MoveFocus(-1);
+      else if (key == KEY_DOWN || key == KEY_VOLUMEDOWN || key == KEY_RIGHT) cred_pad_.MoveFocus(1);
+      else if (key == KEY_POWER || key == KEY_ENTER) result = cred_pad_.Press(cred_pad_.focus);
+      else if (key == KEY_BACK || key == KEY_ESC) result = credential::Result::kSkip;
+      else if (key == KEY_BACKSPACE && !cred_pad_.entry.empty()) cred_pad_.entry.pop_back();
+      else if (k != credential::Kind::kPattern && key >= KEY_1 && key <= KEY_0)
+        cred_pad_.entry += key == KEY_0 ? '0' : static_cast<char>('1' + key - KEY_1);
+    }
+    if (cred_pad_.entry.size() > typed) cred_err_.clear();  // typing again clears the last error
+    update_screen_locked();
+  }
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (result == credential::Result::kSubmit) *out = cred_pad_.entry;
+  cred_pad_.Wipe();
+  cred_open_ = false;
+  update_screen_locked();
+  return result == credential::Result::kSubmit;
+}
+
 void ScreenRecoveryUI::ShowConsole(const std::string& path) {
   const std::string live_log = console_log_;
   {
