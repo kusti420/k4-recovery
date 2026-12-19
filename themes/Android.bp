@@ -39,14 +39,14 @@ prebuilt_etc {
     name: "recovery-theme-e-ink-paper",
     recovery: true,
     sub_dir: "recovery-themes/e-ink-paper",
-    srcs: ["e-ink-paper/font.png", "e-ink-paper/theme.conf", "e-ink-paper/title.png"],
+    srcs: ["e-ink-paper/font.png", "e-ink-paper/home.png", "e-ink-paper/home_sel.png", "e-ink-paper/page.png", "e-ink-paper/theme.conf", "e-ink-paper/title.png"],
 }
 
 prebuilt_etc {
     name: "recovery-theme-industrial-hud",
     recovery: true,
     sub_dir: "recovery-themes/industrial-hud",
-    srcs: ["industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/page.png", "industrial-hud/theme.conf"],
+    srcs: ["industrial-hud/big.png", "industrial-hud/font.png", "industrial-hud/home.png", "industrial-hud/home_sel.png", "industrial-hud/page.png", "industrial-hud/theme.conf"],
 }
 
 prebuilt_etc {
