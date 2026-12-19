@@ -478,6 +478,7 @@ inline void RunBackup(Session& s, const std::string& id) {
   }
   auto ui = s.ui();
   ui->SetEnableReboot(false);
+  ui->BeginOperation(RecoveryUI::OperationKind::kTask, "Backup");
   ui->SetProgressType(RecoveryUI::DETERMINATE);
   ui->ShowProgress(1, 0);
   Manifest m{id, {}};
@@ -507,6 +508,7 @@ inline void RunBackup(Session& s, const std::string& id) {
       error = "Cannot write manifest";
     if (fd >= 0) close(fd);
   }
+  ui->EndOperation(error.empty(), error.empty() ? "Backed up" : error);
   ui->SetProgressType(RecoveryUI::EMPTY);
   ui->SetEnableReboot(true);
   close(dir);
@@ -580,6 +582,7 @@ inline void RunRestore(Session& s, const std::string& id) {
   }
   auto ui = s.ui();
   ui->SetEnableReboot(false);
+  ui->BeginOperation(RecoveryUI::OperationKind::kTask, "Restore");
   ui->SetProgressType(RecoveryUI::DETERMINATE);
   ui->ShowProgress(1, 0);
   ui->Print("Restoring %s\n", list.c_str());
@@ -588,6 +591,7 @@ inline void RunRestore(Session& s, const std::string& id) {
       {PartitionSize,
        [](const std::string& p) { return open(Block(p).c_str(), O_RDWR | O_CLOEXEC); }},
       [&](float v) { ui->SetProgress(v); });
+  ui->EndOperation(result.empty(), result.empty() ? "Restored" : result);
   ui->SetProgressType(RecoveryUI::EMPTY);
   ui->SetEnableReboot(true);
   close(dir);

@@ -62,9 +62,9 @@ int main() {
           ui.DrawBackdrop(); ui.DrawPageHeader(true, false); int y = 420; y += ui.DrawPageHeadings(64, y, { "Advanced" });
           for (size_t i = 0; i < items.size(); ++i) { ui.DrawRowThemed(112, y, 856, 144, 0); ui.DrawMenuRow(112, y, 856, 144, items[i], i == 0); y += 152; }
           ui.DrawActivity(); } },
-      { "install", [&] { ui.home.dashboard = false; ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.progress = .42f;
-          ui.last_step_ = "Installing system (2.1 / 6.0 GiB)"; ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false);
-          ui.DrawInstallHero(); ui.DrawActivity(); ui.progressBarType = ScreenRecoveryUI::EMPTY; } },
+      { "install", [&] { ui.home.dashboard = false; ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0); ui.progress = .42f; ui.op_.Progress(static_cast<int>((.42f) * 100));
+          ui.last_step_ = "Installing system (2.1 / 6.0 GiB)"; ui.op_.Step("Installing system (2.1 / 6.0 GiB)"); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false);
+          ui.DrawInstallHero(); ui.DrawActivity(); ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {}; } },
       { "unlock", [&] { ui.home.dashboard = false; ui.cred_open_ = true; ui.cred_title_ = "Unlock data";
           ui.cred_msg_ = "Enter the screen lock PIN"; ui.DrawCredential(); ui.cred_open_ = false; } },
       { "console", [&] { ui.home.dashboard = false; ui.console_open_ = true; ui.console_read_at_ = 0; ui.DrawBackdrop();

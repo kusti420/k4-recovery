@@ -155,7 +155,7 @@ static void SubPage(ScreenRecoveryUI& ui) {
     ui.DrawMenuRow(kPad + x, y, 1080 - (kPad + x) * 2, kItemH, items[i], i == 1);
     y += kItemH + kSpacing;
   }
-  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
   ui.DrawActivity();
 }
 
@@ -185,6 +185,8 @@ static void LiveCheck(ScreenRecoveryUI& ui, const std::string& id, const char* p
   for (const auto& st : states)
     for (int f = 0; f < 24; f += 6) {
       ui.progressBarType = st.bar, ui.current_icon_ = st.icon, ui.progress = st.p, ui.last_step_ = st.step;
+      ui.op_ = {};
+      if (st.bar != ScreenRecoveryUI::EMPTY) ui.op_.Begin(st.icon == ScreenRecoveryUI::ERASING ? operation::Kind::kWipe : operation::Kind::kInstall, "rom.zip", 0), ui.op_.Progress(static_cast<int>(st.p * 100)), ui.op_.Step(st.step);
       frame = frame0 + f;
       ui.spans.clear(); ui.icons.clear();
       no_text = true; Clear(); draw(); no_text = false;
@@ -210,7 +212,7 @@ static void LiveCheck(ScreenRecoveryUI& ui, const std::string& id, const char* p
           if (memcmp(&snap[y * stride + x * 4], &first[y * stride + x * 4], 3)) live[y * 1080 + x] = 1;
     }
   frame = frame0;
-  ui.progressBarType = ScreenRecoveryUI::EMPTY, ui.current_icon_ = ScreenRecoveryUI::EMPTY, ui.progress = .5f;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY, ui.current_icon_ = ScreenRecoveryUI::EMPTY, ui.progress = .5f; ui.op_ = {};
   ui.arbiter_ = {};  // frozen test clock: no hold left over from the states above
   ui.last_step_.clear();
   auto count = [&](const theme::Rect& r) {
@@ -234,7 +236,7 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   CheckGeometry(ui.theme_);
   const theme::Geometry g = theme::HomeGeometry(ui.theme_);
   ui.home.dashboard = true;
-  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
   ui.current_icon_ = ScreenRecoveryUI::EMPTY;
   ui.last_step_.clear();
   ui.console_open_ = false;
@@ -290,9 +292,9 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   Bench(id, "home", [&] { Clear(); ui.DrawDashboard(); });
 
   // Activity: a running step must change the panel (state, %, step, ADB).
-  ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
-  ui.progress = .42f;
-  ui.last_step_ = "Installing system (2.1 / 6.0 GiB)";
+  ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
+  ui.progress = .42f; ui.op_.Progress(static_cast<int>((.42f) * 100));
+  ui.last_step_ = "Installing system (2.1 / 6.0 GiB)"; ui.op_.Step("Installing system (2.1 / 6.0 GiB)");
   corner("home-working", true, [&] { ui.DrawDashboard(); });
   Clear(); ui.DrawDashboard(); CheckCamera("working home");
   if (!Diff(base, Snap(), g.activity)) {
@@ -303,18 +305,18 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
   Bench(id, "anim working", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(false); });
 
   ui.home.dashboard = false;
-  ui.last_step_ = "Verifying update package";
+  ui.last_step_ = "Verifying update package"; ui.op_.Step("Verifying update package");
   Clear(); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
-  ui.last_step_ = "Installing system (2.1 / 6.0 GiB)";
+  ui.last_step_ = "Installing system (2.1 / 6.0 GiB)"; ui.op_.Step("Installing system (2.1 / 6.0 GiB)");
   corner("install", false, [&] { ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
   Bench(id, "install", [&] { Clear(); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity(); });
   CheckCamera("install");
   Save(out, id, "install");
-  ui.progressBarType = ScreenRecoveryUI::INDETERMINATE;
+  ui.progressBarType = ScreenRecoveryUI::INDETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
   Clear(); ui.DrawBackdrop(); ui.page_name_ = "Install"; ui.DrawPageHeader(false, false); ui.DrawInstallHero(); ui.DrawActivity();
   Bench(id, "anim spinner", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(true); });
 
-  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
   corner("page", false, [&] { SubPage(ui); });
   Bench(id, "sub page", [&] { Clear(); SubPage(ui); });
   CheckCamera("sub page");
@@ -331,13 +333,13 @@ static void RunTheme(ScreenRecoveryUI& ui, const std::string& dir, const std::st
 
   // Home while a push or an unknown-length task pulses.
   ui.home.dashboard = true;
-  ui.progressBarType = ScreenRecoveryUI::INDETERMINATE;
+  ui.progressBarType = ScreenRecoveryUI::INDETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
   corner("home-pulse", true, [&] { ui.DrawDashboard(); });
   Clear(); ui.DrawDashboard();
   Bench(id, "anim pulse", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(false); });
   CheckCamera("pulse");
   Save(out, id, "home-pulse");
-  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
   Clear(); ui.DrawDashboard();
   Bench(id, "anim idle", [&] { ui.anim_poll_at_ = 1e9; ui.DrawAnimationFrame(false); });
 }
@@ -368,7 +370,7 @@ static int DumpHome(const std::string& id, const char* png) {
   if (!LoadThemeHost(ui, id == "default" ? "themes/default" : "themes/" + id, id)) return 1;
   ui.home.dashboard = true;
   ui.home.sel = 0;
-  ui.progressBarType = ScreenRecoveryUI::EMPTY;
+  ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
   ui.console_log_ = "tests/custom/fakeroot/console.log";
   Clear();
   ui.DrawDashboard();

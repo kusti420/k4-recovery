@@ -731,6 +731,10 @@ InstallResult InstallPackage(Package* package, const std::string_view package_id
                              bool should_wipe_cache, int retry_count, Device* device) {
   auto ui = device->GetUI();
   auto start = std::chrono::system_clock::now();
+  {
+    const std::string id(package_id);
+    ui->BeginOperation(RecoveryUI::OperationKind::kInstall, id.substr(id.find_last_of('/') + 1));
+  }
 
   int start_temperature = GetMaxValueFromThermalZone();
   int max_temperature = start_temperature;
@@ -775,6 +779,7 @@ InstallResult InstallPackage(Package* package, const std::string_view package_id
     done.name = id.substr(id.find_last_of('/') + 1);
     done.message = result == INSTALL_SUCCESS ? "" : "status " + std::to_string(result);
     sideload_status::Write(done);
+    ui->EndOperation(result == INSTALL_SUCCESS, result == INSTALL_SUCCESS ? "Install complete" : done.message);
   }
 
   bool has_cache = volume_for_mount_point("/cache") != nullptr;

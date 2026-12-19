@@ -340,6 +340,7 @@ class Page {
       return {};
     }
     ui_->SetEnableReboot(false);
+    ui_->BeginOperation(RecoveryUI::OperationKind::kTask, what);
     ui_->SetProgressType(RecoveryUI::DETERMINATE);
     ui_->ShowProgress(1, 0);
     std::string why;
@@ -349,6 +350,7 @@ class Page {
       auto p = [&](uint64_t d) { ui_->SetProgress(total ? float(d) / total : 1.f); };
       why = move ? MoveTree(from, to, n, &done, p) : CopyTree(from, to, n, &done, p);
     }
+    ui_->EndOperation(why.empty(), why);
     ui_->SetProgressType(RecoveryUI::EMPTY);
     ui_->SetEnableReboot(true);
     close(to);

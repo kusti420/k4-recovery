@@ -341,9 +341,11 @@ static InstallResult InstallLocal(Device* device) {
   }
   ui->SetEnableReboot(false);
   ui->Print("Writing %s. This cannot be cancelled. Do not power off.\n", image_target.label);
+  ui->BeginOperation(RecoveryUI::OperationKind::kTask, image_target.label);
   ui->SetProgressType(RecoveryUI::DETERMINATE);
   ui->ShowProgress(1, 0);
   bool ok = custom::flash(input.get(), output.get(), capacity, [ui](float p) { ui->SetProgress(p); });
+  ui->EndOperation(ok, ok ? "Image verified" : "Write failed");
   ui->SetProgressType(RecoveryUI::EMPTY);
   ui->SetEnableReboot(true);
   if (ok) {

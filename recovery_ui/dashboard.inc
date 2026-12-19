@@ -363,8 +363,12 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
   // One owner for the panel (custom::PanelArbiter): its state changes only
   // when the owner or the owner's own state changes, never per pushed file.
   using Arb = custom::PanelArbiter;
-  const bool failed = side.state == "Failed" || current_icon_ == ERROR;
-  const bool install = side.state == "Done" || progressBarType != EMPTY;
+  // The running operation is the machine's (operation.h), fed by the code
+  // that runs it: no state is guessed from the percent or from files here.
+  op_.Tick(now());
+  const auto phase = op_.phase();
+  const bool failed = phase == operation::Phase::kFailed || side.state == "Failed" || current_icon_ == ERROR;
+  const bool install = phase == operation::Phase::kRunning || phase == operation::Phase::kDone;
   bool active[5]{};
   active[Arb::kError] = failed;
   active[Arb::kTask] = install || (!task.state.empty() && !raw);
@@ -376,9 +380,11 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
   Activity a;
   switch (pick.owner) {
     case Arb::kError:
-      if (side.state == "Failed") {
-        a.label = "Install failed";
+      if (side.state == "Failed" || phase == operation::Phase::kFailed) {
+        const bool from_side = side.state == "Failed";
+        a.label = !from_side && op_.kind() != operation::Kind::kInstall ? op_.detail() : "Install failed";
         a.detail = !first_error_.empty() ? first_error_
+                   : !from_side ? op_.name()
                    : !side.message.empty() ? side.name + ": " + side.message : side.name;
       } else {
         a.label = "Error";
@@ -389,21 +395,19 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
       a.state = 3;
       break;
     case Arb::kTask:
-      if (side.state == "Done") {
-        a.label = "Install complete";
-        a.detail = side.name;
+      if (phase == operation::Phase::kDone) {
+        a.label = op_.kind() == operation::Kind::kInstall ? "Install complete" : op_.detail();
+        a.detail = op_.name();
         a.percent = 100;
         a.show_percent = true;
         a.state = 2;
-      } else if (progressBarType != EMPTY) {
-        a.label = current_icon_ == ERASING ? "Wiping" : "Working";
-        a.detail = last_step_.empty() ? "Recovery operation" : last_step_;
+      } else if (phase == operation::Phase::kRunning) {
+        a.label = op_.kind() == operation::Kind::kWipe ? "Wiping" : "Working";
+        a.detail = op_.step().empty() ? "Recovery operation" : op_.step();
         a.state = 1;
-        if (progressBarType == DETERMINATE) {
-          a.percent = std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100);
+        if (progressBarType == DETERMINATE || op_.percent() > 0) {
+          a.percent = op_.percent();  // rises only, under 100 until the result
           a.show_percent = true;
-          // Finished: the last step text would be stale now.
-          if (a.percent >= 100) a.state = 2, a.label = "Done", a.detail = "Complete";
         } else {
           a.pulse = true;
         }
@@ -413,7 +417,7 @@ ScreenRecoveryUI::Activity ScreenRecoveryUI::ComputeActivity() {
                    std::to_string(task.total / 1048576) + " MiB";
         a.percent = task.percent;
         a.show_percent = true;
-        a.state = task.percent >= 100 || task.state == "Done" ? 2 : 1;
+        a.state = task.state == "Done" ? 2 : 1;  // its writer says Done; a percent is no result
       } else {
         a.label = "Done";  // held for a moment after the task file went away
         a.state = 2;
@@ -600,9 +604,8 @@ void ScreenRecoveryUI::DrawHeroRing() {
   const theme::Theme& th = theme_;
   const int cx = hero_cx_, cy = hero_cy_, R = hero_r_;
   const bool determinate = progressBarType == DETERMINATE;
-  const int percent =
-      determinate ? std::clamp(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100), 0, 100)
-                  : 0;
+  // The operation's percent (rises only; 100 only with the result), not the raw scope.
+  const int percent = determinate || op_.percent() > 0 ? op_.percent() : 0;
   const bool error = current_icon_ == ERROR;
   const Rgb tint = error ? th.danger : percent >= 100 ? th.ok : th.accent;
   const Rgb off = th.hero_off, lit_from = th.is_default() ? Rgb{ 255, 170, 110 } : th.accent2;
@@ -660,8 +663,7 @@ void ScreenRecoveryUI::DrawInstallHero() {
   if (!theme_.is_default()) return DrawInstallThemed();
   DrawHeroRing();
   const int cx = 540, below = 1080 + 300;
-  const bool done = progressBarType == DETERMINATE &&
-                    (progressScopeStart + progress * progressScopeSize) * 100 >= 100;
+  const bool done = op_.phase() == operation::Phase::kDone;
   std::string step = done ? "Complete" : last_step_.empty() ? "Recovery operation" : last_step_;
   step = step.substr(0, 900 / std::max(1, char_width_));
   gr_color(220, 214, 212, 255);
