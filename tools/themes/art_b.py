@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Baked scenes for seven concept themes (07-13): dashboard-gauges,
-single-column-list, card-stack, minimal-mono, neon-synthwave, dot-matrix,
+"""Baked scenes for six concept themes (07-13): dashboard-gauges,
+single-column-list, card-stack, minimal-mono, dot-matrix,
 ios-sheets. Each scene is drawn as SVG at the layout's own rectangles (from
 the C++ table, via build.geometry) and rendered with rsvg-convert, so it
 matches the concept drawings type for type. The phone only blits the result
@@ -182,56 +182,6 @@ def minimal_mono(geo, sel, page):
     return o
 
 
-# ---------------------------------------------------------------- 11 synthwave
-def neon_synthwave(geo, sel, page):
-    defs = ('<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0221"/>'
-            '<stop offset="1" stop-color="#2a0845"/></linearGradient>'
-            '<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd319"/>'
-            '<stop offset=".55" stop-color="#ff6c11"/><stop offset="1" stop-color="#ff2bd6"/></linearGradient>'
-            '<filter id="gl" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="8"/></filter>'
-            '<filter id="big" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter></defs>')
-    o = [defs, R(0, 0, W, H, 'url(#g)')]
-    title = lambda y, sz: [f'<g filter="url(#gl)">{T(540, y, "RECOVERY", "#ff2bd6", sz, 900, "middle", ls=10)}</g>',
-                           T(540, y, 'RECOVERY', '#ffd6f6', sz, 900, 'middle', ls=10)]
-    if page:
-        return o + [f'<g filter="url(#gl)">{T(176, 300, "RECOVERY", "#ff2bd6", 80, 900, ls=8)}</g>',
-                    T(176, 300, 'RECOVERY', '#ffd6f6', 80, 900, ls=8),
-                    T(180, 352, 'A52SXQ ◆ GALAXY A52S 5G', '#2de2e6', 28, 600, ls=4),
-                    L(52, 396, 1028, 396, '#ff2bd6', 2, .6)]
-    o += title(260, 110) + [T(540, 330, 'A52SXQ ◆ GALAXY A52S 5G', '#2de2e6', 36, 600, 'middle', ls=4)]
-    # Sun: pure art, nothing drawn on it.
-    cx, cy, r = 540, 640, 230
-    o += [C(cx, cy, r + 10, '#ff2bd6', None).replace('/>', ' opacity=".55" filter="url(#big)"/>'),
-          C(cx, cy, r, 'url(#sun)')]
-    for k in range(6):
-        o.append(R(cx - r, cy + 20 + k * 36, 2 * r, 6 + k * 3, '#1a0533'))
-    # Activity panel area (geo activity) stays clean; horizon grid below it.
-    ax, ay, aw, ah = geo['activity']
-    hz = ay + ah + 20
-    o.append(L(0, hz, W, hz, '#2de2e6', 3, .9))
-    gb = geo['items'][0][1] - 30
-    for k in range(13):
-        o.append(L(540 + (k - 6) * 30, hz, 540 + (k - 6) * 260, gb, '#ff2bd6', 2, .45))
-    yy, step = hz, 14
-    while yy < gb:
-        o.append(L(0, yy, W, yy, '#ff2bd6', 2, .45))
-        yy += step
-        step *= 1.45
-    for i, a in enumerate(A):
-        x, y, w, h = geo['items'][i]
-        if sel:
-            o += [f'<g filter="url(#gl)">{R(x + 4, y + 4, w - 8, h - 8, "none", 20, "#ff2bd6", 6)}</g>',
-                  R(x + 3, y + 3, w - 6, h - 6, '#3a0b5e', 20, '#ff2bd6', 3),
-                  T(x + w / 2, y + h / 2 + 15, a.upper(), '#ffd6f6', 42, 800, 'middle', ls=3)]
-        else:
-            o += [R(x + 3, y + 3, w - 6, h - 6, '#14042b', 20, '#2de2e6', 3),
-                  T(x + w / 2, y + h / 2 + 15, a.upper(), '#2de2e6', 42, 700, 'middle', ls=3)]
-    x, y, w, h = geo['console']
-    o += [R(x + 3, y + 3, w - 6, h - 6, '#14042b', 20, '#ff2bd6', 3),
-          T(x + w / 2, y + h / 2 + 15, 'CONSOLE  ▸', '#ff2bd6', 40, 700, 'middle', ls=3)]
-    return o
-
-
 # ---------------------------------------------------------------- 12 dot matrix
 def dot_text(x, y, text, cell, c='#fff', font='DejaVu Sans Mono:bold', px=11):
     """Text as an LED matrix: render small, then one dot per lit pixel."""
@@ -298,7 +248,7 @@ def ios_sheets(geo, sel, page):
 
 SCENES = {
     'dashboard-gauges': dashboard_gauges, 'single-column-list': single_column_list, 'card-stack': card_stack,
-    'minimal-mono': minimal_mono, 'neon-synthwave': neon_synthwave, 'dot-matrix': dot_matrix, 'ios-sheets': ios_sheets,
+    'minimal-mono': minimal_mono, 'dot-matrix': dot_matrix, 'ios-sheets': ios_sheets,
 }
 
 

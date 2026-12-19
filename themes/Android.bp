@@ -42,12 +42,6 @@ prebuilt_etc {
     srcs: ["e-ink-paper/font.png", "e-ink-paper/theme.conf", "e-ink-paper/title.png"],
 }
 
-prebuilt_etc {
-    name: "recovery-theme-glassmorphism",
-    recovery: true,
-    sub_dir: "recovery-themes/glassmorphism",
-    srcs: ["glassmorphism/font.png", "glassmorphism/home.png", "glassmorphism/home_sel.png", "glassmorphism/page.png", "glassmorphism/theme.conf"],
-}
 
 prebuilt_etc {
     name: "recovery-theme-industrial-hud",
@@ -77,12 +71,6 @@ prebuilt_etc {
     srcs: ["minimal-mono/font.png", "minimal-mono/home.png", "minimal-mono/home_sel.png", "minimal-mono/page.png", "minimal-mono/theme.conf"],
 }
 
-prebuilt_etc {
-    name: "recovery-theme-neon-synthwave",
-    recovery: true,
-    sub_dir: "recovery-themes/neon-synthwave",
-    srcs: ["neon-synthwave/font.png", "neon-synthwave/home.png", "neon-synthwave/home_sel.png", "neon-synthwave/page.png", "neon-synthwave/theme.conf"],
-}
 
 prebuilt_etc {
     name: "recovery-theme-oneui-native",
@@ -149,12 +137,10 @@ phony {
         "recovery-theme-dashboard-gauges",
         "recovery-theme-dot-matrix",
         "recovery-theme-e-ink-paper",
-        "recovery-theme-glassmorphism",
         "recovery-theme-industrial-hud",
         "recovery-theme-ios-sheets",
         "recovery-theme-material-you-pills",
         "recovery-theme-minimal-mono",
-        "recovery-theme-neon-synthwave",
         "recovery-theme-oneui-native",
         "recovery-theme-radial-menu",
         "recovery-theme-retro-crt",

@@ -5,8 +5,8 @@ theme has the same actions, reachable by touch and by keys, the same Activity
 information (state, percent, current step, ADB, console), and keeps the camera
 hole clear.
 
-There are 21 themes. **Default** is the original design. It is built in and
-needs no files. The other 20 are in `themes/<id>/`.
+There are 19 themes. **Default** is the original design. It is built in and
+needs no files. The other 18 are in `themes/<id>/`.
 
 ## Pick a theme on the phone
 
@@ -107,7 +107,7 @@ from your palette, not taken from the default theme.
 | `highlight` | thin light line on card tops (default theme) | on |
 | `fish` | the animated fish in the status bar | on |
 | `big_dots` | the big percent on the install page is made of round dots | off |
-| `activity_image` | the Activity panel body comes from the backdrop image, for glass and other baked looks | off |
+| `activity_image` | the Activity panel body comes from the backdrop image, for baked looks | off |
 
 ### Typography
 
@@ -244,7 +244,7 @@ It also rewrites `themes/Android.bp`.
 | `art.font_cell` | force the glyph width |
 | `art.title`, `art.title_size`, `art.title_font`, `art.title_weight` (`bold` or `regular`), `art.title_color`, `art.title_align` (`left` or `center`), `art.title_y`, `art.title_effect = glow` | `title.png`, a 1080x240 strip on `bg` |
 | `art.subtitle`, `art.subtitle_size`, `art.subtitle_font`, `art.subtitle_color` | second line of the title |
-| `art.scene` = `glass`, `synthwave`, `crt`, `brutalist`, `stack` or `hud` | `home.png`, `home_sel.png`, `page.png`, with the actions drawn at the layout's rectangles |
+| `art.scene` = `crt`, `brutalist`, `stack` or `hud` | `home.png`, `home_sel.png`, `page.png`, with the actions drawn at the layout's rectangles |
 | `art.label_font`, `art.label_size`, `art.label_weight`, `art.label_case` (`upper` or `lower`) | action labels in a scene |
 
 The builder gets the rectangles from the same C++ table the phone uses (it
@@ -350,21 +350,19 @@ THEMES_OUT=/tmp/out tests/custom/run.sh
 Look at `/tmp/out/deep-blue/*.png`, then push the folder to
 `/cache/recovery/themes/deep-blue/` and pick it.
 
-## The 20 bundled themes
+## The 18 bundled themes
 
 | id | layout / Activity / install | made from |
 |---|---|---|
 | `terminal-cli` | terminal / console-tail / big | font + title |
 | `material-you-pills` | grid / card / ring | font + title |
 | `brutalist-type` | single-list / slab / big | scene `brutalist` |
-| `glassmorphism` | grid / card on glass / ring | scene `glass` |
 | `retro-crt` | terminal / slab / big | scene `crt` |
 | `timeline-stepper` | timeline / card / steps | font + title |
 | `dashboard-gauges` | 4-column grid / ring / ring | font + title |
 | `single-column-list` | single-list / statusbar / ring | font |
 | `card-stack` | card-stack / card / ring | scene `stack` |
 | `minimal-mono` | single-list / statusbar / big | font + title |
-| `neon-synthwave` | grid / ring on the sun / big | scene `synthwave` |
 | `dot-matrix` | grid / slab / big with dots | dot font + title |
 | `ios-sheets` | sheets / card / sheet | font + title |
 | `bottom-sheet-activity` | 3-column grid / sheet / ring | font + title |

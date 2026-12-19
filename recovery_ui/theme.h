@@ -92,7 +92,7 @@ struct Theme {
   Rgb act{ 40, 30, 30 }, act2{ 20, 17, 19 }, track{ 22, 16, 16 }, track2{ 48, 34, 32 };
   int radius = 28, act_radius = 40, rim_width = 1;
   bool shadow = true, glow = true, fish = true, highlight = true;
-  // Activity panel body comes from the backdrop image (glass and other baked looks).
+  // Activity panel body comes from the backdrop image (baked looks).
   bool activity_image = false;
   bool big_dots = false;  // big type as LED dots instead of blocks
   // Install ring colours: disc, inner disc, unlit bead.

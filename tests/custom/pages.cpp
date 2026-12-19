@@ -204,7 +204,7 @@ int main(int argc, char** argv) {
       {"startup-decrypt", {"Install update"}, {"Apply from ADB", "Choose from SD card"}, {}, 0, false, -1, "tests/custom/fakeroot/decrypt", false, true},
       {"advanced", {"Advanced"}, {"Settings", "Enter fastboot", "Activity logs", "Run graphics test", "Run locale test", "Enter rescue", "Power off"}},
       {"settings", {"Settings"}, {"Theme             Brutalist", "Clock             24 hour", "Brightness        80 %", "ADB               Off (running)", "Vibrate           On"}, {}, 2},
-      {"theme-picker", {"Theme", "Highlight to preview. Tap again or press power to keep."}, {"Default", "Brutalist", "Glassmorphism", "Terminal CLI", "Retro CRT"}, {}, 1},
+      {"theme-picker", {"Theme", "Highlight to preview. Tap again or press power to keep."}, {"Default", "Brutalist", "Material You", "Terminal CLI", "Retro CRT"}, {}, 1},
       {"reboot", {"Reboot"}, {"Reboot system now", "Recovery", "Bootloader", "Power off"}},
       {"back-selected", {"Reboot"}, {"Reboot system now", "Recovery"}, {}, -1},
       {"logs", {}, {}, {"[    0.000] Starting recovery", "[    0.120] locale is [en-US]", "[    1.402] mounted /metadata", "...", "Left: prev | Center: close | Right: next  42%"}},
