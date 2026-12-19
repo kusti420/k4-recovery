@@ -66,17 +66,27 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   ui.DrawPageHeader(menu, menu && p.selection == -1);
   // x = margin_width_ (at least 40) + kMenuIndent, as on the phone.
   int y = kPageTop, x = 40 + 24;
-  if (!menu && p.progress < 0) ui.DrawCard(24, y - 16, 1032, kActivityTop - y - 8, 0);
   // Headers wrap like DrawWrappedTextLines: (width - 2x) / char width columns.
   // Menu headers use the menu font (MenuDrawFunctions::DrawWrappedTextLines).
   const size_t hcols = (1080 - x * 2) / ui.menu_char_width_;
   if (!ui.theme_.is_default() && !p.headers.empty()) {
     y += ui.DrawPageHeadings(x, y, p.headers);
   } else {
+    // As MenuDrawFunctions::DrawWrappedTextLines: break at the last space.
     for (auto& h : p.headers)
-      for (size_t at = 0; at < h.size(); at += hcols) {
+      for (size_t at = 0; at < h.size();) {
+        std::string sub = h.substr(at, hcols + 1);
+        if (sub.size() <= hcols) {
+          at += sub.size();
+        } else if (const size_t sp = sub.find_last_of(' '); sp != std::string::npos) {
+          sub.resize(sp);
+          at += sp + 1;
+        } else {
+          sub.resize(hcols);
+          at += hcols;
+        }
         gr_color(0xff, 0x71, 0x4a, 255);
-        ui.MenuText(x, y + kPad / 2, h.substr(at, hcols), false);
+        ui.MenuText(x, y + kPad / 2, sub, false);
         y += kCharH + kPad;
       }
   }
@@ -105,6 +115,20 @@ void draw(ScreenRecoveryUI& ui, const Page& p) {
   const size_t tcols = (1080 - 2 * 56) / ui.char_width_;  // text_cols_
   for (auto& l : p.log)
     for (size_t at = 0; at < l.size(); at += tcols) rows.push_back(l.substr(at, tcols));
+  if (!menu && p.progress < 0 && !rows.empty()) {
+    // As draw_menu_and_text_buffer_locked: a card sized to the log, from the top.
+    const size_t fit = std::max(1, (kActivityTop - 8 - y - 48) / kCharH);
+    if (rows.size() > fit) rows.erase(rows.begin(), rows.end() - fit);
+    ui.DrawCard(24, y - 16, 1032, static_cast<int>(rows.size()) * kCharH + 48, 0);
+    int ly = y + 8;
+    for (auto& r : rows) {
+      if (ui.theme_.is_default()) gr_color(196, 196, 196, 255);
+      else gr_color(ui.theme_.text.r, ui.theme_.text.g, ui.theme_.text.b, 255);
+      ui.DrawTextLine(56, ly, r, false);
+      ly += kCharH;
+    }
+    rows.clear();
+  }
   for (auto it = rows.rbegin(); it != rows.rend() && ty >= y; ++it, ty -= kCharH)
   {
     if (ui.theme_.is_default()) gr_color(196, 196, 196, 255);

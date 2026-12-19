@@ -1321,7 +1321,6 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     DrawBackdrop();
     DrawPageHeader(menu_ && !menu_->IsMain(), menu_ && menu_->selection() == -1);
     y = kPageTop;
-    if (!menu_) DrawCard(24, y - 16, ScreenWidth() - 48, bottom - y - 8, 0);
   } else if (menu_) {
     auto& logo = fastbootd_logo_enabled_ ? fastbootd_logo_ : lineage_logo_;
     auto logo_width = gr_get_width(logo.get());
@@ -1366,6 +1365,24 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   SetColor(UIElement::LOG);
   int row = text_row_;
   size_t count = 0;
+  if (Styled() && !menu_) {
+    // Text page (install log, error): a card sized to the log, read from the
+    // top, newest line last; older lines drop off the top when it is full.
+    std::vector<const char*> rows;
+    const int fit = std::max(1, (bottom - 8 - y - 48) / std::max(1, char_height_));
+    for (int r = text_row_; static_cast<int>(rows.size()) < fit && count < text_rows_; ++count) {
+      rows.push_back(text_[r]);
+      if (--r < 0) r = text_rows_ - 1;
+    }
+    while (!rows.empty() && !rows.back()[0]) rows.pop_back();  // unused rows above the log
+    if (rows.empty()) return;
+    const int h = static_cast<int>(rows.size()) * char_height_ + 48;
+    DrawCard(24, y - 16, ScreenWidth() - 48, h, 0);
+    SetColor(UIElement::LOG);
+    int ty = y + 8;
+    for (auto it = rows.rbegin(); it != rows.rend(); ++it, ty += char_height_) DrawTextLine(56, ty, *it, false);
+    return;
+  }
   // Styled pages: the log sits inside the card, clear of its edges.
   const int log_x = Styled() ? std::max(margin_width_, 56) : margin_width_;
   const int log_bottom = Styled() && !menu_ ? bottom - 48 : bottom - margin_height_;

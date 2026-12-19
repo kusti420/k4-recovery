@@ -914,6 +914,7 @@ int ScreenRecoveryUI::DrawPageHeadings(int x, int y, const std::vector<std::stri
 std::string ScreenRecoveryUI::PageNameOf(const std::vector<std::string>& headers) {
   if (headers.empty()) return {};
   std::string h = headers[0];
+  if (h.rfind("Choose a package", 0) == 0) return "Install";  // the package picker
   if (const size_t dash = h.find("  -  "); dash != std::string::npos) h = h.substr(0, dash);
   // "Mount / unmount" reads as "Mount" in a headline.
   if (const size_t sl = h.find(" / "); sl != std::string::npos && h.size() > 12) h = h.substr(0, sl);

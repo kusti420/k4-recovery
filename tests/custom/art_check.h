@@ -124,6 +124,15 @@ inline std::vector<Hit> Check(cairo_surface_t* bare, const std::vector<ScreenRec
       if (!apart && dx > 0 && dx < 8 && std::abs(a.y - c.y) < 4 * a.h)
         out.push_back({ "grid", "column " + a.text + " / " + c.text, InkBox(c) });
     }
+  // Left column of the page: text that starts near the left edge shares one x
+  // (within 2 px) with every other such line, whatever its font.
+  for (size_t i = 0; i < spans.size(); ++i)
+    for (size_t j = i + 1; j < spans.size(); ++j) {
+      const auto &a = spans[i], &c = spans[j];
+      if (Blank(a.text) || Blank(c.text) || a.x > 200 || c.x > 200 || a.y < 400 || c.y < 400 || a.y >= 1990 || c.y >= 1990) continue;  // page body only
+      const int dx = std::abs(a.x - c.x);
+      if (dx > 2 && dx < 16) out.push_back({ "align", "left edge " + a.text + " / " + c.text, InkBox(c) });
+    }
   return out;
 }
 
@@ -174,7 +183,7 @@ inline void Report(cairo_surface_t* full, const std::vector<Hit>& h, const std::
 inline long Total(const char* kind) { auto it = hits.find(kind); return it == hits.end() ? 0 : it->second; }
 
 inline void Summary() {
-  printf("art check: %ld frames; decor %ld, contrast %ld, clip %ld, edge %ld, grid %ld, baseline %ld\n", frames, Total("decor"),
-         Total("contrast"), Total("clip"), Total("edge"), Total("grid"), Total("baseline"));
+  printf("art check: %ld frames; decor %ld, contrast %ld, clip %ld, edge %ld, grid %ld, baseline %ld, align %ld\n", frames, Total("decor"),
+         Total("contrast"), Total("clip"), Total("edge"), Total("grid"), Total("baseline"), Total("align"));
 }
 }  // namespace art
