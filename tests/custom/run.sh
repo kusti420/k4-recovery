@@ -150,16 +150,23 @@ echo "PASS replayed installs: no visible attribute flips back and forth (planted
 # running state before the reboot. 52de877b's fuse server wrote "Receiving" for a
 # local package on every read, after install.cpp's "Done" too: two writers of one
 # status file, the slab flipped white/orange at the end (the owner's report). The
-# planted trace has that writer and must leave Done; the storage trace must not.
+# control trace starts a second install after Done, so it must leave Done (the
+# check can see leaving); the storage, fuse-tail and late-fuse traces must not.
 leaves_done() { REPLAY_DEBUG=1 "$work/replay" "$1" -- brutalist-type 2>&1 |
   awk '$2 == 2 && /Install complete/ {done = 1} done && /^ *[0-9]/ && $2 == 1 {bad = 1} END {exit bad ? 0 : 1}'; }
-if leaves_done tests/custom/traces/storage-tail.trace || ! leaves_done tests/custom/traces/plant-fuse-tail.trace; then
+if leaves_done tests/custom/traces/storage-tail.trace || leaves_done tests/custom/traces/fuse-tail.trace ||
+   leaves_done tests/custom/traces/late-fuse.trace || ! leaves_done tests/custom/traces/control-next-install.trace; then
   echo "FAIL storage install: the panel leaves Done before the reboot (or the check cannot see it)" >&2; exit 1; fi
 grep -q 'if (!fd->provider->ReportsReceiving()) return;' fuse_sideload/fuse_sideload.cpp &&
   [ "$(grep -l 'ReportsReceiving() const override { return true; }' fuse_sideload/include/*.h minadbd/*.h)" = minadbd/fuse_adb_provider.h ] &&
   ! grep -q 'sideload_status::Write' install/install.cpp || {
   echo "FAIL sideload status: a second writer (a local fuse package, or install.cpp's result)" >&2; exit 1; }
 echo "PASS storage install: Done stays until the reboot; the sideload status file has one writer at a time"
+# adb sideload: the replay clears the transfer status when a result arrives
+# because adb_install.cpp does; if the code stops doing it, the model lies.
+grep -q 'if (sideload_round.installed) sideload_status::Clear();' install/adb_install.cpp &&
+  grep -q 's.state == "Receiving" && !sideload_round.installed' install/adb_install.cpp || {
+  echo "FAIL adb sideload: the transfer status outlives the install (Receiving replaces the result)" >&2; exit 1; }
 # One writer per state file the screen reads (writers.py): a second process
 # writing the same status (fuse_sideload's "Receiving" over install.cpp's
 # "Done") is a flicker no frame test sees. Allowlist only with a reason.

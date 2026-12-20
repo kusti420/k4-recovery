@@ -7,7 +7,8 @@
 // explicit lifecycle events, the machine only moves forward, and the panel
 // renders the machine:
 //   Begin (install.cpp, the wipes) -> Running -> End(result) -> Done | Failed
-//   -> after the hold, Idle. A new Begin starts the next operation.
+//   The result stays until a new Begin starts the next operation: a failed
+//   install's error must not fade to "Ready" while the person reads it.
 // Progress shown is monotonic within an operation and stays under 100 until
 // the result; Step and Progress outside Running, a second Begin while
 // Running and an End without Running are rejected.
@@ -21,8 +22,6 @@ enum class Kind { kNone, kInstall, kWipe, kTask };
 
 class Machine {
  public:
-  static constexpr double kHold = 3.0;  // Done / Failed stay this long before Idle
-
   bool Begin(Kind kind, const std::string& name, double t) {
     if (phase_ == Phase::kRunning) return false;
     phase_ = Phase::kRunning, kind_ = kind, name_ = name, step_.clear(), detail_.clear();
@@ -48,10 +47,8 @@ class Machine {
     detail_ = detail, since_ = t;
     return true;
   }
-  // Done / Failed -> Idle after the hold. The only way back to Idle.
-  void Tick(double t) {
-    if ((phase_ == Phase::kDone || phase_ == Phase::kFailed) && t - since_ >= kHold) phase_ = Phase::kIdle;
-  }
+  // Time alone never changes the phase (a result fading to Ready was a lost result).
+  void Tick(double) {}
   Phase phase() const { return phase_; }
   Kind kind() const { return kind_; }
   int percent() const { return percent_; }

@@ -31,6 +31,12 @@ ALLOW = {
     "/tmp/automount.status": (frozenset({"recovery.cpp", "data_decrypt.cpp"}),
                               "sequential in the one recovery process: automount (recovery.cpp) runs the decrypt "
                               "step (data_decrypt.cpp) and waits for it; never two at once"),
+    "/tmp/sideload.progress": (frozenset({"fuse_sideload.cpp", "adb_install.cpp", "install.cpp"}),
+                               "one adb sideload session: adb_install.cpp writes Waiting before the PC sends and "
+                               "Failed/clears after; its fuse server writes Receiving only while serving a REMOTE "
+                               "package (ReportsReceiving); install.cpp only removes an old Done/Failed before a new "
+                               "install. Results live in the operation machine, not this file (2026-12-20: the "
+                               "storage-install Receiving and install.cpp's Done fought over it)"),
 }
 WRITE = re.compile(r"WriteStringToFile|O_WRONLY|O_RDWR|O_CREAT|fopen\s*\([^)]*\"[wa]|ofstream|\brename\s*\(|"
                    r"\bunlink\s*\(|\bremove\s*\(|open\([^)]*['\"][wa]['\"]|write_text|write_bytes|[\"']push[\"']|\bmv\s|echo[^;]*>")

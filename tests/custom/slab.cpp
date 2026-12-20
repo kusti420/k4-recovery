@@ -27,10 +27,8 @@ static void MachineRules() {
   EXPECT(m.End(true, "ok", 2) && m.phase() == Phase::kDone && m.percent() == 100);
   EXPECT(!m.End(false, "late", 3) && m.phase() == Phase::kDone);     // Done -> Failed rejected
   EXPECT(!m.Progress(10) && !m.Step("late") && m.percent() == 100);  // Done -> Running rejected
-  m.Tick(2 + Machine::kHold - .1);
-  EXPECT(m.phase() == Phase::kDone);
-  m.Tick(2 + Machine::kHold);
-  EXPECT(m.phase() == Phase::kIdle);
+  m.Tick(2 + 3600);
+  EXPECT(m.phase() == Phase::kDone);                                  // the result stays until the next Begin
   EXPECT(m.Begin(Kind::kWipe, "data", 10) && m.percent() == 0);      // the next operation starts at 0
   EXPECT(m.End(false, "fail", 11) && m.phase() == Phase::kFailed);
 }

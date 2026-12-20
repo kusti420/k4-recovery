@@ -166,7 +166,18 @@ static void Apply(ReplayUI& ui, const Event& e) {
     in >> s.done >> s.total >> s.name;
     // A recorded result (older recoveries wrote it into the status file):
     // install.cpp now only ends the operation.
-    if (s.state == "Done" || s.state == "Failed") ui.op_.End(s.state == "Done", s.state, now());
+    if (s.state == "Done" || s.state == "Failed") {
+      ui.op_.End(s.state == "Done", s.state, now());
+      // adb_install.cpp: the handler returns right after InstallPackage and
+      // clears the transfer status (sideload_round.installed).
+      std::string line;
+      if (FILE* f = fopen(ui.sideload_path_.c_str(), "r")) {
+        char b[384] = {};
+        if (fgets(b, sizeof(b), f)) line = b;
+        fclose(f);
+      }
+      if (sideload_status::Parse(line, wall_now()).state == "Receiving") sideload_status::Clear(ui.sideload_path_.c_str());
+    }
     else sideload_status::Write(s, ui.sideload_path_.c_str(), wall_now());
   } else if (e.src == "op") {  // BeginOperation / EndOperation (wipe_data.cpp, wipe_device.cpp, flash, backup)
     if (e.cmd == "Begin") ui.op_.Begin(e.args == "wipe" ? operation::Kind::kWipe : e.args == "install" ? operation::Kind::kInstall : operation::Kind::kTask, e.args, now());

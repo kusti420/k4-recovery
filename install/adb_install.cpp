@@ -98,11 +98,13 @@ static struct Round {
   std::atomic<bool> started{ false };       // the PC sent an install command
   std::atomic<bool> fuse_timeout{ false };  // ... but never started serving the package
   std::atomic<bool> usb_after{ true };      // cable state when the install ended
+  std::atomic<bool> installed{ false };     // the package reached InstallPackage
   bool cancelled = false;                   // the person pressed Cancel
   void Reset() {
     started = false;
     fuse_timeout = false;
     usb_after = true;
+    installed = false;
     cancelled = false;
   }
 } sideload_round;
@@ -140,6 +142,7 @@ static auto AdbInstallPackageHandler(Device* device, InstallResult* result) {
         Package::CreateFilePackage(FUSE_SIDELOAD_HOST_PATHNAME,
                                    std::bind(&RecoveryUI::SetProgress, ui, std::placeholders::_1));
     *result = InstallPackage(package.get(), FUSE_SIDELOAD_HOST_PATHNAME, false, 0, device);
+    sideload_round.installed = true;
     // Sampled now, before the USB config is torn down (that reads as unplugged).
     sideload_round.usb_after = install_ux::UsbState() != 0;
     break;
@@ -148,6 +151,10 @@ static auto AdbInstallPackageHandler(Device* device, InstallResult* result) {
   // Calling stat() on this magic filename signals the FUSE to exit.
   struct stat st;
   stat(FUSE_SIDELOAD_HOST_EXIT_PATHNAME, &st);
+  // The transfer is over once the install has run: its result belongs to the
+  // install operation (operation.h), so the transfer status leaves the panel
+  // here. Left in place, the last "Receiving 100%" replaced Done/Failed.
+  if (sideload_round.installed) sideload_status::Clear();
   return std::make_pair(*result == INSTALL_SUCCESS, should_continue);
 }
 
@@ -470,7 +477,7 @@ InstallResult ApplyFromAdb(Device* device, bool rescue_mode, Device::BuiltinActi
       const auto s = sideload_status::Parse(line, time(nullptr));
       if (s.state == "Waiting") {
         sideload_status::Clear();
-      } else if (s.state == "Receiving") {
+      } else if (s.state == "Receiving" && !sideload_round.installed) {
         sideload_status::Status failed = s;
         failed.state = "Failed";
         failed.message = "transfer stopped before the install ran";
