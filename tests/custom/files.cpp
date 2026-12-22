@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 struct Device {
+  static constexpr int kGoBack = -5;
   Device* GetUI() {
     return this;
   }
@@ -10,11 +11,15 @@ struct Device {
     return 0;
   }
   std::vector<std::string> steps;
+
+
   size_t next = 0;
   size_t ShowMenu(const std::vector<std::string>&, const std::vector<std::string>& items,
                   size_t initial, bool, std::function<int(int, bool)>) {
     assert(initial == 0 && next < steps.size());
     const auto& wanted = steps[next++];
+    if (wanted == "BACK") return static_cast<size_t>(kGoBack);
+
     for (size_t i = 0; i < items.size(); i++)
       if (items[i] == wanted) return i;
     assert(false);
@@ -39,6 +44,15 @@ int main() {
                "Close" } };
   Browse(&ui, -1, "", false, root);
   assert(ui.next == ui.steps.size());
+  // Back inside a sub-folder goes up one folder, not out of the file manager.
+  Device back{ { "dest/", "BACK", "Close" } };
+  Browse(&back, -1, "", false, root);
+  assert(back.next == back.steps.size());
+  // A shortcut jumps to another volume; Back at its top leaves.
+  std::string dest = std::string(root) + "/dest";
+  Device jump{ { "> Dest", "BACK" } };
+  Browse(&jump, -1, "", false, root, { { "Dest", dest } });
+  assert(jump.next == jump.steps.size());
   assert(!Transfer(src.fd, dst.fd, "test", true).empty());
   assert(faccessat(src.fd, "test", F_OK, 0) == 0);
   assert(Remove(dst.fd, "test").empty());

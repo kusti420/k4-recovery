@@ -174,15 +174,19 @@ static bool CheckWipePackage(Package* wipe_package, RecoveryUI* ui) {
 
 bool WipeAbDevice(Device* device, size_t wipe_package_size) {
   auto ui = device->GetUI();
+  ui->BeginOperation(RecoveryUI::OperationKind::kWipe, "device");
   ui->SetBackground(RecoveryUI::ERASING);
   ui->SetProgressType(RecoveryUI::INDETERMINATE);
 
   auto wipe_package = ReadWipePackage(wipe_package_size);
   if (!wipe_package) {
     LOG(ERROR) << "Failed to open wipe package";
+    ui->EndOperation(false, "Wipe failed");
     return false;
   }
-  return WipeAbDevice(device, wipe_package.get());
+  const bool ok = WipeAbDevice(device, wipe_package.get());
+  ui->EndOperation(ok, ok ? "Wiped" : "Wipe failed");
+  return ok;
 }
 
 bool WipeAbDevice(Device* device, Package* wipe_package) {

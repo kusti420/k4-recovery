@@ -27,6 +27,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -60,12 +61,21 @@
 #include "otautil/paths.h"
 #include "otautil/sysutil.h"
 #include "recovery_ui/screen_ui.h"
+#include "recovery_ui/data_lock.h"
+#include "recovery_ui/command_unlock.h"
+#include "recovery_ui/volume_use.h"
 #include "recovery_ui/ui.h"
 #include "recovery_ui/custom_files.h"
+#include "recovery_ui/install_ux.h"
 #include "recovery_ui/custom_image.h"
 #include "recovery_ui/custom_backup.h"
+#include "recovery_ui/custom_backup_set.h"
+#include "recovery_ui/custom_install_queue.h"
+#include "recovery_ui/custom_terminal.h"
 #include "recovery_ui/custom_settings_page.h"
 #include "recovery_ui/mount_status.h"
+#include "recovery_ui/logical_mount.h"
+#include "recovery_ui/ui_strings.h"
 #include "recovery_utils/battery_utils.h"
 #include "recovery_utils/logging.h"
 #include "recovery_utils/roots.h"
@@ -131,10 +141,6 @@ static bool save_current_log = false;
  *    7b. the user reboots (pulling the battery, etc) into the main system
  */
 
-static bool IsRoDebuggable() {
-  return android::base::GetBoolProperty("ro.debuggable", false);
-}
-
 // Clear the recovery command and prepare to boot a (hopefully working) system,
 // copy our log file to cache as well (for the system to read). This function is
 // idempotent: call it as many times as you like.
@@ -152,7 +158,7 @@ static void FinishRecovery(RecoveryUI* ui) {
   }
 
   copy_logs(save_current_log);
-  custom_settings::SaveLogOnExit();
+  custom_settings::SaveLogOnExit(ui);
 
   // Reset to normal system boot so recovery won't cycle indefinitely.
   std::string err;
@@ -172,9 +178,41 @@ static void FinishRecovery(RecoveryUI* ui) {
   sync();  // For good measure.
 }
 
+// A PC stream cannot resume across a reset. Consume the selected request before
+// exposing sideload USB. ApplyFromAdb restores adb before returning, and the
+// next menu can wait indefinitely at the storage unlock prompt.
+static bool ConsumeSideloadRequest() {
+  bootloader_message boot{};
+  std::string err;
+  if (!read_bootloader_message(&boot, &err)) {
+    LOG(ERROR) << "Cannot inspect sideload boot request: " << err;
+    return false;
+  }
+  if (boot.command[0] && strncmp(boot.command, "boot-recovery", sizeof(boot.command)) != 0) {
+    LOG(ERROR) << "Unexpected boot command before sideload";
+    return false;
+  }
+  if (HasCache() && (ensure_path_mounted(COMMAND_FILE) != 0 ||
+                     (unlink(COMMAND_FILE) != 0 && errno != ENOENT))) {
+    PLOG(ERROR) << "Cannot consume sideload command file";
+    return false;
+  }
+  if ((boot.command[0] || boot.recovery[0]) && !clear_bootloader_message(&err)) {
+    LOG(ERROR) << "Cannot clear sideload boot request: " << err;
+    return false;
+  }
+  sync();
+  if (!read_bootloader_message(&boot, &err) || boot.command[0] || boot.recovery[0]) {
+    LOG(ERROR) << "Cannot verify sideload boot cleanup: " << err;
+    return false;
+  }
+  LOG(INFO) << "K4 sideload request consumed";
+  return true;
+}
+
 static bool yes_no(Device* device, const char* question1, const char* question2) {
   std::vector<std::string> headers{ question1, question2 };
-  std::vector<std::string> items{ " No", " Yes" };
+  std::vector<std::string> items{ "No", "Yes" };
 
   size_t chosen_item = device->GetUI()->ShowMenu(
       headers, items, 0, true,
@@ -190,18 +228,30 @@ bool ask_to_ab_reboot(Device* device) {
 
 bool ask_to_continue_install(Device* device, const char* reason) {
   device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
-  return yes_no(device, reason, "Install anyway?");
+  // Verbs on the buttons, Cancel first and highlighted.
+  std::vector<std::string> headers{ reason, "Install it only if you trust where it came from." };
+  return device->GetUI()->ShowMenu(
+             headers, { "Cancel", "Install anyway" }, 0, true,
+             std::bind(&Device::HandleMenuKey, device, std::placeholders::_1,
+                       std::placeholders::_2)) == 1;
 }
 
-static bool ask_to_wipe_data(Device* device) {
-  std::vector<std::string> headers{ "Format user data?", "This includes internal storage.", "THIS CANNOT BE UNDONE!" };
-  std::vector<std::string> items{ " Cancel", " Format data" };
-
-  size_t chosen_item = device->GetUI()->ShowMenu(
-      headers, items, 0, true,
+// Every destructive action of the menus asks this, whatever the text
+// visibility: HandleMenuKey ignores keys while text is hidden, so show it first.
+static bool ConfirmDestructive(Device* device, const ui_strings::Confirm& c) {
+  RecoveryUI* ui = device->GetUI();
+  ui->ShowText(true);
+  const size_t chosen = ui->ShowMenu(
+      ui_strings::Headers(c), ui_strings::Items(c), 0, true,
       std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+  return chosen == ui_strings::kYes;
+}
 
-  return (chosen_item == 1);
+// The result of a wipe on its own page, not only a console line.
+static void ShowWipeResult(Device* device, const ui_strings::Confirm& c, bool ok) {
+  device->GetUI()->ShowMenu(
+      { ok ? c.done : "It did not work. Open the console for details." }, { "OK" }, 0, true,
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
 }
 
 bool ask_to_cancel_ota(Device* device) {
@@ -209,11 +259,11 @@ bool ask_to_cancel_ota(Device* device) {
   std::vector<std::string> headers{
     "Overwrite in-progress update?",
     "An update may already be in progress. If you proceed, "
-    "the existing OS may not longer boot, and completing "
+    "the existing OS may no longer boot, and completing "
     "an update via ADB will be required."
   };
   std::vector<std::string> items{
-    "Cancel",
+    "No",
     "Continue",
   };
   // clang-format on
@@ -223,37 +273,170 @@ bool ask_to_cancel_ota(Device* device) {
   return (chosen_item == 1);
 }
 
+// Screen lock prompt for a locked user 0 (data_decrypt.cpp); true when unlocked.
+bool data_unlock_prompt(RecoveryUI* ui, bool wait_start) __attribute__((weak));
+static bool DataLockGate(Device* device);
+static bool DataIsEncrypted();
+bool mount_data(std::string* why) __attribute__((weak));
+
+// Internal storage (mounting /data for it), then every mountable volume such
+// as the SD card or a USB stick, then the ramdisk root. Volumes this mounts are
+// added to 'mounted' so the caller can release them.
+static std::vector<custom_files::Place> StoragePlaces(std::vector<std::string>* mounted) {
+  std::vector<custom_files::Place> places;
+  // Encrypted /data is mounted by mount_data() only (automount or the Mount
+  // page): a plain fs_mgr mount here fails, or races the start-up decrypt.
+  if (!mount_data || !DataIsEncrypted()) ensure_path_mounted("/data");
+  const auto internal = command_unlock::InternalStorage();
+  if (command_unlock::InternalAvailable() && install_ux::StartDir({ internal }) == internal)
+    places.push_back({ "Internal storage", internal });
+  std::vector<VolumeInfo> volumes;
+  VolumeManager::Instance()->getVolumeInfo(volumes);
+  for (auto& vol : volumes) {
+    if (!vol.mMountable || vol.mId == "emulated") continue;
+    bool owned = false;
+    if (!volume_use::Acquire(volume_use::MountedAt(vol.mPath),
+                             [&] { return VolumeManager::Instance()->volumeMount(vol.mId); }, &owned))
+      continue;
+    if (owned) mounted->push_back(vol.mId);
+    places.push_back({ vol.mLabel.empty() ? "SD card" : vol.mLabel, vol.mPath });
+  }
+  places.push_back({ "Root (/)", "/" });
+  return places;
+}
+
+static void ReleaseVolumes(const std::vector<std::string>& mounted) {
+  for (const auto& id : mounted) VolumeManager::Instance()->volumeUnmount(id);
+}
+
+static void BrowseFiles(Device* device) {
+  std::vector<std::string> mounted;
+  auto places = StoragePlaces(&mounted);
+  CustomFiles(device, places.front().path, places);
+  ReleaseVolumes(mounted);
+}
+
+// The folder the last package came from, so the next one is one tap away.
+static std::string last_install_dir;
+
 static InstallResult InstallLocal(Device* device) {
   auto ui = device->GetUI();
-  auto path = BrowseDirectory("/", device, ui, true);
-  if (path.empty() || path == "@") return INSTALL_NONE;
+  if (!DataLockGate(device)) return INSTALL_NONE;
+  std::vector<std::string> mounted;
+  auto places = StoragePlaces(&mounted);
+  std::vector<install_ux::Shortcut> shortcuts;
+  for (const auto& p : places) shortcuts.push_back({ p.label, p.path });
+  // Last folder used, else Download on internal storage, else internal storage.
+  // A removed card or a locked user can leave a readable mount point behind.
+  // Remember storage folders only while their shortcut is still available.
+  if (command_unlock::NeedsUserStorage(last_install_dir) || last_install_dir.rfind("/storage/", 0) == 0) {
+    if (std::none_of(places.begin(), places.end(), [&](const auto& place) {
+          return last_install_dir == place.path || last_install_dir.rfind(place.path + "/", 0) == 0;
+        }))
+      last_install_dir.clear();
+  }
+  std::string start = install_ux::StartDir(
+      { last_install_dir, install_ux::Join(places.front().path, "Download"), places.front().path });
+  auto path = BrowseDirectory(start, device, ui, true, shortcuts);
+  if (path.empty() || path == "@") {
+    ReleaseVolumes(mounted);
+    return INSTALL_NONE;
+  }
+  last_install_dir = install_ux::Parent(path);
+  struct Release {
+    std::vector<std::string>& ids;
+    ~Release() { ReleaseVolumes(ids); }
+  } release{ mounted };
   if (!android::base::EndsWithIgnoreCase(path, ".img")) {
     if (android::base::EndsWithIgnoreCase(path, ".map")) path = "@" + path;
+    ui->Print("Installing. This cannot be cancelled. Do not power off.\n");
     return InstallWithFuseFromPath(path, device);
   }
-  auto chosen = ui->ShowMenu(
-      { "Flash image", path }, { "Cancel", "Boot", "Recovery" }, 0, true,
-      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+  static const install_ux::ImageTarget kTargets[] = {
+    { "Boot", "/dev/block/bootdevice/by-name/boot",
+      "This replaces the kernel. If the image is wrong the system will not start until you "
+      "flash a working boot image from here." },
+    { "Recovery", "/dev/block/bootdevice/by-name/recovery",
+      "This replaces this recovery. The new one starts the next time you boot into recovery; "
+      "if it is broken you need download mode (Odin) to fix it." },
+  };
+  auto bind_keys =
+      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2);
+  auto chosen = ui->ShowMenu({ "Flash image: choose the partition", path },
+                             { "Cancel", "Boot", "Recovery" }, 0, true, bind_keys);
   if (chosen != 1 && chosen != 2) return INSTALL_NONE;
-  const char* target = chosen == 1 ? "/dev/block/bootdevice/by-name/boot"
-                                   : "/dev/block/bootdevice/by-name/recovery";
+  const auto& image_target = kTargets[chosen - 1];
+  const char* target = image_target.device;
+  // Second confirm, Cancel highlighted: names the partition and what it costs.
+  if (ui->ShowMenu(install_ux::ImageConfirmHeaders(path, image_target),
+                   { "Cancel", std::string("Write to ") + image_target.label }, 0, true,
+                   bind_keys) != 1)
+    return INSTALL_NONE;
   android::base::unique_fd input(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
   android::base::unique_fd output(open(target, O_RDWR | O_CLOEXEC));
   uint64_t capacity = 0;
   struct stat st{};
   if (input.get() < 0 || output.get() < 0 || fstat(output.get(), &st) || !S_ISBLK(st.st_mode) ||
       ioctl(output.get(), BLKGETSIZE64, &capacity)) {
-    ui->Print("Could not open image or target.\n");
+    LOG(ERROR) << "Could not open " << path << " or the " << image_target.label << " partition.";
     return INSTALL_ERROR;
   }
+  device->manual_install.Start();
   ui->SetEnableReboot(false);
+  ui->Print("Writing %s. This cannot be cancelled. Do not power off.\n", image_target.label);
+  ui->BeginOperation(RecoveryUI::OperationKind::kTask, image_target.label);
   ui->SetProgressType(RecoveryUI::DETERMINATE);
   ui->ShowProgress(1, 0);
   bool ok = custom::flash(input.get(), output.get(), capacity, [ui](float p) { ui->SetProgress(p); });
+  ui->EndOperation(ok, ok ? "Image verified" : "Write failed");
   ui->SetProgressType(RecoveryUI::EMPTY);
   ui->SetEnableReboot(true);
-  ui->Print("%s\n", ok ? "Image verified" : "Image write failed. Check target before reboot.");
+  if (ok) {
+    ui->Print("Image verified\n");
+  } else {
+    LOG(ERROR) << "Writing " << path << " to " << image_target.label
+               << " failed. Check the partition before you reboot.";
+    ui->Print("Image write failed. Check target before reboot.\n");
+  }
   return ok ? INSTALL_SUCCESS : INSTALL_ERROR;
+}
+
+// Result page after an install: what happened in plain words, the installer's
+// abort reason, then Reboot system / View log / Save log / Back. Returns true
+// for Reboot system.
+static bool ShowInstallResult(Device* device, bool ok, size_t log_start) {
+  auto ui = device->GetUI();
+  const std::string log = Paths::Get().temporary_log_file();
+  // Only what this install wrote: older errors are not its reason.
+  std::string text = install_ux::ReadAll(log);
+  text = log_start < text.size() ? text.substr(log_start) : "";
+  auto headers = install_ux::ResultHeaders(
+      ok ? install_ux::Outcome::kSuccess : install_ux::Outcome::kFailed,
+      ok ? "" : install_ux::AbortReason(text));
+  std::string note;
+  size_t selected = 0;
+  for (;;) {
+    auto shown = headers;
+    if (!note.empty()) shown.push_back(note);
+    size_t chosen = ui->ShowMenu(
+        shown, install_ux::ResultItems(), selected, true,
+        std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    if (chosen == install_ux::kReboot) return true;
+    if (chosen == install_ux::kViewLog) {
+      ui->ShowFile(log);
+    } else if (chosen == install_ux::kSaveLog) {
+      if (!mount_data || !DataIsEncrypted()) ensure_path_mounted("/data");
+      const auto dir = command_unlock::InternalStorage();
+      std::string error;
+      std::string saved =
+          command_unlock::InternalAvailable() ? install_ux::SaveLog(log, dir, time(nullptr), &error) : "";
+      if (saved.empty() && error.empty()) error = "Internal storage is not available";
+      note = saved.empty() ? "Log not saved: " + error : "Log saved to " + saved;
+    } else {
+      return false;  // Back, home, or interrupted
+    }
+    selected = chosen;
+  }
 }
 
 static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* reboot_action){
@@ -290,6 +473,8 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
       items.push_back("Choose from " + vol->mLabel);
       ++vol;
     }
+    const size_t item_queue = items.size();
+    items.push_back("Install queue (several zips)");
 
     int chosen = ui->ShowMenu(
       headers, items, 0, false,
@@ -315,6 +500,8 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
         *reboot_action = Device::REBOOT;
         status = INSTALL_REBOOT;
       }
+    } else if (static_cast<size_t>(chosen) == item_queue) {
+      status = install_queue::QueuePage(device);
     } else if (chosen == item_local) {
       status = InstallLocal(device);
     } else if (chosen == item_virtiofs && non_storage_items == 3) {
@@ -363,7 +550,7 @@ static InstallResult prompt_and_wipe_data(Device* device) {
       return INSTALL_SUCCESS;  // Just reboot, no wipe; not a failure, user asked for it
     }
 
-    if (ask_to_wipe_data(device)) {
+    if (ConfirmDestructive(device, ui_strings::kFormatData)) {
       CHECK(device->GetReason().has_value());
       if (WipeData(device)) {
         return INSTALL_SUCCESS;
@@ -490,22 +677,21 @@ static bool AskToReboot(Device* device, Device::BuiltinAction chosen_action) {
   switch (chosen_action) {
     case Device::REBOOT:
       header_text = "reboot";
-      item_text = " Reboot system now";
+      item_text = "Reboot system now";
       break;
     case Device::SHUTDOWN:
       header_text = "power off";
-      item_text = " Power off";
+      item_text = "Power off";
       break;
     default:
       LOG(FATAL) << "Invalid chosen action " << chosen_action;
       break;
   }
 
-  std::vector<std::string> headers{ "WARNING: Previous installation has failed.",
-                                    "  Your device may fail to boot if you " + header_text +
-                                        " now.",
-                                    "  Confirm reboot?" };
-  std::vector<std::string> items{ " Cancel", item_text };
+  std::vector<std::string> headers{ "The last install failed.",
+                                    "The phone may not start if you " + header_text + " now.",
+                                    "Continue?" };
+  std::vector<std::string> items{ "No", item_text };
 
   size_t chosen_item = device->GetUI()->ShowMenu(
       headers, items, 0, true /* menu_only */,
@@ -521,9 +707,19 @@ static void ShowMountPage(Device* device);
 static void AutoRelease(bool wipe);
 static void AutoRestore();
 
+// The command gate and first menu share one automatic prompt per process.
+static bool unlock_asked = false;
+
 static Device::BuiltinAction PromptAndWait(Device* device, InstallResult status) {
   auto ui = device->GetUI();
+  // Once per start: a phone with a screen lock asks for it before the menu.
+  if (!unlock_asked && data_unlock_prompt) {
+    unlock_asked = true;
+    data_unlock_prompt(ui, true);
+  }
   bool update_in_progress = (device->GetReason().value_or("") == "update_in_progress");
+  // Set by Format system, cleared by a successful install: Reboot to System warns.
+  bool system_formatted = false;
   for (;;) {
     FinishRecovery(ui);
     switch (status) {
@@ -585,13 +781,16 @@ change_menu:
     switch (chosen_action) {
       case Device::BACKUP_IMAGE:
       case Device::RESTORE_IMAGE:
-        CustomBackup(device, chosen_action == Device::RESTORE_IMAGE);
+        CustomBackupSet(device, chosen_action == Device::RESTORE_IMAGE);
         break;
       case Device::BROWSE_FILES:
-        CustomFiles(device);
+        if (DataLockGate(device)) BrowseFiles(device);
         break;
       case Device::SETTINGS:
         custom_settings::SettingsPage(device);
+        break;
+      case Device::TERMINAL:
+        terminal::TerminalPage(device);
         break;
       case Device::MENU_REBOOT:
       case Device::MENU_BASE:
@@ -614,6 +813,10 @@ change_menu:
 
       case Device::REBOOT:
       case Device::SHUTDOWN:
+        if (chosen_action == Device::REBOOT && system_formatted &&
+            !ConfirmDestructive(device, ui_strings::kRebootNoSystem)) {
+          break;
+        }
         if (!ui->IsTextVisible()) {
           return chosen_action;
         }
@@ -629,51 +832,50 @@ change_menu:
 
       case Device::WIPE_DATA:
         save_current_log = true;
-        if (ui->IsTextVisible()) {
-          if (ask_to_wipe_data(device)) {
-            WipeData(device);
-          }
-        } else {
-          WipeData(device);
-          return Device::NO_ACTION;
+        if (ConfirmDestructive(device, ui_strings::kFormatData)) {
+          ShowWipeResult(device, ui_strings::kFormatData, WipeData(device));
         }
         break;
 
-      case Device::WIPE_CACHE: {
+      case Device::WIPE_CACHE:
         save_current_log = true;
-        std::function<bool()> confirm_func = [&device]() {
-          return yes_no(device, "Format cache?", "  THIS CAN NOT BE UNDONE!");
-        };
-        WipeCache(ui, ui->IsTextVisible() ? confirm_func : nullptr);
-        if (!ui->IsTextVisible()) return Device::NO_ACTION;
+        if (ConfirmDestructive(device, ui_strings::kWipeCache)) {
+          ShowWipeResult(device, ui_strings::kWipeCache, WipeCache(ui, nullptr));
+        }
         break;
-      }
 
-      case Device::WIPE_SYSTEM: {
+      case Device::WIPE_SYSTEM:
         save_current_log = true;
-        std::function<bool()> confirm_func = [&device]() {
-          return yes_no(device, "Format system?", "  THIS CAN NOT BE UNDONE!");
-        };
-        WipeSystem(ui, ui->IsTextVisible() ? confirm_func : nullptr);
-        if (!ui->IsTextVisible()) return Device::NO_ACTION;
+        if (ConfirmDestructive(device, ui_strings::kFormatSystem)) {
+          const bool ok = WipeSystem(ui, nullptr);
+          if (ok) system_formatted = true;
+          ShowWipeResult(device, ui_strings::kFormatSystem, ok);
+        }
         break;
-      }
 
       case Device::APPLY_UPDATE:
       case Device::APPLY_ADB_SIDELOAD:
       case Device::ENTER_RESCUE: {
         save_current_log = true;
-        update_in_progress = true;
-        WriteUpdateInProgress();
+        // Browsing, cancelling and waiting for ADB must leave the boot target
+        // alone. The first install or rescue wipe owns the restart marker.
+        const auto mode = chosen_action == Device::ENTER_RESCUE ? ManualInstall::Mode::kOff
+                                                               : ManualInstall::Mode::kAttended;
+        ManualInstall::Selection selection(device->manual_install, mode, [&update_in_progress]() {
+          update_in_progress = true;
+          WriteUpdateInProgress();
+        });
 
         Device::BuiltinAction reboot_action{};
+        struct stat log_st{};
+        const size_t log_start =
+            stat(Paths::Get().temporary_log_file().c_str(), &log_st) == 0 ? log_st.st_size : 0;
         if (chosen_action == Device::ENTER_RESCUE) {
           // Switch to graphics screen.
           ui->ShowText(false);
           status = ApplyFromAdb(device, true /* rescue_mode */, &reboot_action);
           custom_settings::KeepAdbSettingAfterSideload();
         } else if (chosen_action == Device::APPLY_ADB_SIDELOAD) {
-          ManualInstall::Selection selection(device->manual_install);
           {
             custom_settings::AwakeWhileInstalling awake(ui);
             status = ApplyFromAdb(device, false /* rescue_mode */, &reboot_action);
@@ -684,7 +886,6 @@ change_menu:
             status = INSTALL_REBOOT;
           }
         } else if (chosen_action == Device::APPLY_UPDATE) {
-          ManualInstall::Selection selection(device->manual_install);
           status = apply_update_menu(device, &reboot_action);
         }
 
@@ -694,16 +895,17 @@ change_menu:
         if (status == INSTALL_NONE) {
           // Backed out of the install menu: nothing was installed, so no
           // "completed with status 3", no error screen, no aborted message.
-          update_in_progress = false;
+          // Preserve any earlier failed install's warning.
           break;
         }
         if (status == INSTALL_REBOOT_RECOVERY) {
           return Device::REBOOT_RECOVERY;
         }
 
-        ui->Print("\nInstall completed with status %d.\n", status);
+        LOG(INFO) << "Install completed with status " << status;
         if (status == INSTALL_SUCCESS) {
           update_in_progress = false;
+          system_formatted = false;
           if (!ui->IsTextVisible()) {
             return Device::NO_ACTION;  // reboot if logs aren't visible
           }
@@ -711,6 +913,10 @@ change_menu:
           ui->SetBackground(RecoveryUI::ERROR);
           ui->Print("Installation aborted.\n");
           copy_logs(save_current_log);
+        }
+        if (chosen_action != Device::ENTER_RESCUE && ui->IsTextVisible() &&
+            ShowInstallResult(device, status == INSTALL_SUCCESS, log_start)) {
+          return Device::REBOOT;
         }
         break;
       }
@@ -787,13 +993,39 @@ static std::vector<MountRow> MountRows() {
 // is linked in, /data mounts plainly (works only when it is not encrypted).
 bool mount_data(std::string* why) __attribute__((weak));
 
+// Before a page that reads /data: while user 0 is locked, say so and offer
+// the unlock. Returns false when the user goes back.
+static bool DataLockGate(Device* device) {
+  if (!DataLocked()) return true;
+  auto ui = device->GetUI();
+  for (;;) {
+    const size_t chosen = ui->ShowMenu(
+        { kDataLockedText, "Files in /data cannot be read until the screen lock is given." },
+        { "Unlock data", "Continue (data stays locked)", "Back" }, 0, true,
+        std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    if (chosen == 0 && data_unlock_prompt) {
+      if (data_unlock_prompt(ui, false) || !DataLocked()) return true;
+      continue;
+    }
+    return chosen == 1;
+  }
+}
+
 // Mounts one row; firmware partitions read-only under /mnt, efs read-only.
-static bool MountOne(const MountRow& row, std::string* why) {
-  if (row.mount_point == "/data" && mount_data) return mount_data(why);
+// |err| (optional) gets errno of a direct mount()/umount() only (mount_status.h).
+static bool MountOne(const MountRow& row, std::string* why, int* err = nullptr) {
+  if (row.mount_point == "/data" && mount_data) {
+    const bool ok = mount_data(why);
+    // The phone's time offset and zone are in device-encrypted /data.
+    if (ok) custom_settings::SyncClock("data mounted");
+    return ok;
+  }
   if (row.source == "@efs") {
     mkdir(row.mount_point.c_str(), 0700);
-    return mount("/dev/block/bootdevice/by-name/efs", row.mount_point.c_str(), "ext4",
-                 MS_RDONLY | MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC, nullptr) == 0;
+    const bool ok = mount("/dev/block/bootdevice/by-name/efs", row.mount_point.c_str(), "ext4",
+                          MS_RDONLY | MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC, nullptr) == 0;
+    if (!ok && err) *err = errno;
+    return ok;
   }
   if (android::base::StartsWith(row.source, "@vol:")) {
     return VolumeManager::Instance()->volumeMount(row.source.substr(5));
@@ -803,14 +1035,36 @@ static bool MountOne(const MountRow& row, std::string* why) {
     return false;
   }
   mkdir(row.mount_point.c_str(), 0755);
-  return (row.mount_point == row.source ? ensure_path_mounted(row.source)
-                                        : ensure_path_mounted_at(row.source, row.mount_point)) == 0;
+  if ((row.mount_point == row.source ? ensure_path_mounted(row.source)
+                                     : ensure_path_mounted_at(row.source, row.mount_point)) == 0)
+    return true;
+  // Logical partitions whose fstab type is wrong (ext4 listed, erofs shipped):
+  // mount the mapper node read-only with whichever type the kernel accepts.
+  Volume* v = row.mount_point.rfind("/mnt/", 0) == 0 ? volume_for_mount_point(row.source) : nullptr;
+  if (v == nullptr || !v->fs_mgr_flags.logical) return false;
+  const std::string dev = LogicalDevicePath(v->blk_device);
+  const std::string type = MountLogicalReadOnly(
+      dev, row.mount_point, LogicalMountTypes("", { v->fs_type }),
+      [](const std::string& d, const std::string& mp, const std::string& t) {
+        return mount(d.c_str(), mp.c_str(), t.c_str(), MS_RDONLY | MS_NODEV | MS_NOSUID, nullptr) == 0;
+      });
+  if (type.empty()) {
+    if (err) *err = errno;
+    return false;
+  }
+  LOG(INFO) << "Mounted " << dev << " at " << row.mount_point << " read-only as " << type;
+  return true;
 }
 
-static bool UnmountOne(const MountRow& row) {
+static bool UnmountOne(const MountRow& row, int* err = nullptr) {
   if (android::base::StartsWith(row.source, "@vol:")) return VolumeManager::Instance()->volumeUnmount(row.source.substr(5));
-  return umount(row.mount_point.c_str()) == 0;
+  const bool ok = umount(row.mount_point.c_str()) == 0;
+  if (!ok && err) *err = errno;
+  return ok;
 }
+
+static std::mutex g_mount_mu;
+static bool g_mounts_released = false;
 
 static void ShowMountPage(Device* device) {
   RecoveryUI* ui = device->GetUI();
@@ -830,7 +1084,7 @@ static void ShowMountPage(Device* device) {
       items.push_back(std::string(on ? "[ON]  " : "[  ]  ") + name + row.mount_point);
     }
     std::vector<std::string> headers{
-      "Mount / unmount  -  " + std::to_string(mounted) + " of " + std::to_string(rows.size()) + " mounted",
+      "Mount  -  " + std::to_string(mounted) + " of " + std::to_string(rows.size()) + " mounted",
       status,
     };
     size_t chosen = ui->ShowMenu(
@@ -842,22 +1096,43 @@ static void ShowMountPage(Device* device) {
     selected = chosen;
     const Row& row = rows[chosen];
     const bool on = IsMountedAt(row.mount_point);
+    // Locked user 0: the Data row asks for the screen lock instead of unmounting.
+    if (row.mount_point == "/data" && on && DataLocked() && data_unlock_prompt) {
+      status = data_unlock_prompt(ui, false) ? "Data unlocked" : kDataLockedText;
+      // Still locked: the page header says so while it is true; a console line
+      // would stay after a later unlock (ui_text.h).
+      if (status != kDataLockedText) ui->Print("%s\n", status.c_str());
+      else LOG(INFO) << status;
+      continue;
+    }
     std::string why;
     int err = 0;  // errno of a direct mount()/umount() only (mount_status.h)
     const bool vol = android::base::StartsWith(row.source, "@vol:");
+    // The start-up automount may still be mounting (the /data step takes
+    // seconds): never run a second mount of the same partition beside it.
+    std::unique_lock<std::mutex> lk(g_mount_mu, std::try_to_lock);
+    if (!lk.owns_lock()) {
+      status = "Mount at start is still running: try again in a moment";
+      continue;
+    }
     errno = 0;
     const bool ok = on ? UnmountOne(row) : MountOne(row, &why);
     if (!ok && !vol && (on || row.source == "@efs")) err = errno;
+    lk.unlock();
     status = why.empty() ? MountStatusText(ok, on, row.mount_point, err)
                          : "Could not mount " + row.mount_point + ": " + why;
-    ui->Print("%s\n", status.c_str());
+    if (ok && !on && row.mount_point == "/data" && DataLocked() && data_unlock_prompt)
+      status = data_unlock_prompt(ui, false) ? "Data mounted and unlocked" : kDataLockedText;
+    if (status != kDataLockedText) ui->Print("%s\n", status.c_str());
+    else LOG(INFO) << status;
   }
 }
 
 // Automount at start (Settings > Mount at start). Never efs/persist/modem,
 // never formats; firmware partitions read-only under /mnt. Progress goes to
 // /tmp/automount.status, which the startup step of the Activity panel shows.
-static std::mutex g_mount_mu;
+// g_mount_mu covers this and AutoRelease; g_mounts_released (under it) holds
+// back a late automount thread while an install or wipe has the partitions.
 
 // fstab asks for file or metadata encryption on /data.
 static bool DataIsEncrypted() {
@@ -875,6 +1150,9 @@ constexpr const char* kAutoStatus = "/tmp/automount.status";
 
 static void AutoMountAll() {
   std::lock_guard<std::mutex> lg(g_mount_mu);
+  // An automount thread that got the lock only after an install or wipe took
+  // the partitions: AutoRestore mounts them again when that is over.
+  if (g_mounts_released) return;
   // A card is found by the volume manager shortly after start.
   for (int i = 0; i < 6; ++i) {
     std::vector<VolumeInfo> volumes;
@@ -904,13 +1182,14 @@ static void AutoMountAll() {
     }
     ++mounted;
   }
-  android::base::WriteStringToFile("done:" + std::to_string(mounted) + " mounted" +
-                                       (missing.empty() ? "" : " - not " + missing) + "\n",
-                                   kAutoStatus);
+  if (!missing.empty()) LOG(INFO) << "Automount: not mounted: " << missing;
+  // Partitions that did not mount are in the log (and on the Mount page); the startup line stays short.
+  android::base::WriteStringToFile("done:" + std::to_string(mounted) + " partitions mounted\n", kAutoStatus);
 }
 
 static void AutoRelease(bool wipe) {
   std::lock_guard<std::mutex> lg(g_mount_mu);
+  g_mounts_released = true;
   for (const auto& row : MountRows()) {
     const bool firmware = row.mount_point.rfind("/mnt/", 0) == 0 && row.source != "@efs";
     const bool wiped = wipe && (row.mount_point == "/data" || row.mount_point == "/cache" ||
@@ -923,6 +1202,10 @@ static void AutoRelease(bool wipe) {
 }
 
 static void AutoRestore() {
+  {
+    std::lock_guard<std::mutex> lg(g_mount_mu);
+    g_mounts_released = false;
+  }
   if (custom_settings::Current().automount) AutoMountAll();
 }
 
@@ -1072,7 +1355,11 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
         } else if (option == "shutdown_after") {
           shutdown_after = true;
         } else if (option == "update_package") {
-          update_package = optarg;
+          // One resolver for the unlock gate and the installer (command_unlock.h).
+          static std::string resolved;
+          resolved = command_unlock::Resolve(optarg);
+          if (resolved != optarg) LOG(INFO) << "Package " << optarg << " is " << resolved << " in recovery";
+          update_package = resolved.c_str();
         } else if (option == "wipe_ab") {
           should_wipe_ab = true;
         } else if (option == "wipe_cache") {
@@ -1186,8 +1473,35 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
         set_retry_bootloader_message(retry_count + 1, args);
       }
 
+      // A package on encrypted /data needs the decrypting mount first: SetupPackageMount's plain
+      // fs_mgr mount of userdata fails ("Invalid f2fs superblock") and the install aborts (9.3.229).
+      // A package in user 0's storage also needs the screen lock: ask for it (command_unlock.h).
+      command_unlock::Hooks hooks;
+      if (mount_data) {
+        hooks.mount = [](std::string* why) {
+          if (!mount_data(why)) LOG(ERROR) << "Could not unlock /data for the package: " << *why;
+          return true;
+        };
+      }
+      hooks.locked = [] { return DataLocked(); };
+      if (data_unlock_prompt) {
+        hooks.prompt = [ui] {
+          unlock_asked = true;
+          ui->CommandInstallPreview(true);
+          ui->ShowText(true);
+          LOG(INFO) << "Package is on locked internal storage: asking for the screen lock";
+          return data_unlock_prompt(ui, false);
+        };
+        hooks.say = [ui](const std::string& line) { ui->Print("%s\n", line.c_str()); };
+      }
+      std::string gate_message;
       bool should_use_fuse = false;
-      if (!SetupPackageMount(update_package, &should_use_fuse)) {
+      if (command_unlock::Prepare(update_package, hooks, &gate_message) ==
+          command_unlock::Gate::kSkipped) {
+        LOG(ERROR) << "Install of " << update_package << " skipped: user 0 storage locked";
+        ui->Print("%s\n", gate_message.c_str());
+        status = INSTALL_ERROR;
+      } else if (!SetupPackageMount(update_package, &should_use_fuse)) {
         LOG(INFO) << "Failed to set up the package access, skipping installation";
         status = INSTALL_ERROR;
       } else if (install_with_fuse || should_use_fuse) {
@@ -1223,14 +1537,15 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
           // Reboot back into recovery to retry the update.
           Reboot("recovery");
         }
-        // If this is an eng or userdebug build, then automatically
-        // turn the text display on if the script fails so the error
-        // message is visible.
-        if (IsRoDebuggable()) {
-          ui->ShowText(true);
-        }
       }
     }
+    // Any failed or skipped command-file install (lock skipped, low battery,
+    // bad package) stays in recovery with the error on screen: the menu waits.
+    // A success reboots: the unlock prompt left the text screen on, which
+    // otherwise keeps the menu up (command_unlock::ShowMenuAfter).
+    ui->CommandInstallPreview(false);
+    ui->ShowText(command_unlock::ShowMenuAfter(status == INSTALL_SUCCESS) &&
+                 command_unlock::StayAfterFailure(false));
   } else if (should_wipe_data) {
     save_current_log = true;
     CHECK(device->GetReason().has_value());
@@ -1256,6 +1571,10 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
     if (!WipeAbDevice(device, wipe_package_size)) {
       status = INSTALL_ERROR;
     }
+  } else if (sideload && !ConsumeSideloadRequest()) {
+    ui->ShowText(true);
+    ui->Print("Cannot clear sideload request. Transfer stopped.\n");
+    status = INSTALL_ERROR;
   } else if (sideload) {
     // 'adb reboot sideload' acts the same as user presses key combinations to enter the sideload
     // mode. When 'sideload-auto-reboot' is used, text display will NOT be turned on by default. And
@@ -1266,6 +1585,12 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
       ui->ShowText(true);
     }
     ui->SetSideloadAutoReboot(sideload_auto_reboot);
+    // ROM packages need /data (E3010): unlock and mount it first, never format.
+    if (mount_data) {
+      std::string why;
+      if (!mount_data(&why)) LOG(WARNING) << "/data not mounted before sideload: " << why;
+      else if (!why.empty()) LOG(WARNING) << "/data mounted before sideload: " << why;
+    }
     {
       // Started by the PC: nobody answers a prompt, see ManualInstall.
       ManualInstall::Selection selection(device->manual_install,

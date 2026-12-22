@@ -5,6 +5,19 @@
 #include <cstdio>
 #include <string>
 #include "mock_ui.h"
+#include "oscillation.h"
+
+// Every frame of a 2 s step, through the oscillation check (a panel that flips
+// back and forth between the phases is a flicker even when each phase is right).
+static oscillation::Check osc;
+static void Advance(ScreenRecoveryUI& ui, int frames) {
+  for (int i = 0; i < frames; ++i) {
+    ++frame;
+    const auto a = ui.ComputeActivity();
+    oscillation::FeedActivity(osc, a, now());
+    if (getenv("SIDELOAD_DEBUG")) printf("%7.3f %d %s | %s\n", now(), a.state, a.label.c_str(), a.detail.c_str());
+  }
+}
 
 static int failures;
 static void expect(bool ok, const char* phase, const std::string& what) {
@@ -35,19 +48,40 @@ int main(int argc, char** argv) {
   ui.home.dashboard = false;  // the "ADB Sideload / Cancel" menu, not the home tiles
   auto png = [&](const char* name) { return dir.empty() ? std::string() : dir + "/" + name + ".png"; };
   sideload_status::Clear(path.c_str());
+  {
+    // Recovery and minadbd write the status from two processes: neither may use
+    // (truncate, rename away) a temp file the other is still writing.
+    const std::string other = path + ".tmp";
+    FILE* f = fopen(other.c_str(), "w");
+    fputs("half a line of the other writer", f);
+    fclose(f);
+    sideload_status::Status s;
+    s.state = "Waiting";
+    sideload_status::Write(s, path.c_str(), wall_now());
+    std::string left;
+    if (FILE* g = fopen(other.c_str(), "r")) {
+      char b[64] = {};
+      left = fgets(b, sizeof(b), g) ? b : "";
+      fclose(g);
+    }
+    expect(left == "half a line of the other writer", "two writers", "another writer's temp file was taken over");
+    unlink(other.c_str());
+    sideload_status::Clear(path.c_str());
+  }
 
   for (bool hero : {false, true}) {  // --sideload shows text; --sideload_auto_reboot does not
     const char* mode = hero ? "auto_reboot" : "sideload";
     ui.show_text = !hero;
-    ui.progressBarType = ScreenRecoveryUI::EMPTY;
+    ui.progressBarType = ScreenRecoveryUI::EMPTY; ui.op_ = {};
     ui.current_icon_ = ScreenRecoveryUI::EMPTY;
     ui.first_error_.clear();
-    ui.last_step_ = "to the device with \"adb sideload <filename>\"...";
+    ui.last_step_ = "to the device with \"adb sideload <filename>\"..."; ui.op_.Step("to the device with \"adb sideload <filename>\"...");
 
     // 1. ApplyFromAdb: waiting for the PC.
     sideload_status::Status s;
     s.state = "Waiting";
-    sideload_status::Write(s, path.c_str());
+    sideload_status::Write(s, path.c_str(), wall_now());
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     auto a = ui.ComputeActivity();
     expect(a.label == "Waiting for adb sideload from PC", mode, "waiting label: " + a.label);
     expect(a.detail.find("adb sideload") != std::string::npos, mode, "waiting command: " + a.detail);
@@ -58,7 +92,8 @@ int main(int argc, char** argv) {
     s.state = "Receiving";
     s.total = 4939212390LL;
     s.done = (s.total * 46 + 99) / 100;
-    sideload_status::Write(s, path.c_str());
+    sideload_status::Write(s, path.c_str(), wall_now());
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Receiving package", mode, "receiving label: " + a.label);
     expect(a.show_percent && a.percent == 46, mode, "receiving percent " + std::to_string(a.percent));
@@ -66,11 +101,12 @@ int main(int argc, char** argv) {
     render(ui, buffer.get(), png((std::string(mode) + "-2-receiving").c_str()), hero);
 
     // 3. The installer runs: its newest ui_print line and the install progress.
-    ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
+    ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
     ui.progressScopeStart = 0.25;
     ui.progressScopeSize = 0.5;
-    ui.progress = 0.5;
-    ui.last_step_ = "Patching system image unconditionally...";
+    ui.progress = 0.5; ui.op_.Progress(static_cast<int>((0.5) * 100));
+    ui.last_step_ = "Patching system image unconditionally..."; ui.op_.Step("Patching system image unconditionally...");
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.detail == ui.last_step_, mode, "install step: " + a.detail);
     expect(a.show_percent && a.percent == 50, mode, "install percent " + std::to_string(a.percent));
@@ -81,21 +117,27 @@ int main(int argc, char** argv) {
     expect(sideload_status::IsErrorLine(abort_line), mode, "abort line counts as an error");
     expect(!sideload_status::IsErrorLine(ui.last_step_), mode, "a step is not an error");
     ui.first_error_ = abort_line;
-    ui.last_step_ = "Install from ADB complete (status: 1).";
+    ui.last_step_ = "Install from ADB complete (status: 1)."; ui.op_.Step("Install from ADB complete (status: 1).");
     s.state = "Failed";
     s.name = "package.zip";
     s.message = "status 1";
-    sideload_status::Write(s, path.c_str());
+    sideload_status::Write(s, path.c_str(), wall_now());
+    ui.op_.End(false, "status 1", now());  // install.cpp: the result
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Install failed" && a.state == 3, mode, "failed label: " + a.label);
     expect(a.detail == abort_line, mode, "failed detail: " + a.detail);
     render(ui, buffer.get(), png((std::string(mode) + "-4-failed").c_str()), hero);
 
-    // 4b. A good install.
+    // 4b. A good install (another run: an operation only moves forward).
     ui.first_error_.clear();
+    ui.op_ = {};
+    ui.op_.Begin(operation::Kind::kInstall, "package.zip", now());
+    ui.op_.End(true, "Install complete", now());
     s.state = "Done";
     s.message.clear();
-    sideload_status::Write(s, path.c_str());
+    sideload_status::Write(s, path.c_str(), wall_now());
+    Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
     a = ui.ComputeActivity();
     expect(a.label == "Install complete" && a.state == 2 && a.percent == 100, mode, "done: " + a.label);
     render(ui, buffer.get(), png((std::string(mode) + "-5-done").c_str()), hero);
@@ -104,8 +146,9 @@ int main(int argc, char** argv) {
   // Install from storage / --update_package: no adb, the installer phases alone.
   sideload_status::Clear(path.c_str());
   ui.show_text = true;
-  ui.progressBarType = ScreenRecoveryUI::DETERMINATE;
-  ui.last_step_ = "Verifying update package...";
+  ui.progressBarType = ScreenRecoveryUI::DETERMINATE; ui.op_.Begin(operation::Kind::kInstall, "rom.zip", 0);
+  ui.last_step_ = "Verifying update package..."; ui.op_.Step("Verifying update package...");
+  Advance(ui, 48);  // 2 s on: past the panel hold of the previous phase
   auto a = ui.ComputeActivity();
   expect(a.detail == ui.last_step_ && a.show_percent, "storage", "install step: " + a.detail);
   // A stale or garbled status never shows.
@@ -115,5 +158,6 @@ int main(int argc, char** argv) {
 
   sideload_status::Clear(path.c_str());
   cairo_destroy(ctx);
+  if (osc.Report("sideload phases")) ++failures;
   return failures ? 1 : 0;
 }

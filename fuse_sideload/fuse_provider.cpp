@@ -24,6 +24,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <functional>
 
 #include <android-base/file.h>
@@ -99,42 +100,28 @@ bool FuseBlockDataProvider::ReadBlockAlignedData(uint8_t* buffer, uint32_t fetch
     return false;
   }
 
-  auto read_ranges =
-      ranges_.GetSubRanges(offset / source_block_size_, fetch_size / source_block_size_);
+  // Include the partial block in the logical lookup. It can start a new
+  // extent anywhere on disk, even before the preceding physical block.
+  const uint64_t blocks = (static_cast<uint64_t>(fetch_size) + source_block_size_ - 1) /
+                          source_block_size_;
+  auto read_ranges = ranges_.GetSubRanges(offset / source_block_size_, blocks);
   if (!read_ranges) {
     return false;
   }
 
-  uint8_t* next_out = buffer;
+  uint64_t remaining = fetch_size;
   for (const auto& [range_start, range_end] : read_ranges.value()) {
     uint64_t bytes_start = static_cast<uint64_t>(range_start) * source_block_size_;
-    uint64_t bytes_to_read = static_cast<uint64_t>(range_end - range_start) * source_block_size_;
-    if (!android::base::ReadFullyAtOffset(fd_, next_out, bytes_to_read, bytes_start)) {
+    uint64_t bytes_to_read =
+        std::min(remaining, static_cast<uint64_t>(range_end - range_start) * source_block_size_);
+    if (!android::base::ReadFullyAtOffset(fd_, buffer, bytes_to_read, bytes_start)) {
       PLOG(ERROR) << "Failed to read " << bytes_to_read << " bytes at offset " << bytes_start;
       return false;
     }
-
-    next_out += bytes_to_read;
+    buffer += bytes_to_read;
+    remaining -= bytes_to_read;
   }
-
-  if (uint64_t tailing_bytes = fetch_size % source_block_size_; tailing_bytes != 0) {
-    // Calculate the offset to last partial block. Two possibilities as below:
-    // 1: fetch_size < source_block_size_, the read_ranges is a blank range_set.
-    //    Get the last block num through GetBlockNumber() of the offset block.
-    // 2: fetch_size >= source_block_size_, the last block num is already stored
-    //    in read-ranges by GetSubRanges() above.
-    uint64_t tailing_offset =
-        read_ranges.value()
-            ? static_cast<uint64_t>((read_ranges->cend() - 1)->second) * source_block_size_
-            : static_cast<uint64_t>(ranges_.GetBlockNumber(offset / source_block_size_)) *
-                  source_block_size_;
-    if (!android::base::ReadFullyAtOffset(fd_, next_out, tailing_bytes, tailing_offset)) {
-      PLOG(ERROR) << "Failed to read tailing " << tailing_bytes << " bytes at offset "
-                  << tailing_offset;
-      return false;
-    }
-  }
-  return true;
+  return remaining == 0;
 }
 
 std::unique_ptr<FuseDataProvider> FuseBlockDataProvider::CreateFromBlockMap(

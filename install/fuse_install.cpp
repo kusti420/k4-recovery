@@ -34,10 +34,10 @@
 #include <android-base/logging.h>
 #include <android-base/strings.h>
 
-#include "bootloader_message/bootloader_message.h"
 #include "fuse_provider.h"
 #include "fuse_sideload.h"
 #include "install/install.h"
+#include "recovery_ui/install_ux.h"
 #include "recovery_utils/roots.h"
 
 namespace fs = std::filesystem;
@@ -49,84 +49,32 @@ using android::volmgr::VolumeManager;
 // appear, before timing out.
 static constexpr int SDCARD_INSTALL_TIMEOUT = 10;
 
-// Set the BCB to reboot back into recovery (it won't resume the install from
-// sdcard though).
-static void SetSdcardUpdateBootloaderMessage() {
-  std::vector<std::string> options;
-  std::string err;
-  if (!update_bootloader_message(options, &err)) {
-    LOG(ERROR) << "Failed to set BCB message: " << err;
-  }
-}
-
-// Returns the selected filename, or an empty string.
-std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images) {
+// Returns the selected filename, "" when backed out, or "@" for home. Folders
+// come first, packages newest first; Back goes up one folder and leaves at
+// the top of 'path'.
+std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images,
+                            const std::vector<install_ux::Shortcut>& shortcuts) {
   if (access(path.c_str(), R_OK | X_OK)) {
     PLOG(ERROR) << "error opening " << path;
     return "";
   }
-
-  std::vector<std::string> dirs;
-  std::vector<std::string> entries{ "../" };  // "../" is always the first entry.
-
-  for (const auto& entry : fs::directory_iterator(path)) {
-    std::string name = entry.path().filename().string();
-
-    // Skip "." and ".." entries.
-    if (name == "." || name == "..") continue;
-
-    if (entry.is_directory()) {
-      dirs.push_back(name + "/");
-    } else if (entry.is_regular_file()) {
-      if ((images && android::base::EndsWithIgnoreCase(name, ".img")) ||
-          android::base::EndsWithIgnoreCase(name, ".zip") ||
-          android::base::EndsWithIgnoreCase(name, ".map")) {
-        entries.push_back(name);
-      }
-    }
-  }
-
-  std::sort(dirs.begin(), dirs.end());
-  std::sort(entries.begin(), entries.end());
-
-  // Append dirs to the entries list.
-  entries.insert(entries.end(), dirs.begin(), dirs.end());
-
-  std::vector<std::string> headers{ "Choose a package to install:", path };
-
-  size_t chosen_item = 0;
-  while (true) {
-    chosen_item = ui->ShowMenu(
-        headers, entries, chosen_item, true,
+  auto show = [&](const std::vector<std::string>& headers, const std::vector<std::string>& items,
+                  size_t initial) -> size_t {
+    size_t chosen = ui->ShowMenu(
+        headers, items, initial, true,
         std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
+    if (chosen == static_cast<size_t>(Device::kGoBack)) return install_ux::kBack;
+    if (chosen == static_cast<size_t>(Device::kGoHome)) return install_ux::kHomeKey;
+    return chosen;
+  };
+  auto choice = install_ux::Browse(path, shortcuts, images, show,
+                                   images ? "Install: choose a zip or image" : "Install: choose a zip");
+  if (choice.kind == install_ux::Choice::kHome) return "@";
+  return choice.path;
+}
 
-    // Return if WaitKey() was interrupted.
-    if (chosen_item == static_cast<size_t>(RecoveryUI::KeyError::INTERRUPTED)) {
-      return "";
-    }
-    if (chosen_item == Device::kGoHome) {
-      return "@";
-    }
-    if (chosen_item == Device::kGoBack || chosen_item == 0) {
-      // Go up but continue browsing (if the caller is browse_directory).
-      return "";
-    }
-
-    const std::string& item = entries[chosen_item];
-
-    std::string new_path = path + "/" + item;
-    if (new_path.back() == '/') {
-      // Recurse down into a subdirectory.
-      new_path.pop_back();
-      std::string result = BrowseDirectory(new_path, device, ui, images);
-      if (!result.empty()) return result;
-    } else {
-      // Selected a zip file: return the path to the caller.
-      return new_path;
-    }
-  }
-
-  // Unreachable.
+std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui, bool images) {
+  return BrowseDirectory(path, device, ui, images, {});
 }
 
 static bool StartInstallPackageFuse(std::string_view path) {
@@ -160,19 +108,28 @@ InstallResult InstallWithFuseFromPath(std::string_view path, Device* device) {
     _exit(status ? EXIT_SUCCESS : EXIT_FAILURE);
   }
 
-  // FUSE_SIDELOAD_HOST_PATHNAME will start to exist once the fuse in child process is ready.
+  if (child < 0) {
+    PLOG(ERROR) << "Cannot start FUSE package provider";
+    return INSTALL_ERROR;
+  }
+
+  // A positive return from waitpid has already reaped the provider.
+  // Never open a stale package or signal a PID we no longer own.
   InstallResult result = INSTALL_ERROR;
   int status;
-  bool waited = false;
   for (int i = 0; i < SDCARD_INSTALL_TIMEOUT; ++i) {
-    if (waitpid(child, &status, WNOHANG) == -1) {
-      result = INSTALL_ERROR;
-      waited = true;
-      break;
+    const pid_t ready = TEMP_FAILURE_RETRY(waitpid(child, &status, WNOHANG));
+    if (ready < 0) {
+      PLOG(ERROR) << "Cannot wait for FUSE package provider";
+      return INSTALL_ERROR;
+    }
+    if (ready == child) {
+      LOG(ERROR) << "FUSE provider exited before the package was ready";
+      return INSTALL_ERROR;
     }
 
     struct stat sb;
-    if (stat(FUSE_SIDELOAD_HOST_PATHNAME, &sb) == -1) {
+    if (TEMP_FAILURE_RETRY(stat(FUSE_SIDELOAD_HOST_PATHNAME, &sb)) == -1) {
       if (errno == ENOENT && i < SDCARD_INSTALL_TIMEOUT - 1) {
         sleep(1);
         continue;
@@ -186,22 +143,21 @@ InstallResult InstallWithFuseFromPath(std::string_view path, Device* device) {
     auto package =
         Package::CreateFilePackage(FUSE_SIDELOAD_HOST_PATHNAME,
                                    std::bind(&RecoveryUI::SetProgress, ui, std::placeholders::_1));
-    result = InstallPackage(package.get(), FUSE_SIDELOAD_HOST_PATHNAME, false, 0 /* retry_count */,
-                            device);
+    // The FUSE file provides the bytes. Keep the selected package's name
+    // for the installer result and the install log.
+    result = InstallPackage(package.get(), path, false, 0 /* retry_count */, device);
     break;
   }
 
-  if (!waited) {
-    // Calling stat() on this magic filename signals the fuse
-    // filesystem to shut down.
-    struct stat sb;
-    stat(FUSE_SIDELOAD_HOST_EXIT_PATHNAME, &sb);
-
-    waitpid(child, &status, 0);
-  }
-
-  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-    LOG(ERROR) << "Error exit from the fuse process: " << WEXITSTATUS(status);
+  // Preserve the installation outcome even if provider cleanup fails.
+  struct stat sb;
+  TEMP_FAILURE_RETRY(stat(FUSE_SIDELOAD_HOST_EXIT_PATHNAME, &sb));
+  if (TEMP_FAILURE_RETRY(waitpid(child, &status, 0)) < 0) {
+    PLOG(ERROR) << "Cannot reap FUSE package provider";
+  } else if (WIFSIGNALED(status)) {
+    LOG(ERROR) << "FUSE provider killed by signal " << WTERMSIG(status);
+  } else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    LOG(ERROR) << "FUSE provider exited abnormally, status " << status;
   }
 
   return result;
@@ -225,7 +181,6 @@ InstallResult ApplyFromStorage(Device* device, VolumeInfo& vi) {
   }
 
   ui->Print("\n-- Install %s ...\n", path.c_str());
-  SetSdcardUpdateBootloaderMessage();
 
   auto result = InstallWithFuseFromPath(path, device);
 

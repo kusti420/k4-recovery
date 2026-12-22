@@ -1,0 +1,20 @@
+# trace v1: SYNTHETIC: an install from storage (local fuse provider). The updater keeps reading the
+# package after install.cpp ended the operation; a local provider reports nothing (fuse_provider.h),
+# so the panel stays on the result until the reboot.
+0.0000 side Clear
+0.0100 ui Print Supported API: 3
+0.0200 ui SetBackground INSTALLING_UPDATE
+0.0300 ui SetProgressType DETERMINATE
+0.0400 ui ShowProgress 0.25 60
+0.5000 ui SetProgress 1
+0.6000 upd progress 1 0
+1.0000 upd set_progress 0.5
+2.0000 upd set_progress 1
+2.5000 upd ui_print Installing boot image...
+3.0000 side Done 0 0 package.zip
+3.1000 ui Print Clearing BCB
+3.2000 ui Print Automount: mounted /data
+7.0000 side Clear
+7.1000 ui SetProgressType DETERMINATE
+7.2000 ui Print Installing update...
+12.0000 mark hold

@@ -1,0 +1,17 @@
+# trace v1: SYNTHETIC: a command-file install from storage that aborts in the system image.
+0.0000 side Clear
+0.0100 ui Print Supported API: 3
+0.0200 ui SetBackground INSTALLING_UPDATE
+0.0300 ui SetProgressType DETERMINATE
+0.0400 ui ShowProgress 0.25 60
+6.0000 pkg SetProgress 1
+6.1000 ui Print Installing update...
+6.2000 upd ui_print Patching system image unconditionally...
+6.2100 upd progress 0.6 0
+9.0000 upd set_progress 0.4
+9.1000 upd ui_print E1001: Failed to update system image.
+9.2000 side Failed 0 0 package.zip
+9.3000 ui Print Installation aborted.
+9.4000 ui SetBackground ERROR
+9.5000 ui ShowText 1
+15.000 mark hold

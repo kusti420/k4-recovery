@@ -1,0 +1,113 @@
+# trace v1: reconstructed from the log's ui_print and blockimg lines plus the package's updater-script
+# package K4_UN1CA_9.3.230-4254a232_20261219_a52sxq-sign.zip; times in seconds from the first event
+0.0000 mark install_start
+0.0005 side Clear
+0.0010 fuse start package.zip
+1.0109 ui Print Supported API: 3
+1.0343 ui Print Finding update package...
+1.0850 ui SetBackground INSTALLING_UPDATE
+1.0860 ui SetProgressType DETERMINATE
+1.0870 ui ShowProgress 0.25 60
+1.1590 ui Print Verifying update package...
+2.4990 pkg SetProgress 0.0250
+2.4995 fuse read 0.0000 0.0250
+3.9139 pkg SetProgress 0.0500
+3.9144 fuse read 0.0250 0.0500
+5.3289 pkg SetProgress 0.0750
+5.3294 fuse read 0.0500 0.0750
+6.7438 pkg SetProgress 0.1000
+6.7443 fuse read 0.0750 0.1000
+8.1587 pkg SetProgress 0.1250
+8.1592 fuse read 0.1000 0.1250
+9.5737 pkg SetProgress 0.1500
+9.5742 fuse read 0.1250 0.1500
+10.9886 pkg SetProgress 0.1750
+10.9891 fuse read 0.1500 0.1750
+12.4035 pkg SetProgress 0.2000
+12.4040 fuse read 0.1750 0.2000
+13.8185 pkg SetProgress 0.2250
+13.8190 fuse read 0.2000 0.2250
+15.2334 pkg SetProgress 0.2500
+15.2339 fuse read 0.2250 0.2500
+16.6483 pkg SetProgress 0.2750
+16.6488 fuse read 0.2500 0.2750
+18.0633 pkg SetProgress 0.3000
+18.0638 fuse read 0.2750 0.3000
+19.4782 pkg SetProgress 0.3250
+19.4787 fuse read 0.3000 0.3250
+20.8932 pkg SetProgress 0.3500
+20.8937 fuse read 0.3250 0.3500
+22.3081 pkg SetProgress 0.3750
+22.3086 fuse read 0.3500 0.3750
+23.7230 pkg SetProgress 0.4000
+23.7235 fuse read 0.3750 0.4000
+25.1380 pkg SetProgress 0.4250
+25.1385 fuse read 0.4000 0.4250
+26.5529 pkg SetProgress 0.4500
+26.5534 fuse read 0.4250 0.4500
+27.9678 pkg SetProgress 0.4750
+27.9683 fuse read 0.4500 0.4750
+29.3828 pkg SetProgress 0.5000
+29.3833 fuse read 0.4750 0.5000
+30.7977 pkg SetProgress 0.5250
+30.7982 fuse read 0.5000 0.5250
+32.2127 pkg SetProgress 0.5500
+32.2132 fuse read 0.5250 0.5500
+33.6276 pkg SetProgress 0.5750
+33.6281 fuse read 0.5500 0.5750
+35.0425 pkg SetProgress 0.6000
+35.0430 fuse read 0.5750 0.6000
+36.4575 pkg SetProgress 0.6250
+36.4580 fuse read 0.6000 0.6250
+37.8724 pkg SetProgress 0.6500
+37.8729 fuse read 0.6250 0.6500
+39.2873 pkg SetProgress 0.6750
+39.2878 fuse read 0.6500 0.6750
+40.7023 pkg SetProgress 0.7000
+40.7028 fuse read 0.6750 0.7000
+42.1172 pkg SetProgress 0.7250
+42.1177 fuse read 0.7000 0.7250
+43.5321 pkg SetProgress 0.7500
+43.5326 fuse read 0.7250 0.7500
+44.9471 pkg SetProgress 0.7750
+44.9476 fuse read 0.7500 0.7750
+46.3620 pkg SetProgress 0.8000
+46.3625 fuse read 0.7750 0.8000
+47.7770 pkg SetProgress 0.8250
+47.7775 fuse read 0.8000 0.8250
+49.1919 pkg SetProgress 0.8500
+49.1924 fuse read 0.8250 0.8500
+50.6068 pkg SetProgress 0.8750
+50.6073 fuse read 0.8500 0.8750
+52.0218 pkg SetProgress 0.9000
+52.0223 fuse read 0.8750 0.9000
+53.4367 pkg SetProgress 0.9250
+53.4372 fuse read 0.9000 0.9250
+54.8516 pkg SetProgress 0.9500
+54.8521 fuse read 0.9250 0.9500
+56.2666 pkg SetProgress 0.9750
+56.2671 fuse read 0.9500 0.9750
+57.6815 pkg SetProgress 1.0000
+57.6820 fuse read 0.9750 1.0000
+57.7028 ui Print Installing update...
+57.7028 mark updater_start
+60.7931 upd ui_print Starting AROMA-Next-Installer version 26.12
+60.7931 upd ui_print      2013 amarullz | 2026 Miustone
+84.6517 upd ui_print
+84.6517 upd ui_print ERROR: your stock firmware is too old. Your bootloader is A528BXXS2DWB5, this ROM needs A528BXXU5FWK4 (Android 14) or newer.
+84.6517 upd ui_print Nothing was changed on your phone.
+84.6518 upd ui_print Keep your current bootloader bit. A higher bit may prevent rollback.
+84.6518 upd ui_print Save the recovery log and check for a ROM compatible with your current firmware.
+84.6518 upd ui_print
+84.6518 upd ui_print script aborted: E3003: This package requires Android 14 firmware.
+84.9428 upd ui_print ERROR:   recovery: Error in /sideload/package.zip (status 1)
+84.9923 upd ui_print
+85.0323 upd progress 0.6 0
+85.0323 upd progress 0.1 0
+85.0323 upd progress 0.1 0
+85.0323 upd progress 0.1 0
+85.0323 upd progress 0.1 10
+85.0323 upd set_progress 1
+85.0423 side Failed 0 0 package.zip
+85.0433 mark install_end
+91.0423 mark hold

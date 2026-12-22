@@ -17,17 +17,26 @@
 #ifndef RECOVERY_SCREEN_UI_H
 #define RECOVERY_SCREEN_UI_H
 
+#include "recovery_ui/install_console.h"
+#include "recovery_ui/operation.h"
+#include "../../custom_home.h"
 #include <stdio.h>
 
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "ui.h"
+#include "../../page_hold.h"
+#include "recovery_ui/shot_request.h"
+#include "recovery_ui/lab_ui.h"
+#include "recovery_ui/theme_picker.h"
 #include "../../theme.h"
+#include "credential_pad.h"
 
 struct GRFont;
 
@@ -97,6 +106,8 @@ class DrawInterface {
                             const std::string& /* item */, bool /* selected */) const {
     return false;
   }
+  // The menu scrolls (a scroll bar at the right edge): rows keep clear of it.
+  virtual void RowsScroll(bool /* scrolls */) const {}
 };
 
 // Interface for classes that maintain the menu selection and display.
@@ -122,6 +133,8 @@ class Menu {
   virtual bool IsDashboard() const { return false; }
   // Text of an item, empty for menus without text items (no RTTI on device).
   virtual std::string TextItem(size_t /* index */) const { return {}; }
+  // Header lines of a text menu, empty for graphic menus.
+  virtual std::vector<std::string> TextHeaders() const { return {}; }
   virtual void SetMenuHeight(int height) = 0;
   // Moves a scrollable menu by |dy| screen pixels (finger down shows earlier items).
   // Returns false when nothing moved: not scrollable, or already at that end.
@@ -196,6 +209,7 @@ class TextMenu : public Menu {
   //                                 ...
   const std::vector<std::string>& text_headers() const;
   std::string TextItem(size_t index) const override;
+  std::vector<std::string> TextHeaders() const override { return text_headers_; }
 
   // Checks if the menu items fit vertically on the screen. Returns true and set the
   // |cur_selection_str| if the items exceed the screen limit.
@@ -317,6 +331,7 @@ class MenuDrawFunctions : public DrawInterface {
                     bool selected) const override {
     return wrappee_.DrawItemText(x, y, w, h, item, selected);
   }
+  void RowsScroll(bool scrolls) const override { wrappee_.RowsScroll(scrolls); }
   int DrawTextLine(int x, int y, const std::string& line, bool bold) const override;
   int DrawTextLines(int x, int y, const std::vector<std::string>& lines) const override;
   int DrawWrappedTextLines(int x, int y, const std::vector<std::string>& lines) const override;
@@ -334,6 +349,7 @@ struct ConsoleRow {
   uint8_t kind = kPlain;
   bool first = true;  // first row of its log line; later rows are indented
   int repeat = 1;     // identical consecutive lines collapsed into this one
+  int64_t source = -1;  // absolute start byte of the LOG line, shared by wrapped rows
 };
 
 class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
@@ -343,6 +359,10 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
 
   bool Init(const std::string& locale) override;
   std::string GetLocale() const override;
+  void WithDrawLock(const std::function<void()>& f) override {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    f();
+  }
 
   // overall recovery state ("background image")
   void SetBackground(Icon icon) override;
@@ -363,6 +383,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   // printing messages
   void Print(const char* fmt, ...) override __printflike(2, 3);
   void PrintOnScreenOnly(const char* fmt, ...) override __printflike(2, 3);
+  void InstallStatus(const std::string& line) override;
+  void InstallerPrint(const std::string& line) override;
   void ShowFile(const std::string& filename) override;
 
   // menu display
@@ -465,6 +487,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void ProgressThreadLoop();
 
   virtual void ShowFile(FILE*);
+  void RecordStepLocked(const std::string& str);
   virtual void PrintV(const char*, bool, va_list);
   void PutChar(char);
   void ClearText();
@@ -530,6 +553,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   bool HasDashboard() const;
   void DrawDashboard();
   void DrawActivity();
+  void DrawSampledActivity();
   bool Styled() const;
   void DrawStatusBar();
   void DrawPageHeader(bool back, bool back_selected);
@@ -555,6 +579,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawMenuRow(int x, int y, int w, int h, const std::string& item, bool selected) const;
   bool DrawItemText(int x, int y, int w, int h, const std::string& item,
                     bool selected) const override;
+  void RowsScroll(bool scrolls) const override { rows_scroll_ = scrolls; }
+  mutable bool rows_scroll_ = false;
   void MenuText(int x, int y, const std::string& text, bool bold) const;
   struct Activity {
     std::string label, detail;
@@ -562,11 +588,17 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
     bool show_percent = false, pulse = false, usb = false;
   };
   Activity ComputeActivity();
+  bool ActivityChanged(const Activity& a) const;
   void DrawActivityLive();
-  void DrawHeroRing();
+  void DrawHeroRing(bool live = false);
   void DrawFish();
+  template <typename Render> void DrawOwedFrame(Render render);
+  void RefreshConsoleLive();
   bool DrawAnimationFrame(bool install_page);
+  bool FishOn() const;
+  bool anim_drew_ = false;  // the last animation frame changed pixels
   Activity activity_;
+  custom::PanelArbiter arbiter_;  // who owns the Activity panel
   double anim_poll_at_ = 0;
   long drawn_minute_ = 0;
   long console_size_ = -1;
@@ -591,6 +623,16 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   void DrawCardThemed(int x, int y, int w, int h, int kind) const;
   void DrawBackArrow(bool selected) const;
   void DrawPageHeaderThemed(bool back, bool back_selected);
+  void DrawRowThemed(int x, int y, int w, int h, int kind) const;
+  theme::Rgb RowGround(int kind) const;
+  void DrawRowTextThemed(int x, int y, int w, int h, const std::string& item, bool selected) const;
+  int DrawPageHeadings(int x, int y, const std::vector<std::string>& headers) const;
+  static std::string PageNameOf(const std::vector<std::string>& headers);
+  void DrawLogPanel(int x, int y, int w, int h) const;
+  int LogPitch() const;
+  void DrawLogRow(int x, int y, const std::string& row) const;
+  std::string page_name_;
+  std::vector<std::string> page_items_;
   void DrawSelection(const theme::Rect& r) const;
   void DrawHomeItem(int i, const theme::Rect& r, bool selected);
   void DrawConsoleButtonThemed(const theme::Rect& r) const;
@@ -598,25 +640,112 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   theme::Rgb ActBody() const;
   void DrawActivityThemed();
   void DrawRingLive();
+  bool DrawDigits(int cx, int cy, const std::string& s) const;
   void DrawActivityLiveThemed();
   void DrawInstallThemed();
   void ReadConsole(int cols, int line_h);
   std::unique_ptr<GRSurface> home_img_, home_sel_img_, page_img_, title_img_;
   GRFont* theme_font_ = nullptr;
+  // Optional big type (theme key big_font) for percentages and slab words.
+  GRFont* big_font_ = nullptr;
+  int big_font_w_ = 0, big_font_h_ = 0;
+  std::vector<int> big_left_, big_adv_;
+  int BigW(const std::string& s, int cell) const;
+  int BigH(int cell) const;
+  void BigT(int x, int y, const std::string& s, int cell, bool dots) const;
+  // Background animation layer (theme key rain_font, theme_draw.inc DrawRain).
+  GRFont* rain_font_ = nullptr;
+  int rain_w_ = 0, rain_h_ = 0;
+  int rain_seen_tick_ = -1, rain_owed_ = 0;
+  mutable int rain_drawn_tick_ = -1;
+  double rain_pause_until_ = 0;
+  bool RainOn() const;
+  int RainTick() const;
+  void DrawRain();
+  bool RainFrame(const unsigned char** px, int* stride) const;
+  void RainGlyph(int x, int y, int glyph) const;
+  void RainBlockText(std::vector<theme::Rect>*) const {}  // the phone's text is in the pixels
+  // Optional mid-size display type (theme key mid_font) for slab lines and page names.
+  GRFont* mid_font_ = nullptr;
+  int mid_font_w_ = 0, mid_font_h_ = 0;
+  std::vector<int> mid_left_, mid_adv_;
+  int MidW(const std::string& s) const;
+  // Host tests group glyph-by-glyph type into one text span; nothing on the phone.
+  void TextRun(bool, int, int, int, int, const std::string&) const {}
+  void MidT(int x, int y, const std::string& s) const;
+  // Proportional body text (theme key body_font + its .metrics).
+  int body_font_w_ = 0, body_font_h_ = 0;
+  std::vector<int> body_left_[2], body_adv_[2];
+  int BW(const std::string& s, bool bold = false) const;
+  void BText(int x, int y, const std::string& s, bool bold) const;
+  std::string BFit(const std::string& s, int px, int cw_unused = 0) const;
+  GRFont* body_font_ = nullptr;
+  // Optional page-name type (theme key name_font).
+  GRFont* name_font_ = nullptr;
+  int name_font_w_ = 0, name_font_h_ = 0;
+  std::vector<int> name_left_, name_adv_;
+  int NameW(const std::string& s) const;
+  void NameT(int x, int y, const std::string& s) const;
   bool theme_budget_pending_ = false;
   bool LoadTheme(const std::string& id);
+  bool LoadThemeFrom(const std::string& id, const std::string& dir);
 
  public:
   std::vector<std::pair<std::string, std::string>> ThemeList() override;
   bool ApplyTheme(const std::string& id, bool persist) override;
   std::string CurrentTheme() override;
   void ShowThemePicker() override;
+  void ShowThemeList();
 
  protected:
-  void ShowConsole(const std::string& path = "");
+  void ShowConsole(const std::string& path = "", bool refreshable = false);
+  bool OnInstallInput(const InputEvent& evt) override;
+  void SideloadWaiting(bool waiting) override;
+  void BeginOperation(OperationKind kind, const std::string& name) override;
+  void EndOperation(bool ok, const std::string& detail) override;
+  // Nobody reads the input queue (the main thread installs): the input thread
+  // opens and closes the console over the LOG page (install_console.h).
+  bool InstallPageLocked() const;
+  void EndCredential() override;
+  void CommandInstallPreview(bool enabled) override;
+  bool pending_sideload_ = false;
+  void EnterSideloadWaitingLocked();
+  bool command_preview_ = false;
+  bool OnTouchPath(const Point& raw, int phase) override;
+  bool AskCredential(int kind, const std::string& title, const std::string& message,
+                     const std::string& error, int attempts, std::string* out) override;
+  void TimedFlip();
+  void DescribeModal(lab_ui::Page& page);
+  void DescribePicker(lab_ui::Page& page);
+  void DescribeConsole(lab_ui::Page& page);
+  void DescribeHome(lab_ui::Page& page);
+  void DescribeMenu(lab_ui::Page& page);
+  void DrawCredential();
+  // Theme picker gallery and preview (picker.inc, theme_picker.h).
+  using GRSurfaceT = GRSurface;
+  theme_picker::State* picker_ = nullptr;  // open while set; owned by ShowThemePicker
+  std::unique_ptr<Menu> picker_home_;      // home items: the preview draws the theme's home
+  bool picker_preview_ = false;            // DrawActivity gives way to the bar
+  double picker_fling_v_ = 0, picker_fling_px_ = 0;
+  shot_request::Poll shot_poll_;  // progress thread: serve a waiting screenshot request
+  std::map<std::string, std::unique_ptr<GRSurface>> thumbs_;  // decoded once per theme
+  GRSurfaceT* PickerThumb(const std::string& id);
+  std::vector<int> text_left_, text_adv_;
+  int PropW(const std::string& s) const;
+  void PropT(int x, int y, const std::string& s, bool bold) const;
+  std::string PropFit(const std::string& s, int px) const;
+  void DrawThemePicker();
+  void DrawPickerThumb(const theme_picker::State& s, size_t i);
+  void DrawPickerBar();
+  theme::Rect t_home_activity() const;
+  bool cred_open_ = false;
+  credential::Pad cred_pad_;
+  std::string cred_title_, cred_msg_, cred_err_;
+  int cred_attempts_ = 0;
   bool OnDrag(int dy, bool release, double velocity) override;
   void StepFling(double t);
   bool console_open_ = false;
+  bool install_console_ = false;  // opened over the install page (OnInstallInput)
   double console_px_ = 0;     // scrolled back from the newest line, in pixels
   bool drag_dirty_ = false;   // the console moved and waits for the next frame
   double fling_v_ = 0, menu_fling_v_ = 0, menu_fling_px_ = 0, fling_t_ = 0;
@@ -624,10 +753,17 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   int console_scroll_ = 0, console_rows_ = 1;
   double console_read_at_ = 0;
   std::vector<ConsoleRow> console_lines_;
+  // The install's own output, owned by the install: cleared by
+  // BeginOperation(kInstall), fed only by InstallerPrint, frozen by
+  // EndOperation. The install console shows this and nothing else.
+  std::vector<std::string> installer_out_;
+  unsigned long installer_gen_ = 0, console_gen_ = 0;
   int console_line_h_ = 36;
   int console_pill_x_ = 0, console_pill_y_ = 0, console_pill_w_ = 0, console_pill_h_ = 0;
   std::string console_log_ = "/tmp/recovery.log";
   std::string sys_root_;
+  // Directory of the harness and adb push progress files (host tests: a private one).
+  std::string tmp_dir_ = "/tmp";
   mutable UIElement last_color_ = UIElement::MENU;
   std::unique_ptr<GRSurface> tiles_, fish_, title_;
   std::unique_ptr<GRSurface> lineage_logo_;
@@ -652,6 +788,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
 
   ProgressType progressBarType;
   std::string sideload_path_ = "/tmp/sideload.progress";  // sideload_status::Path()
+  void FeedOperationProgress();
+  operation::Machine op_;  // the running install or wipe: the Activity panel renders it (operation.h)
   std::string first_error_;  // first error line printed since the install started
   std::string last_step_;  // newest printed line, shown in the Activity panel
 
@@ -662,6 +800,9 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   bool pagesIdentical;
 
   size_t text_cols_, text_rows_;
+  // Columns new log text wraps at: text_cols_, less for a wider theme font.
+  size_t wrap_cols_ = 0;
+  size_t WrapCols() const { return wrap_cols_ ? wrap_cols_ : text_cols_; }
 
   // Log text overlay, displayed when a magic key is pressed.
   char** text_;
@@ -673,6 +814,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::vector<std::string> title_lines_;
 
   std::unique_ptr<Menu> menu_;
+  // The page just left stays on screen until the next one is complete (page_hold.h).
+  page_hold::PageHold<Menu> page_hold_;
   int menu_start_y_;
 
   // An alternate text screen, swapped with 'text_' when we're viewing a log file.
@@ -689,6 +832,7 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   int menu_char_width_;
 
   // The locale that's used to show the rendered texts.
+  bool locale_preview_ = false;  // protected by updateMutex
   std::string locale_;
   bool rtl_locale_;
 

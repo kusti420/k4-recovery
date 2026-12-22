@@ -32,7 +32,9 @@
 
 #include "bootloader_message/bootloader_message.h"
 #include "install/snapshot_utils.h"
+#include "recovery_ui/choice_store.h"
 #include "recovery_ui/ui.h"
+#include "wipe_choices.h"
 #include "recovery_utils/logging.h"
 #include "recovery_utils/roots.h"
 
@@ -122,10 +124,19 @@ bool WipeCache(RecoveryUI* ui, const std::function<bool()>& confirm_func,
   }
 
   ui->Print("\n-- Wiping cache...\n");
+  ui->BeginOperation(RecoveryUI::OperationKind::kWipe, "cache");
   ui->SetBackground(RecoveryUI::ERASING);
   ui->SetProgressType(RecoveryUI::INDETERMINATE);
 
-  bool success = EraseVolume("/cache", ui, new_fstype);
+  WipeChoices choices;
+  // An unmountable cache still needs to be repairable by formatting.
+  bool mounted = ensure_path_mounted(CACHE_ROOT) == 0;
+  bool success = !mounted || choices.Save();
+  if (success) success = EraseVolume(CACHE_ROOT, ui, new_fstype);
+  if (success && mounted) {
+    success = ensure_path_mounted(CACHE_ROOT) == 0 && choices.Restore();
+  }
+  ui->EndOperation(success, success ? "Cache wiped" : "Cache wipe failed");
   ui->Print("Cache wipe %s.\n", success ? "complete" : "failed");
   return success;
 }
@@ -133,11 +144,13 @@ bool WipeCache(RecoveryUI* ui, const std::function<bool()>& confirm_func,
 bool WipeData(Device* device, bool keep_memtag_mode, std::string_view data_fstype) {
   RecoveryUI* ui = device->GetUI();
   ui->Print("\n-- Wiping data %.*s...\n", static_cast<int>(data_fstype.size()), data_fstype.data());
+  ui->BeginOperation(RecoveryUI::OperationKind::kWipe, "data");
   ui->SetBackground(RecoveryUI::ERASING);
   ui->SetProgressType(RecoveryUI::INDETERMINATE);
 
   if (!FinishPendingSnapshotMerges(device)) {
     ui->Print("Unable to check update status or complete merge, cannot wipe partitions.\n");
+    ui->EndOperation(false, "Data wipe failed");
     return false;
   }
 
@@ -165,6 +178,7 @@ bool WipeData(Device* device, bool keep_memtag_mode, std::string_view data_fstyp
   if (success) {
     success &= device->PostWipeData();
   }
+  ui->EndOperation(success, success ? "Data wiped" : "Data wipe failed");
   ui->Print("Data wipe %s.\n", success ? "complete" : "failed");
   return success;
 }

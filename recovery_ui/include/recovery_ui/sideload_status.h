@@ -33,11 +33,13 @@ inline std::string Format(const Status& s, time_t now) {
 
 // Atomic replace, so a reader never sees half a line. Errors are ignored: the
 // display is best effort and must never break the install.
-inline void Write(const Status& s, const char* path = Path()) {
-  const std::string tmp = std::string(path) + ".tmp";
+// |now|: the wall clock (host tests pass their simulated one).
+inline void Write(const Status& s, const char* path = Path(), time_t now = time(nullptr)) {
+  // Recovery and minadbd's fuse server both write it: one temp file each.
+  const std::string tmp = std::string(path) + ".tmp" + std::to_string(getpid());
   int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
   if (fd < 0) return;
-  const std::string line = Format(s, time(nullptr));
+  const std::string line = Format(s, now);
   bool ok = write(fd, line.data(), line.size()) == static_cast<ssize_t>(line.size());
   close(fd);
   if (!ok || rename(tmp.c_str(), path) != 0) unlink(tmp.c_str());

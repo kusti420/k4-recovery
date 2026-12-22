@@ -160,6 +160,9 @@ void gr_save_frame(std::unique_ptr<GRSurface>* dst);
 bool gr_restore_frame(const GRSurface* src);
 // Restores rows [y0, y1) only.
 bool gr_restore_rows(const GRSurface* src, int y0, int y1);
+// The buffer being drawn, for reading back (4 bytes a pixel, unrotated
+// screens only; nullptr otherwise or before init). Read-only.
+const GRSurface* gr_draw_surface();
 unsigned int gr_get_width(const GRSurface* surface);
 unsigned int gr_get_height(const GRSurface* surface);
 

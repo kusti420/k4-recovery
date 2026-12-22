@@ -78,6 +78,7 @@ class Device {
     RESTORE_IMAGE = 111,
     BROWSE_FILES = 112,
     SETTINGS = 113,
+    TERMINAL = 114,
     MENU_BASE = 200,
     MENU_WIPE = 202,
     MENU_ADVANCED = 203,

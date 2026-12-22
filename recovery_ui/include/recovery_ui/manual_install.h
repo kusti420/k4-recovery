@@ -1,7 +1,10 @@
 #pragma once
 
+#include <functional>
+#include <utility>
+
 // Owned by one recovery Device. The ADB listener is created inside this
-// scope and joined before it ends. Rescue and unattended OTA never enter it.
+// scope and joined before it ends. Rescue retains kOff even with a start hook.
 //
 // A failed install check is decided here:
 // - outside a manual install (OTA, rescue): stop, as stock recovery does;
@@ -46,19 +49,32 @@ class ManualInstall {
     return "The zip failed an install check";
   }
 
+  // A queue shares one BCB marker. Opening a menu or waiting for the host
+  // never consumes this hook. Command-line OTA owns its own retry arguments.
+  void Start() {
+    if (on_start_) std::exchange(on_start_, nullptr)();
+  }
+
   class Selection {
    public:
-    explicit Selection(ManualInstall& state, Mode mode = Mode::kAttended)
-        : state_(state), previous_(state.mode_) {
+    explicit Selection(ManualInstall& state, Mode mode = Mode::kAttended,
+                       std::function<void()> on_start = {})
+        : state_(state), previous_(state.mode_), previous_start_(std::move(state.on_start_)) {
       state_.mode_ = mode;
+      state_.on_start_ = std::move(on_start);
     }
     Selection(const Selection&) = delete;
     Selection& operator=(const Selection&) = delete;
-    ~Selection() { state_.mode_ = previous_; }
+    ~Selection() {
+      state_.mode_ = previous_;
+      state_.on_start_ = std::move(previous_start_);
+    }
    private:
     ManualInstall& state_;
     Mode previous_;
+    std::function<void()> previous_start_;
   };
  private:
+  std::function<void()> on_start_;
   Mode mode_ = Mode::kOff;
 };

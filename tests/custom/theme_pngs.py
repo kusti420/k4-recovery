@@ -28,4 +28,14 @@ for conf in sorted(root.glob('*/theme.conf')):
             ok = ok and (w, h) == (1080, 2400)
         if not ok:
             print(f'{p}: {w}x{h} depth {depth} colour type {ctype} will not load in minui'); bad += 1
+# Picker thumbnails (theme_picker.h kThumbW x kThumbH): every theme has one,
+# the default theme's sits with the recovery images.
+for thumb in [p.parent / 'thumb.png' for p in sorted(root.glob('*/theme.conf'))] + \
+        [root.parent / 'res-xxhdpi/images/theme_thumb_default.png']:
+    data = thumb.read_bytes()[:33] if thumb.exists() else b''
+    if data[:8] != b'\x89PNG\r\n\x1a\n':
+        print(f'{thumb}: missing; run tools/themes/build.py --thumbs'); bad += 1; continue
+    w, h, depth, ctype = struct.unpack_from('>IIBB', data, 16)
+    if (w, h) != (360, 800) or depth > 8 or ctype not in (0, 2, 3) or (ctype == 2 and depth != 8):
+        print(f'{thumb}: {w}x{h} depth {depth} colour type {ctype} will not load as a thumbnail'); bad += 1
 sys.exit(1 if bad else 0)

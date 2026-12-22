@@ -23,6 +23,15 @@ package {
 
 cc_library {
     name: "librecovery_ui",
+    cflags: select(soong_config_variable("k4_recovery", "owner_brutalist"), {
+        true: ["-DK4_OWNER_BRUTALIST"],
+        default: [],
+    }),
+    product_variables: {
+        debuggable: {
+            cflags: ["-DK4_LAB_UI"],
+        },
+    },
     recovery_available: true,
 
     defaults: [

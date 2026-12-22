@@ -55,6 +55,7 @@
 #include "otautil/boot_state.h"
 #include "otautil/paths.h"
 #include "otautil/sysutil.h"
+#include "bcb_keep.h"
 #include "recovery.h"
 #include "recovery_ui/device.h"
 #include "recovery_ui/stub_ui.h"
@@ -167,10 +168,19 @@ static std::vector<std::string> get_args(const int argc, char** const argv, std:
   // finish the pending work, until FinishRecovery() is called.
   // This should only be done for boot-recovery command so that other commands
   // won't be overwritten.
-  if (boot_command == "boot-recovery") {
+  {
     std::vector<std::string> options(args.cbegin() + 1, args.cend());
-    if (!update_bootloader_message(options, &err)) {
-      LOG(ERROR) << "Failed to set BCB message: " << err;
+    if (bcb_keep::Keep(boot_command, options)) {
+      if (!update_bootloader_message(options, &err)) {
+        LOG(ERROR) << "Failed to set BCB message: " << err;
+      }
+    } else if (bcb_keep::ClearAtStart(boot_command, options)) {
+      // Nothing to resume: any later reboot (adb, crash, forced reset) boots Android.
+      if (!clear_bootloader_message(&err)) {
+        LOG(ERROR) << "Failed to clear BCB message: " << err;
+      } else {
+        LOG(INFO) << "Plain recovery boot: BCB cleared";
+      }
     }
   }
 
@@ -501,7 +511,9 @@ int main(int argc, char** argv) {
     device->RemoveMenuItemForAction(Device::ENTER_RESCUE);
   }
 
-  if (get_build_type() != "userdebug") {
+  // "Enable ADB" only opens adbd without a key; when init.rc already did
+  // (ro.adb.secure.recovery=0) the row would offer what is on: hidden.
+  if (get_build_type() != "userdebug" || android::base::GetProperty("ro.adb.secure.recovery", "") == "0") {
     device->RemoveMenuItemForAction(Device::ENABLE_ADB);
   }
 
@@ -653,7 +665,9 @@ int main(int argc, char** argv) {
 
       default:
         ui->Print("Rebooting...\n");
-        Reboot("unknown" + std::to_string(ret));
+        // A bare "unknownN" matches nothing in the Samsung kernel restart table, so the
+        // previous restart reason (often recovery) would stay and the phone boots recovery.
+        Reboot("userrequested,recovery,unknown" + std::to_string(ret));
         break;
     }
   }

@@ -2,7 +2,8 @@
 """Pre-render theme assets on the PC: font atlases, title strips and scene
 backdrops. Everything expensive (blur, glow, gradients, big type) is baked
 here so the phone only blits. Reads themes/<id>/theme.conf (the art.* keys),
-writes PNGs next to it. Usage: tools/themes/build.py [theme_id ...]
+writes PNGs next to it, and the picker thumbnail (thumb.png).
+Usage: tools/themes/build.py [theme_id ...] | --default | --thumbs [theme_id ...]
 
 Needs python3-pillow, g++ and fontconfig (fc-match). See docs/THEMES.md.
 """
@@ -39,20 +40,86 @@ def rgb(v, default='#000000'):
     return tuple(int(v[i:i + 2], 16) for i in (1, 3, 5))
 
 
+# Shipped OFL fonts (tools/themes/fonts, licences beside them): the build
+# does not depend on what the host has installed. Family -> (file, weight
+# axis?); static families list one file per weight.
+FONTS = Path(__file__).resolve().parent / 'fonts'
+SHIPPED = {
+    'Inter': 'Inter-VF.ttf',
+    'JetBrains Mono': 'JetBrainsMono-VF.ttf',
+    'JetBrainsMono Nerd Font Mono': 'JetBrainsMono-VF.ttf',
+    'Space Grotesk': 'SpaceGrotesk-VF.ttf',
+    'Nunito': 'Nunito-VF.ttf',
+    'VT323': {400: 'VT323-Regular.ttf'},
+    'Barlow Condensed': {400: 'BarlowCondensed-Regular.ttf', 700: 'BarlowCondensed-Bold.ttf',
+                         900: 'BarlowCondensed-Black.ttf'},
+    'Noto Sans Mono': {400: 'NotoSansMono-Regular.ttf', 700: 'NotoSansMono-Bold.ttf'},
+    'Noto Serif': {400: 'NotoSerif-Regular.ttf', 700: 'NotoSerif-Bold.ttf'},
+}
+# fontconfig weights (as in theme.conf specs like Inter:weight=210) to CSS.
+FC_WEIGHT = {0: 100, 40: 200, 50: 300, 80: 400, 100: 500, 180: 600, 200: 700, 205: 800, 210: 900, 215: 950}
+
+
+def parse_spec(family, bold=False):
+    """'Inter:weight=210' -> ('Inter', 900)."""
+    name, weight = family, 700 if bold else 400
+    if ':' in family:
+        name, _, rest = family.partition(':')
+        for part in rest.split(':'):
+            k, _, v = part.partition('=')
+            if k == 'weight' and v.isdigit():
+                n = int(v)
+                weight = FC_WEIGHT.get(n, min(FC_WEIGHT.values(), key=lambda w: abs(w - n)))
+            elif k == 'bold' or part == 'bold':
+                weight = 700
+    if bold:
+        weight = max(weight, 700)
+    return name.strip(), weight
+
+
 def font_file(family, bold=False):
+    name, weight = parse_spec(family, bold)
+    entry = SHIPPED.get(name)
+    if isinstance(entry, dict):
+        best = min(entry, key=lambda w: abs(w - weight))
+        return str(FONTS / entry[best])
+    if entry:
+        return str(FONTS / entry)
     spec = family + (':bold' if bold else '')
-    return subprocess.run(['fc-match', '-f', '%{file}', spec], capture_output=True, text=True, check=True).stdout
+    # Host fonts make the build depend on the PC (themes still use DejaVu Sans
+    # for icons); RECOVERY_THEMES_STRICT_FONTS=1 makes this an error.
+    if os.environ.get('RECOVERY_THEMES_STRICT_FONTS') == '1':
+        sys.exit(f'error: font {name!r} is not shipped (tools/themes/fonts)')
+    print(f'warning: font {name!r} is not shipped; using the host font', file=sys.stderr)
+    path = subprocess.run(['fc-match', '-f', '%{file}', spec], capture_output=True, text=True, check=True).stdout
+    if not path or not Path(path).is_file():
+        sys.exit(f'error: font {name!r}: fc-match found no file')
+    return path
 
 
 def font(family, size, bold=False):
-    return ImageFont.truetype(font_file(family, bold), size)
+    f = ImageFont.truetype(font_file(family, bold), size)
+    name, weight = parse_spec(family, bold)
+    if isinstance(SHIPPED.get(name), str):
+        axes = f.get_variation_axes()
+        vals = []
+        for a in axes:
+            n = a.get('name')
+            n = n.decode() if isinstance(n, bytes) else n
+            if n == 'Weight':
+                vals.append(max(a['minimum'], min(a['maximum'], weight)))
+            elif n == 'Optical size':
+                vals.append(max(a['minimum'], min(a['maximum'], size * 3 // 4)))
+            else:
+                vals.append(a['default'])
+        f.set_variation_by_axes(vals)
+    return f
 
 
 _geometry_bin = None
 
 
-def geometry(conf_path):
-    """The layout table, from the same C++ header the phone uses."""
+def _host_bin():
     global _geometry_bin
     if _geometry_bin is None:
         tmp = tempfile.TemporaryDirectory()
@@ -62,7 +129,33 @@ def geometry(conf_path):
                        + subprocess.run(['pkg-config', '--cflags', '--libs', 'cairo'], capture_output=True,
                                         text=True, check=True).stdout.split(), check=True)
         _geometry_bin = out
-    res = subprocess.run([str(_geometry_bin), '--geometry', str(conf_path)], capture_output=True, text=True,
+    return _geometry_bin
+
+
+THUMB_W, THUMB_H = 360, 800  # theme_picker.h kThumbW, kThumbH
+
+
+def build_thumb(theme_id, dest):
+    """The picker thumbnail: the theme's idle home as the engine draws it
+    (host twin of the phone draw), at 1/3 scale. Rewritten only when more
+    than the status bar clock changed, so rebuilds stay quiet in git."""
+    with tempfile.TemporaryDirectory() as tmp:
+        full = Path(tmp) / 'home.png'
+        subprocess.run([str(_host_bin()), '--thumb', theme_id, str(full)], check=True, cwd=ROOT)
+        img = Image.open(full).convert('RGB').resize((THUMB_W, THUMB_H), Image.Resampling.LANCZOS)
+    if dest.exists():
+        old = Image.open(dest).convert('RGB')
+        if old.size == img.size:
+            band = (0, BAND // 3, THUMB_W, THUMB_H)
+            if old.crop(band).tobytes() == img.crop(band).tobytes():
+                return False
+    save(img, dest)
+    return True
+
+
+def geometry(conf_path):
+    """The layout table, from the same C++ header the phone uses."""
+    res = subprocess.run([str(_host_bin()), '--geometry', str(conf_path)], capture_output=True, text=True,
                          check=True, cwd=ROOT)
     return json.loads(res.stdout)
 
@@ -76,22 +169,31 @@ def save(img, path):
 
 # ---- Font atlas: minui format, 96 glyphs (0x20..0x7f) per row, regular row
 # then bold row, 8-bit grey.
-def build_font(kv, out):
-    family, size = kv['art.font'], int(kv.get('art.font_size', '40'))
-    dots = kv.get('art.font_style') == 'dots'
+def build_font(kv, out, key='art.font', name='font.png'):
+    family, size = kv[key], int(kv.get(key + '_size', '40'))
+    dots = kv.get(key + '_style') == 'dots'
     reg, bold = font(family, size * 3 // 4), font(family, size * 3 // 4, True)
     mono = abs(reg.getlength('i') - reg.getlength('M')) < 1
     # minui fonts are fixed-width: proportional faces get a cell near their
     # average letter, wide letters are squeezed a little.
-    cw = int(kv.get('art.font_cell', '0')) or math.ceil(reg.getlength('M') if mono else reg.getlength('n') * 1.08)
+    cw = int(kv.get(key + '_cell', '0')) or math.ceil(reg.getlength('M') if mono else reg.getlength('n') * 1.08)
+    # The engine's limits (ScreenRecoveryUI::LoadTheme): a theme past them builds
+    # but falls back to the default on the phone, so stop here instead.
+    if cw < 8 or size < 16:
+        sys.exit(f'error: {key}: cell {cw}x{size} under the engine minimum 8x16')
+    if key == 'art.big_font' and cw * 8 > 1000:
+        sys.exit(f'error: {key}: cell width {cw} over 125 (8 cells must fit 1000 px)')
     atlas = Image.new('L', (cw * 96, size * 2), 0)
     d = ImageDraw.Draw(atlas)
+    metrics = []  # per row: (left, advance) of the 96 glyphs, in atlas pixels
     for row, f in enumerate((reg, bold)):
+        metrics.append([])
         asc, desc = f.getmetrics()
         top = row * size + (size - asc - desc) // 2
         for i in range(96):
             ch = chr(32 + i) if i < 95 else ' '
             w = f.getlength(ch)
+            metrics[row].append((0, cw) if w > cw else (round((cw - w) / 2), max(1, round(w))))
             if w > cw:
                 g = Image.new('L', (math.ceil(w) + 2, size), 0)
                 ImageDraw.Draw(g).text((1, top - row * size), ch, font=f, fill=255)
@@ -109,7 +211,12 @@ def build_font(kv, out):
                 if src.getpixel((min(x + step // 2, src.width - 1), min(y + step // 2, src.height - 1))) > 110:
                     r = step * 0.42
                     d.ellipse([x + step / 2 - r, y + step / 2 - r, x + step / 2 + r, y + step / 2 + r], fill=255)
-    atlas.save(out / 'font.png', optimize=True)
+    atlas.save(out / name, optimize=True)
+    if key == 'art.body_font':
+        # Real advance widths for proportional body text (theme key body_font):
+        # <name>.metrics, two lines (regular, bold) of 96 "left advance" pairs.
+        (out / (Path(name).stem + '.metrics')).write_text(
+            '\n'.join(' '.join(f'{l} {a}' for l, a in row) for row in metrics) + '\n')
 
 
 # ---- Title strip: big type on the theme background.
@@ -120,8 +227,17 @@ def draw_title(img, kv, x0, y0, width, align=None):
     f = font(kv.get('art.title_font', 'Inter'), size, kv.get('art.title_weight', 'bold') == 'bold')
     color = rgb(kv.get('art.title_color', kv.get('ink', '#ffffff')))
     align = align or kv.get('art.title_align', 'left')
-    tw = f.getlength(text)
-    x = x0 + 60 if align == 'left' else x0 + (width - tw) / 2
+    track = float(kv.get('art.title_tracking', '0'))  # px between letters, negative = tighter
+    tl = lambda ff: ff.getlength(text) + track * (len(text) - 1)
+    tw = tl(f)
+    room = width - 2 * int(kv['art.title_x']) if 'art.title_x' in kv else width - 100
+    if tw > room:
+        # Never clip: a title wider than its strip shrinks to fit.
+        size = int(size * room / tw)
+        f = font(kv.get('art.title_font', 'Inter'), size, kv.get('art.title_weight', 'bold') == 'bold')
+        tw = tl(f)
+    lx = int(kv.get('art.title_x', '60'))
+    x = x0 + lx if align == 'left' else x0 + (width - tw) / 2
     y = y0 + int(kv.get('art.title_y', '40'))
     if kv.get('art.title_effect') == 'glow':
         glow = Image.new('RGB', img.size, (0, 0, 0))
@@ -129,13 +245,19 @@ def draw_title(img, kv, x0, y0, width, align=None):
         glow = glow.filter(ImageFilter.GaussianBlur(10))
         img.paste(Image.composite(glow, img, glow.convert('L').point(lambda v: min(255, v * 3))), (0, 0))
         d = ImageDraw.Draw(img)
-    d.text((x, y), text, font=f, fill=color)
+    if track:
+        cx = x
+        for ch in text:
+            d.text((cx, y), ch, font=f, fill=color)
+            cx += f.getlength(ch) + track
+    else:
+        d.text((x, y), text, font=f, fill=color)
     sub = kv.get('art.subtitle')
     if sub:
         fs = font(kv.get('art.subtitle_font', kv.get('art.title_font', 'Inter')), int(kv.get('art.subtitle_size', '38')))
         sw = fs.getlength(sub)
-        sx = x0 + 60 if align == 'left' else x0 + (width - sw) / 2
-        d.text((sx, y + size * 1.05), sub, font=fs, fill=rgb(kv.get('art.subtitle_color', kv.get('mute', '#888888'))))
+        sx = x0 + lx + 4 if align == 'left' else x0 + (width - sw) / 2
+        d.text((sx, y + size * float(kv.get('art.subtitle_gap', '1.05'))), sub, font=fs, fill=rgb(kv.get('art.subtitle_color', kv.get('mute', '#888888'))))
 
 
 def build_title(kv, out):
@@ -146,28 +268,6 @@ def build_title(kv, out):
 
 # ---- Scenes: full backdrops with the static menu drawn in, plus the same
 # with every item selected (the phone copies the selected item's rectangle).
-def blobs(img, spec):
-    small = Image.new('RGB', (W // 8, H // 8), img.getpixel((W // 2, H // 2)))
-    d = ImageDraw.Draw(small)
-    for cx, cy, r, c in spec:
-        d.ellipse([(cx - r) / 8, (cy - r) / 8, (cx + r) / 8, (cy + r) / 8], fill=rgb(c))
-    small = small.filter(ImageFilter.GaussianBlur(15))
-    img.paste(small.resize((W, H), Image.BICUBIC))
-
-
-def frosted(img, box, radius, tint=(255, 255, 255), alpha=0.13, border=(255, 255, 255), border_alpha=0.22, bw=2):
-    x, y, w, h = box
-    region = img.crop((x, y, x + w, y + h)).filter(ImageFilter.GaussianBlur(6))
-    region = Image.blend(region, Image.new('RGB', region.size, tint), alpha)
-    mask = Image.new('L', region.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius, fill=255)
-    img.paste(region, (x, y), mask)
-    edge = Image.new('RGB', region.size, border)
-    em = Image.new('L', region.size, 0)
-    ImageDraw.Draw(em).rounded_rectangle([0, 0, w - 1, h - 1], radius, outline=int(255 * border_alpha), width=bw)
-    img.paste(edge, (x, y), em)
-
-
 def chamfer(d, box, fill, outline=None, width=0, k=28):
     x, y, w, h = box
     pts = [(x + k, y), (x + w, y), (x + w, y + h - k), (x + w - k, y + h), (x, y + h), (x, y + k)]
@@ -180,42 +280,12 @@ def scene(kv, geo, selected, page):
     accent2, text, mute = rgb(kv.get('accent2', kv.get('accent'))), rgb(kv.get('text', kv.get('ink'))), rgb(kv.get('mute', '#888888'))
     img = Image.new('RGB', (W, H), bg)
     lf = font(kv.get('art.label_font', 'Inter'), int(kv.get('art.label_size', '44')), kv.get('art.label_weight') == 'bold')
-    icon_font = font('DejaVu Sans', int(kv.get('art.icon_size', '56')))
+    icon_font = font(kv.get('art.icon_font', 'DejaVu Sans'), int(kv.get('art.icon_size', '56')))
     case = kv.get('art.label_case', '')
     label = lambda s: s.upper() if case == 'upper' else s.lower() if case == 'lower' else s
     act = geo['page_activity'] if page else geo['activity']
 
-    if kind == 'glass':
-        blobs(img, [(200, 500, 380, '#FC3A07'), (900, 1300, 420, '#5b2cff'), (300, 2000, 360, '#00b3a4')])
-    elif kind == 'synthwave':
-        top, bot = rgb('#0d0221'), rgb('#2a0845')
-        d = ImageDraw.Draw(img)
-        for y in range(H):
-            t = y / H
-            d.line([(0, y), (W, y)], fill=tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
-        if not page:
-            ax, ay, aw, ah = geo['activity']
-            cx, cy, r = ax + aw // 2, ay + ah // 2, aw // 2 - 10
-            glow = Image.new('RGB', (W, H), (0, 0, 0))
-            ImageDraw.Draw(glow).ellipse([cx - r - 30, cy - r - 30, cx + r + 30, cy + r + 30], fill=(255, 60, 120))
-            glow = glow.filter(ImageFilter.GaussianBlur(40))
-            img = Image.composite(glow, img, glow.convert('L').point(lambda v: min(255, v * 2)))
-            d = ImageDraw.Draw(img)
-            for yy in range(cy - r, cy + r):
-                t = (yy - (cy - r)) / (2 * r)
-                half = math.sqrt(max(0, r * r - (yy - cy) ** 2))
-                c = (255, int(220 - 150 * t), int(60 + 60 * t))
-                d.line([(cx - half, yy), (cx + half, yy)], fill=c)
-            for k in range(6):
-                yy = cy + 20 + k * 36
-                d.rectangle([cx - r, yy, cx + r, yy + 6 + k * 3], fill=bot)
-            hz = ay + ah + 130
-            for k in range(11):
-                d.line([(540, hz), (-900 + k * 288, H)], fill=(255, 43, 214), width=2)
-            for k in range(9):
-                yy = hz + int((k / 8) ** 2 * (H - hz))
-                d.line([(0, yy), (W, yy)], fill=(255, 43, 214), width=2)
-    elif kind == 'crt':
+    if kind == 'crt':
         d = ImageDraw.Draw(img)
         d.rounded_rectangle([24, BAND + 6, W - 24, H - 24], 50, fill=rgb('#1c1000'))
     d = ImageDraw.Draw(img)
@@ -223,7 +293,16 @@ def scene(kv, geo, selected, page):
 
     # Title: home at the layout's title box, pages right of the back arrow.
     if page:
-        draw_title(img, kv, 150, 150, W - 150, align='left')
+        # page_title = name: the engine draws the headline itself.
+        if kind == 'crt' and kv.get('page_title') != 'name':
+            # The CRT title bar: an amber band with dark type, right of the back arrow.
+            amber, dark = rgb('#ffb000'), rgb('#120a00')
+            d.rectangle([140, 176, W - 64, 256], fill=amber)
+            tf = font(kv.get('art.title_font', 'Noto Sans Mono'), 44, True)
+            t = kv.get('art.title', 'Recovery')
+            d.text((140 + (W - 64 - 140 - tf.getlength(t)) / 2, 216 - 30), t, font=tf, fill=dark)
+        elif kv.get('page_title') != 'name':
+            draw_title(img, kv, 150, 150, W - 150, align='left')
     elif kv.get('art.title'):
         draw_title(img, kv, 0, geo['title'][1], W)
     d = ImageDraw.Draw(img)
@@ -232,20 +311,7 @@ def scene(kv, geo, selected, page):
         for i, (x, y, w, h) in enumerate(geo['items']):
             sel = selected
             name = label(LABELS[i])
-            if kind == 'glass':
-                frosted(img, (x, y, w, h), 40, alpha=0.24 if sel else 0.13, border=accent if sel else (255, 255, 255),
-                        border_alpha=1 if sel else .22, bw=4 if sel else 2)
-                d = ImageDraw.Draw(img)
-                d.text((x + 50, y + 30), ICONS[i], font=icon_font, fill=ink)
-                d.text((x + 50, y + h - 80), name, font=lf, fill=ink)
-            elif kind == 'synthwave':
-                c = (255, 43, 214) if sel else (45, 226, 230)
-                if sel:
-                    d.rounded_rectangle([x, y, x + w, y + h], 20, fill=(70, 10, 80))
-                d.rounded_rectangle([x, y, x + w, y + h], 20, outline=c, width=3)
-                tw = lf.getlength(name)
-                d.text((x + (w - tw) / 2, y + (h - lf.size) / 2 - 4), name, font=lf, fill=c)
-            elif kind == 'crt':
+            if kind == 'crt':
                 amber, dark = rgb('#ffb000'), rgb('#120a00')
                 if sel:
                     d.rectangle([x, y, x + w, y + h], fill=amber)
@@ -280,15 +346,7 @@ def scene(kv, geo, selected, page):
             d.line([(0, y_end), (W, y_end)], fill=(255, 255, 255), width=4)
 
     # Panels that stay under live text.
-    if kind == 'glass':
-        frosted(img, tuple(act), 60, alpha=0.14)
-        if not geo['console_inside'] and not page:
-            frosted(img, tuple(geo['console']), 60, alpha=0.18)
-            d = ImageDraw.Draw(img)
-            cx, cy, cw, ch = geo['console']
-            f = font('Inter', 42)
-            d.text((cx + (cw - f.getlength('Console')) / 2, cy + (ch - 42) / 2 - 6), 'Console', font=f, fill=ink)
-    elif kind == 'hud':
+    if kind == 'hud':
         ax, ay, aw, ah = act
         chamfer(d, (ax - 6, ay - 6, aw + 12, ah + 12), None, rgb('#FFC400'), 3)
         if not page:
@@ -296,17 +354,25 @@ def scene(kv, geo, selected, page):
             chamfer(d, (cx, cy, cw, ch), rgb('#1b1d1f'), rgb('#FFC400'), 2)
             f = font('Noto Sans Mono', 40, True)
             d.text((cx + 40, cy + (ch - 40) / 2 - 4), 'CONSOLE >', font=f, fill=rgb('#FFC400'))
-    elif not page and not geo['console_inside'] and kind in ('synthwave', 'crt', 'brutalist', 'stack'):
+    elif not page and not geo['console_inside'] and kind in ('crt', 'brutalist', 'stack'):
         cx, cy, cw, ch = geo['console']
         f = font(kv.get('art.label_font', 'Inter'), 42, True)
         s = label('Console >')
         if kind == 'brutalist':
             # The band is the button: its box, clear of the rounded corners.
             d.rectangle([cx, cy, cx + cw - 1, cy + ch - 1], fill=(255, 255, 255))
+            if cx == 0 and cw == W:
+                # A full-width bar runs on to the bottom edge, following the
+                # display's rounded corners (safe radius 87), so no black band is left.
+                for y in range(cy + ch, H):
+                    dy = y - (H - 87)
+                    inset = 0 if dy < 0 else math.ceil(87 - math.sqrt(max(0, 87 * 87 - dy * dy))) + 2
+                    d.line([(inset, y), (W - 1 - inset, y)], fill=(255, 255, 255))
             fb = font(kv.get('art.label_font', 'Inter'), 80, True)
-            d.text((cx + 16, cy + (ch - 80) / 2 - 14), 'CONSOLE →', font=fb, fill=(0, 0, 0))
+            # Label on the page's 40 px left edge, centred in the touch box.
+            d.text((40, cy + (ch - 80) / 2 - 14), 'CONSOLE →', font=fb, fill=(0, 0, 0))
         else:
-            c = (255, 43, 214) if kind == 'synthwave' else rgb('#ffb000') if kind == 'crt' else (255, 255, 255)
+            c = rgb('#ffb000') if kind == 'crt' else (255, 255, 255)
             fillc = {'stack': (34, 34, 34)}.get(kind)
             d.rounded_rectangle([cx, cy, cx + cw, cy + ch], 44 if kind == 'stack' else 0, fill=fillc,
                                 outline=None if kind == 'stack' else c, width=3)
@@ -315,9 +381,9 @@ def scene(kv, geo, selected, page):
     if kind == 'crt':
         # Scanlines and a phosphor frame over everything baked.
         d = ImageDraw.Draw(img)
-        d.rounded_rectangle([60, (BAND + 20) if page else geo['items'][0][1] - 40, W - 60,
-                             (H - 40) if page else geo['items'][7][1] + geo['items'][7][3] + 40], 0,
-                            outline=rgb('#ffb000'), width=4)
+        if not page:
+            d.rounded_rectangle([60, geo['items'][0][1] - 40, W - 60,
+                                 geo['items'][7][1] + geo['items'][7][3] + 40], 0, outline=rgb('#ffb000'), width=4)
         dark = Image.new('RGB', (W, H), (0, 0, 0))
         mask = Image.new('L', (W, H), 0)
         md = ImageDraw.Draw(mask)
@@ -329,22 +395,70 @@ def scene(kv, geo, selected, page):
     return img
 
 
+def theme_dir(theme_id):
+    """A theme id names one directory directly under themes/."""
+    if not theme_id or theme_id != Path(theme_id).name or theme_id.startswith('.') \
+            or not (THEMES / theme_id / 'theme.conf').is_file():
+        sys.exit(f'error: {theme_id!r} is not a theme under {THEMES}')
+    return THEMES / theme_id
+
+
 def build(theme_id):
-    out = THEMES / theme_id
+    out = theme_dir(theme_id)
     kv = conf(out / 'theme.conf')
     made = []
     if 'art.font' in kv:
         build_font(kv, out)
         made.append('font.png')
-    if 'art.title' in kv and 'art.scene' not in kv:
+    if 'art.big_font' in kv:
+        # Big type for percentages and slab words (theme key big_font).
+        build_font(kv, out, 'art.big_font', 'big.png')
+        made.append('big.png')
+    if 'art.mid_font' in kv:
+        # Display type for slab lines and page names (theme key mid_font).
+        build_font(kv, out, 'art.mid_font', 'mid.png')
+        made.append('mid.png')
+    if 'art.body_font' in kv:
+        # Proportional body text (theme key body_font); size defaults to art.font's.
+        kv.setdefault('art.body_font_size', kv.get('art.font_size', '40'))
+        if 'art.font' in kv and kv['art.body_font_size'] != kv.get('art.font_size', '40'):
+            sys.exit(f'error: {theme_id}: art.body_font_size must equal art.font_size (same line height)')
+        build_font(kv, out, 'art.body_font', 'body.png')
+        made += ['body.png', 'body.metrics']
+    if 'art.name_font' in kv:
+        # Page names on sub pages (theme key name_font).
+        build_font(kv, out, 'art.name_font', 'name.png')
+        made.append('name.png')
+    if 'art.title' in kv and 'art.scene' not in kv and not (out / 'art.py').exists():
         build_title(kv, out)
         made.append('title.png')
-    if 'art.scene' in kv:
+    custom = out / 'art.py'
+    if custom.exists():
+        # A theme's own scene: themes/<id>/art.py defines scene(b, kv, geo,
+        # selected, page) -> PIL image; b is this module (fonts, helpers).
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('theme_art_' + theme_id.replace('-', '_'), custom)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        geo = geometry(out / 'theme.conf')
+        me = sys.modules[__name__]
+        for name, sel, page in (('home.png', False, False), ('home_sel.png', True, False), ('page.png', False, True)):
+            img = mod.scene(me, kv, geo, sel, page)
+            ImageDraw.Draw(img).rectangle([0, 0, W, BAND - 1], fill=(0, 0, 0))
+            save(img, out / name)
+            made.append(name)
+        if hasattr(mod, 'extra'):
+            # Further assets of the theme (e.g. a rain atlas): extra(b, kv, dir) -> names.
+            made += mod.extra(me, kv, out)
+    elif 'art.scene' in kv:
         geo = geometry(out / 'theme.conf')
         save(scene(kv, geo, False, False), out / 'home.png')
         save(scene(kv, geo, True, False), out / 'home_sel.png')
         save(scene(kv, geo, False, True), out / 'page.png')
         made += ['home.png', 'home_sel.png', 'page.png']
+    # Last: the thumbnail shows the assets just built.
+    if build_thumb(theme_id, out / 'thumb.png'):
+        made.append('thumb.png')
     print(theme_id, ' '.join(made))
 
 
@@ -354,7 +468,7 @@ def write_bp():
     ids = sorted(p.name for p in THEMES.iterdir() if (p / 'theme.conf').exists())
     out = ['// Generated by tools/themes/build.py. Add recovery-themes to PRODUCT_PACKAGES.', '']
     for i in ids:
-        files = sorted(f.name for f in (THEMES / i).iterdir() if f.suffix in ('.conf', '.png'))
+        files = sorted(f.name for f in (THEMES / i).iterdir() if f.suffix in ('.conf', '.png', '.metrics'))
         out += ['prebuilt_etc {', f'    name: "recovery-theme-{i}",', '    recovery: true,',
                 f'    sub_dir: "recovery-themes/{i}",', '    srcs: [' + ', '.join(f'"{i}/{f}"' for f in files) + '],', '}', '']
     out += ['phony {', '    name: "recovery-themes",', '    required: [',
@@ -362,7 +476,36 @@ def write_bp():
     (THEMES / 'Android.bp').write_text('\n'.join(out))
 
 
+def build_default():
+    """The default theme's display type (sub page headlines):
+    res-xxhdpi/images/custom_display.png, Inter ExtraBold."""
+    kv = {'art.mid_font': 'Inter:weight=205', 'art.mid_font_size': '84'}
+    build_font(kv, ROOT / 'res-xxhdpi/images', 'art.mid_font', 'custom_display.png')
+    # Body type for rows and Activity text at the menu font's 48 px height;
+    # the engine takes the advances from the glyph ink (no .metrics shipped).
+    body = {'art.font': 'Inter', 'art.font_size': '48'}
+    build_font(body, ROOT / 'res-xxhdpi/images', 'art.font', 'custom_body.png')
+    build_thumb('default', DEFAULT_THUMB)
+    print('default custom_display.png custom_body.png theme_thumb_default.png')
+
+
+DEFAULT_THUMB = ROOT / 'res-xxhdpi/images/theme_thumb_default.png'
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--default']:
+        build_default()
+        sys.exit(0)
+    if sys.argv[1:2] == ['--thumbs']:
+        # Only the picker thumbnails (after another theme's art changed).
+        ids = sys.argv[2:] or ['default'] + sorted(p.name for p in THEMES.iterdir() if (p / 'theme.conf').exists())
+        for i in ids:
+            if i != 'default':
+                theme_dir(i)
+            changed = build_thumb(i, DEFAULT_THUMB if i == 'default' else THEMES / i / 'thumb.png')
+            print(i, 'thumb.png' if changed else '(thumb unchanged)')
+        write_bp()
+        sys.exit(0)
     ids = sys.argv[1:] or sorted(p.name for p in THEMES.iterdir() if (p / 'theme.conf').exists())
     for i in ids:
         build(i)

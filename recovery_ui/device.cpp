@@ -26,6 +26,7 @@
 
 #include "otautil/boot_state.h"
 #include "recovery_ui/ui.h"
+#include "recovery_ui/ui_strings.h"
 
 typedef std::pair<std::string, Device::BuiltinAction> menu_action_t;
 
@@ -50,27 +51,24 @@ static std::vector<menu_action_t> g_reboot_actions{
   { "Power off", Device::SHUTDOWN },
 };
 
-static std::vector<std::string> g_advanced_header{ "Advanced options" };
+static std::vector<std::string> g_advanced_header{ "Advanced" };
 static std::vector<menu_action_t> g_advanced_actions{
   { "Settings", Device::SETTINGS },
+  { "Terminal", Device::TERMINAL },
   { "Enter fastboot", Device::ENTER_FASTBOOT },
-  { "Reboot to bootloader", Device::REBOOT_BOOTLOADER },
-  { "Reboot to recovery", Device::REBOOT_RECOVERY },
-  { "Mount/unmount system", Device::MOUNT_SYSTEM },
-  { "View recovery logs", Device::VIEW_RECOVERY_LOGS },
+  { "Activity logs", Device::VIEW_RECOVERY_LOGS },
   { "Enable ADB", Device::ENABLE_ADB },
-  { "Theme", Device::NO_ACTION },
   { "Run graphics test", Device::RUN_GRAPHICS_TEST },
   { "Run locale test", Device::RUN_LOCALE_TEST },
   { "Enter rescue", Device::ENTER_RESCUE },
   { "Power off", Device::SHUTDOWN },
 };
 
-static std::vector<std::string> g_wipe_header{ "Factory reset" };
+static std::vector<std::string> g_wipe_header{ ui_strings::kWipeHeader };
 static std::vector<menu_action_t> g_wipe_actions{
-  { "Format data/factory reset", Device::WIPE_DATA },
-  { "Format cache partition", Device::WIPE_CACHE },
-  { "Format system partition", Device::WIPE_SYSTEM },
+  { ui_strings::kWipeDataRow, Device::WIPE_DATA },
+  { ui_strings::kWipeCacheRow, Device::WIPE_CACHE },
+  { ui_strings::kWipeSystemRow, Device::WIPE_SYSTEM },
 };
 
 static std::vector<menu_action_t>* current_menu_ = &g_main_actions;
@@ -126,11 +124,6 @@ const std::vector<std::string>& Device::GetMenuHeaders() {
 
 Device::BuiltinAction Device::InvokeMenuItem(size_t menu_position) {
   Device::BuiltinAction action = (*current_menu_)[menu_position].second;
-  // Advanced -> Theme runs its own picker page and returns to the menu.
-  if (current_menu_ == &g_advanced_actions && (*current_menu_)[menu_position].first == "Theme") {
-    ui_->ShowThemePicker();
-    return NO_ACTION;
-  }
 
   if (action > MENU_BASE) {
     switch (action) {

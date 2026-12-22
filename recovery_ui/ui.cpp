@@ -15,6 +15,9 @@
  */
 
 #include "recovery_ui/ui.h"
+#include "recovery_ui/key_nav.h"
+#include "recovery_ui/resume_touch.h"
+#include <algorithm>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -107,6 +110,9 @@ RecoveryUI::~RecoveryUI() {
 }
 
 void RecoveryUI::OnTouchDeviceDetected(int fd) {
+  int clock_id = CLOCK_MONOTONIC;
+  if (ioctl(fd, EVIOCSCLOCKID, &clock_id) == 0) monotonic_touch_fds_.push_back(fd);
+  else PLOG(WARNING) << "Cannot timestamp touch events for installer handoff";
   char name[256];
   char path[PATH_MAX];
   char buf[4096];
@@ -239,6 +245,12 @@ bool RecoveryUI::Init(const std::string& /* locale */) {
     LOG(INFO) << "Screensaver disabled";
   }
 
+  struct sigaction action {};
+  action.sa_handler = resume_touch::OnContinue;
+  action.sa_flags = SA_RESTART;
+  sigemptyset(&action.sa_mask);
+  if (sigaction(SIGCONT, &action, nullptr)) PLOG(WARNING) << "Cannot detect installer resume";
+
   // Create a separate thread that handles input events.
   input_thread_ = std::thread([this]() {
     while (!this->input_thread_stopped_) {
@@ -279,6 +291,7 @@ void RecoveryUI::OnTouchPress() {
   touch_velocity_ = 0;
   touch_last_time_ = std::chrono::steady_clock::now();
   touch_start_mapped_ = touch_last_mapped_ = MapTouch(touch_pos_);
+  touch_path_ = OnTouchPath(touch_pos_, 0);
 }
 
 Point RecoveryUI::MapTouch(const Point& pos) const {
@@ -307,6 +320,10 @@ Point RecoveryUI::MapTouch(const Point& pos) const {
 }
 
 void RecoveryUI::OnTouchTrack() {
+  if (touch_path_) {
+    OnTouchPath(touch_pos_, 1);
+    return;
+  }
   if (touch_pos_.y() <= gr_fb_height_real()) {
     const Point point = MapTouch(touch_pos_);
     // Velocity in px/s, smoothed, for a fling after release.
@@ -342,6 +359,11 @@ void RecoveryUI::OnTouchTrack() {
 }
 
 void RecoveryUI::OnTouchRelease() {
+  if (touch_path_) {
+    touch_path_ = false;
+    OnTouchPath(touch_pos_, 2);
+    return;
+  }
   // Allow turning on text mode with any swipe, if bootloader has set a bootreason of recovery_ui.
   if (is_bootreason_recovery_ui_ && !IsTextVisible()) {
     ShowText(true);
@@ -380,6 +402,19 @@ int RecoveryUI::OnInputEvent(int fd, uint32_t epevents) {
   if (ev_get_input(fd, epevents, &ev) == -1) {
     return -1;
   }
+
+  // Begin resumed input
+  // Keep the evdev slot and axis values up to date. A new contact may
+  // report only one axis. Suppress gesture dispatch through the final lift.
+  if (touch_screen_allowed_ && ev.type == EV_SYN && ev.code == SYN_REPORT &&
+      std::find(monotonic_touch_fds_.begin(), monotonic_touch_fds_.end(), fd) != monotonic_touch_fds_.end() &&
+      (discard_contact_ || int64_t(ev.time.tv_sec) * 1000000 + ev.time.tv_usec < resume_touch::cutoff.load())) {
+    discard_contact_ = touch_finger_down_;
+    touch_reported_ = touch_saw_x_ = touch_saw_y_ = false;
+    touch_path_ = touch_dragging_ = false;
+    return 0;
+  }
+  // End resumed input
 
   // Analog Dpad handling.
   if (ev.type == EV_ABS && (ev.code == ABS_HAT0Y || ev.code == ABS_HAT0X)) {
@@ -553,6 +588,7 @@ void RecoveryUI::ProcessKey(int key_code, int updown) {
   }
 
   bool reboot_enabled = enable_reboot;
+  if (register_key && OnInstallInput(InputEvent(key_code))) register_key = false;
   if (register_key) {
     switch (CheckKey(key_code, long_press)) {
       case RecoveryUI::IGNORE:
@@ -599,6 +635,7 @@ void RecoveryUI::EnqueueKey(int key_code) {
 }
 
 void RecoveryUI::EnqueueTouch(const Point& pos) {
+  if (OnInstallInput(InputEvent(pos))) return;
   std::lock_guard<std::mutex> lg(event_queue_mutex);
   const int queue_max = sizeof(event_queue) / sizeof(event_queue[0]);
   if (event_queue_len < queue_max) {
@@ -681,7 +718,17 @@ void RecoveryUI::SetScreensaverState(ScreensaverState state) {
 }
 
 RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
+  return WaitForInput(false);
+}
+
+RecoveryUI::InputEvent RecoveryUI::WaitForInput(bool sideload) {
   std::unique_lock<std::mutex> lk(event_queue_mutex);
+  // A reader waits: taps go to it (OnInstallInput leaves them in the queue).
+  struct Reader {
+    std::atomic<bool>* w;
+    explicit Reader(std::atomic<bool>* p) : w(p) { *w = true; }
+    ~Reader() { *w = false; }
+  } reader(&reader_waiting_);
 
   // Check for a saved key queue interruption.
   if (key_interrupted_) {
@@ -696,14 +743,19 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
   do {
     // A dim time of 0 keeps the screen on: never dim.
     const int dim = keep_awake_ ? 0 : dim_seconds_;
-    bool rc = event_queue_cond.wait_for(lk, std::chrono::seconds(input_wait::NextWakeSec(idle, dim)), [this] {
-      return this->event_queue_len != 0 || key_interrupted_ || poked_;
+    bool rc = event_queue_cond.wait_for(lk, std::chrono::seconds(input_wait::NextWakeSec(idle, dim)), [this, sideload] {
+      return this->event_queue_len != 0 || key_interrupted_ || poked_ || (sideload && sideload_wake_);
     });
     idle = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(
                                 std::chrono::steady_clock::now() - start).count());
     if (key_interrupted_) {
       SetScreensaverState(ScreensaverState::NORMAL);
       return InputEvent(EventType::EXTRA, KeyError::INTERRUPTED);
+    }
+    if (sideload_wake_ && sideload) {
+      if (screensaver_state_ == ScreensaverState::DIMMED || screensaver_state_ == ScreensaverState::OFF)
+        SetScreensaverState(ScreensaverState::NORMAL);
+      return InputEvent(KEY_AGAIN);
     }
     if (screensaver_state_ != ScreensaverState::DISABLED) {
       if (!rc && !input_wait::DimDue(idle, dim, last_dim)) {
@@ -752,6 +804,18 @@ RecoveryUI::InputEvent RecoveryUI::WaitInputEvent() {
   return event;
 }
 
+// Called while drawing. Never wait for the input thread under updateMutex.
+// An OFF reader consumes the first tap to wake. Wake before offering a target.
+bool RecoveryUI::LabInputReady() {
+  std::unique_lock<std::mutex> lock(event_queue_mutex, std::try_to_lock);
+  if (!lock || event_queue_len) return false;
+  if (reader_waiting_) {
+    poked_ = true;
+    event_queue_cond.notify_one();
+  }
+  return screensaver_state_ != ScreensaverState::OFF;
+}
+
 void RecoveryUI::PokeScreensaver() {
   std::lock_guard<std::mutex> lg(event_queue_mutex);
   poked_ = true;
@@ -759,7 +823,11 @@ void RecoveryUI::PokeScreensaver() {
 }
 
 void RecoveryUI::CancelWaitKey() {
-  EnqueueKey(KEY_AGAIN);
+  {
+    std::lock_guard<std::mutex> lg(event_queue_mutex);
+    sideload_wake_ = true;
+  }
+  event_queue_cond.notify_all();
 }
 
 void RecoveryUI::InterruptKey() {
@@ -825,6 +893,12 @@ RecoveryUI::KeyAction RecoveryUI::CheckKey(int key, bool is_long_press) {
   if (HasThreeButtons() || (HasPowerKey() && HasTouchScreen() && touch_screen_allowed_)) {
     if ((key == KEY_VOLUMEUP || key == KEY_UP) && IsKeyPressed(KEY_POWER)) {
       return TOGGLE;
+    }
+    // No Back key on the phone: holding power goes back (key_nav.h).
+    const int mapped = key_nav::LongPressKey(key, is_long_press, IsTextVisible());
+    if (mapped >= 0) {
+      EnqueueKey(mapped);
+      return IGNORE;
     }
   } else {
     // Otherwise long press of any button toggles to the text display,

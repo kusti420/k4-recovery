@@ -15,6 +15,7 @@
  */
 
 #include "install/install.h"
+#include "installer_tmp.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -58,6 +59,7 @@
 #include "otautil/verifier.h"
 #include "private/setup_commands.h"
 #include "recovery_ui/device.h"
+#include "recovery_ui/ui_print.h"
 #include "recovery_ui/sideload_status.h"
 #include "recovery_ui/ui.h"
 #include "recovery_utils/roots.h"
@@ -574,6 +576,25 @@ static InstallResult TryUpdateBinary(Package* package, bool* wipe_cache,
     return INSTALL_CORRUPT;
   }
 
+  // These packages check df /tmp and unpack full partition images there.
+  // Keep the normal shared /tmp semantics for ROMs and other installers.
+  ZipEntry64 kernel_config;
+  const unsigned scratch = !package_is_ab && FindEntry(zip, "a52s-k612.conf", &kernel_config) == 0
+                               ? install_tmp::AvailableBudget() : 0;
+  install_tmp::KernelLock kernel_lock;
+  if (scratch > 256) {
+    if (!kernel_lock.Acquire()) {
+      ui->Print("Cannot reserve kernel install lock. Check for another installer.\n");
+      return INSTALL_ERROR;
+    }
+    for (auto& arg : args) {
+      if (android::base::StartsWith(arg, "/tmp/")) arg.replace(0, 4, "/tmp/.shared");
+    }
+  }
+
+  // A declined package or failed setup has not attempted an update. Arm
+  // the marker in the parent before the updater can modify any partition.
+  device->manual_install.Start();
   pid_t pid = fork();
   if (pid == -1) {
     PLOG(ERROR) << "Failed to fork update binary";
@@ -584,6 +605,11 @@ static InstallResult TryUpdateBinary(Package* package, bool* wipe_cache,
   if (pid == 0) {
     umask(022);
     pipe_read.reset();
+    if (scratch > 256 && !install_tmp::Mount(scratch)) {
+      constexpr char msg[] = "ui_print Cannot mount private kernel installer workspace.\n";
+      if (write(pipe_write.get(), msg, sizeof(msg) - 1) < 0) _exit(EXIT_FAILURE);
+      _exit(EXIT_FAILURE);
+    }
 
     // Convert the std::string vector to a NULL-terminated char* vector suitable for execv.
     auto chr_args = StringVectorToNullTerminatedArray(args);
@@ -612,6 +638,12 @@ static InstallResult TryUpdateBinary(Package* package, bool* wipe_cache,
 
     // Get rid of the leading and trailing space and/or newline.
     std::string args = space == std::string::npos ? "" : android::base::Trim(line.substr(space));
+    // Every command that moves the screen, with its time in the log: a real
+    // install can then be replayed on the host (tests/custom/traces/extract.py).
+    if (command == "progress" || command == "set_progress" || command == "wipe_cache" ||
+        command == "clear_display") {
+      LOG(INFO) << "ui-trace: " << command << (args.empty() ? "" : " ") << args;
+    }
 
     if (command == "progress") {
       std::vector<std::string> tokens = android::base::Split(args, " ");
@@ -632,7 +664,9 @@ static InstallResult TryUpdateBinary(Package* package, bool* wipe_cache,
         LOG(ERROR) << "invalid \"set_progress\" parameters: " << line;
       }
     } else if (command == "ui_print") {
-      ui->PrintOnScreenOnly("%s\n", args.c_str());
+      // Leading spaces kept: they align the installer's ASCII art. The install
+      // console shows these lines and only these; the log gets them too.
+      ui->InstallerPrint(ui_print::Payload(line, space));
       fflush(stdout);
     } else if (command == "wipe_cache") {
       *wipe_cache = true;
@@ -712,9 +746,9 @@ static InstallResult VerifyAndInstallPackage(Package* package, bool* wipe_cache,
   }
 
   // Verify and install the contents of the package.
-  ui->Print("Installing update...\n");
+  ui->InstallStatus("Installing update...");
   if (retry_count > 0) {
-    ui->Print("Retry attempt: %d\n", retry_count);
+    ui->InstallStatus("Retry attempt: " + std::to_string(retry_count));
   }
   ui->SetEnableReboot(false);
   auto result =
@@ -729,13 +763,6 @@ InstallResult InstallPackage(Package* package, const std::string_view package_id
                              bool should_wipe_cache, int retry_count, Device* device) {
   auto ui = device->GetUI();
   auto start = std::chrono::system_clock::now();
-
-  int start_temperature = GetMaxValueFromThermalZone();
-  int max_temperature = start_temperature;
-
-  InstallResult result;
-  std::vector<std::string> log_buffer;
-
   // A result from an earlier install must not cover this one on the screen.
   {
     std::string line;
@@ -744,9 +771,20 @@ InstallResult InstallPackage(Package* package, const std::string_view package_id
     if (old.state == "Done" || old.state == "Failed") sideload_status::Clear();
   }
 
+  {
+    const std::string id(package_id);
+    ui->BeginOperation(RecoveryUI::OperationKind::kInstall, id.substr(id.find_last_of('/') + 1));
+  }
+
+  int start_temperature = GetMaxValueFromThermalZone();
+  int max_temperature = start_temperature;
+
+  InstallResult result;
+  std::vector<std::string> log_buffer;
+
   ui->Print("Supported API: %d\n", kRecoveryApiVersion);
 
-  ui->Print("Finding update package...\n");
+  ui->InstallStatus("Finding update package...");
   LOG(INFO) << "Update package id: " << package_id;
   if (!package) {
     log_buffer.push_back(android::base::StringPrintf("error: %d", kMapFileFailure));
@@ -765,15 +803,11 @@ InstallResult InstallPackage(Package* package, const std::string_view package_id
   std::chrono::duration<double> duration = std::chrono::system_clock::now() - start;
   int time_total = static_cast<int>(duration.count());
 
-  {
-    // The screen keeps the outcome (and the first error line it printed).
-    sideload_status::Status done;
-    done.state = result == INSTALL_SUCCESS ? "Done" : "Failed";
-    const std::string id(package_id);
-    done.name = id.substr(id.find_last_of('/') + 1);
-    done.message = result == INSTALL_SUCCESS ? "" : "status " + std::to_string(result);
-    sideload_status::Write(done);
-  }
+  // The screen keeps the outcome through the operation (operation.h), not the
+  // sideload status file: that file has one writer at a time (adb_install.cpp,
+  // then minadbd's fuse server while it receives), never this one at the same time.
+  ui->EndOperation(result == INSTALL_SUCCESS,
+                   result == INSTALL_SUCCESS ? "Install complete" : "status " + std::to_string(result));
 
   bool has_cache = volume_for_mount_point("/cache") != nullptr;
   // Skip logging the uncrypt_status on devices without /cache.
@@ -842,7 +876,7 @@ bool verify_package(Package* package, RecoveryUI* ui) {
   LOG(INFO) << loaded_keys.size() << " key(s) loaded from " << CERTIFICATE_ZIP_FILE;
 
   // Verify package.
-  ui->Print("Verifying update package...\n");
+  ui->InstallStatus("Verifying update package...");
   auto t0 = std::chrono::system_clock::now();
   int err = verify_file(package, loaded_keys);
   std::chrono::duration<double> duration = std::chrono::system_clock::now() - t0;

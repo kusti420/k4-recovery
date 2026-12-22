@@ -193,6 +193,12 @@ class RecoveryUI {
   // Print() will also dump the message to stdout / log file, while PrintOnScreenOnly() not.
   virtual void Print(const char* fmt, ...) __printflike(2, 3) = 0;
   virtual void PrintOnScreenOnly(const char* fmt, ...) __printflike(2, 3) = 0;
+  // An explicit recovery phase goes to Activity and the log, never the installer console.
+  virtual void InstallStatus(const std::string& line) { Print("%s\n", line.c_str()); }
+  // One line the installer printed (the updater's "ui_print", from install.cpp's
+  // pipe handler and nowhere else). It goes into the log like any Print; a UI
+  // with an install console also shows it there, and only such lines.
+  virtual void InstallerPrint(const std::string& line) { Print("%s\n", line.c_str()); }
 
   // Shows the contents of the given file. Caller ensures the patition that contains the file has
   // been mounted.
@@ -204,7 +210,11 @@ class RecoveryUI {
   // KeyError::INTERRUPTED on a key interrupt.
   virtual InputEvent WaitInputEvent();
 
+  // Only the waiting menu and its nested console observe listener wakeups.
+  // They survive key flushes until this round has joined its listener.
   virtual void CancelWaitKey();
+  bool SideloadWakePending() const { return sideload_wake_; }
+  void ClearSideloadWake() { sideload_wake_ = false; }
   // Wakes up the UI if it is waiting on key input, causing WaitKey to return KeyError::INTERRUPTED.
   virtual void InterruptKey();
 
@@ -260,6 +270,18 @@ class RecoveryUI {
                           bool menu_only, const std::function<int(int, bool)>& key_handler,
                           bool refreshable = false) = 0;
 
+  // Screen lock prompt for /data (credential_pad.h). |kind|: 0 PIN, 1 password,
+  // 2 pattern (digits '1'..'9'). Returns false on Skip or when the UI cannot ask.
+  virtual bool AskCredential(int /* kind */, const std::string& /* title */,
+                             const std::string& /* message */, const std::string& /* error */,
+                             int /* attempts */, std::string* /* out */) {
+    return false;
+  }
+  // After a submitted secret was accepted: closes the prompt (kept up while checking).
+  virtual void EndCredential() {}
+  // Keep the command-file installer visible beneath the unlock prompt.
+  virtual void CommandInstallPreview(bool /* enabled */) {}
+
   // Displays the localized wipe data menu with pre-generated graphs. If there's an issue
   // with the graphs, falls back to use the backup string headers and items instead. The initial
   // selection is the 0th item in the menu, which is expected to reboot the device without a wipe.
@@ -301,6 +323,9 @@ class RecoveryUI {
   // Settings page: brightness in percent (0 = device default) and seconds of
   // no input before dimming (0 = never dim).
   void ApplyDisplaySettings(int brightness_percent, int dim_seconds);
+  // Runs |f| while no frame is being drawn (settings that the draw thread reads:
+  // the time zone, clock24, joel).
+  virtual void WithDrawLock(const std::function<void()>& f) { f(); }
   // While set, input waits never dim the screen (sideload in progress).
   void SetKeepAwake(bool awake);
 
@@ -320,7 +345,7 @@ class RecoveryUI {
 
  public:
   // Themes (ScreenRecoveryUI). Ids with display names, "default" first; apply
-  // one now (persist: also keep it for the next boot in /cache/recovery/theme);
+  // one now (persist: also keep it for the next boot in /cache/k4recovery/theme);
   // the active id; the Advanced -> Theme picker with live preview.
   virtual std::vector<std::pair<std::string, std::string>> ThemeList() { return {}; }
   virtual bool ApplyTheme(const std::string& /* id */, bool /* persist */) { return false; }
@@ -332,7 +357,32 @@ class RecoveryUI {
   // when the page scrolls by pixels itself; otherwise the drag steps the menu by
   // rows. Called once more with release set (dy 0) and the fling velocity in px/s.
   virtual bool OnDrag(int /* dy */, bool /* release */, double /* velocity */) { return false; }
+  // Input on the install page, on the input thread: the main thread is busy
+  // installing and reads no events, so the page's own controls (the Console
+  // button) are handled here. True: used, not queued.
+  virtual bool OnInstallInput(const InputEvent& /* evt */) { return false; }
+  InputEvent WaitForInput(bool sideload);
+  bool LabInputReady();
+  bool ReaderWaiting() const { return reader_waiting_; }
+
+ public:
+  // Lifecycle of an operation, from the code that runs it and knows its result
+  // (install.cpp, wipe_data.cpp, wipe_device.cpp): the Activity panel shows it.
+  enum class OperationKind { kInstall, kWipe, kTask };
+  // Explicit sideload round start or cancellation. A status file alone
+  // cannot distinguish a fresh wait from a stale transfer.
+  virtual void SideloadWaiting(bool /* waiting */) {}
+
+  virtual void BeginOperation(OperationKind /* kind */, const std::string& /* name */) {}
+  virtual void EndOperation(bool /* ok */, const std::string& /* detail */) {}
+
+ protected:
   static constexpr int kTouchSlop = 24;
+  // A touch path in raw touch coordinates (phase 0 down, 1 move, 2 up), offered to a
+  // page that follows the finger itself (the unlock pattern). Return true on down to
+  // take the whole gesture: then it is neither a tap nor a scroll.
+  virtual bool OnTouchPath(const Point& /* raw */, int /* phase */) { return false; }
+  bool touch_path_ = false;
 
   void EnqueueKey(int key_code);
   void EnqueueTouch(const Point& pos);
@@ -367,6 +417,8 @@ class RecoveryUI {
   const int touch_high_threshold_;
 
   void OnTouchDeviceDetected(int fd);
+  std::vector<int> monotonic_touch_fds_;
+  bool discard_contact_ = false;
   void OnKeyDetected(int key_code);
   void CalibrateTouch(int fd);
   void OnTouchPress();
@@ -394,6 +446,8 @@ class RecoveryUI {
   void PokeScreensaver();
   InputEvent event_queue[256];
   int event_queue_len;
+  std::atomic<bool> sideload_wake_{ false };
+  std::atomic<bool> reader_waiting_{ false };  // WaitInputEvent is waiting (under event_queue_mutex)
 
   // key press events
   std::mutex key_press_mutex;

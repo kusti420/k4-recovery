@@ -22,14 +22,29 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <signal.h>
+#include <pthread.h>
+#include <sys/statvfs.h>
+#include <time.h>
+
 #include <algorithm>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
 
 #include <android-base/properties.h>
 
 #include "graphics_drm.h"
 #include "graphics_drm_qti.h"
 #include "graphics_fbdev.h"
+#include "flip_capture.h"
 #include "minui/minui.h"
 
 static GRFont* gr_font = nullptr;
@@ -413,17 +428,233 @@ int gr_init_font(const char* name, GRFont** dest) {
 
 // Device tests: touch /tmp/screenshot.req and the next frame is written to
 // /tmp/screenshot.raw ("P7RAW W H ROW_BYTES PIXEL_BYTES FORMAT\n" then the rows).
+// Capture files: 0644 whatever the umask (recovery runs with umask 0).
+static FILE* create_0644(const char* path) {
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
+  if (fd < 0) return nullptr;
+  fchmod(fd, 0644);
+  FILE* f = fdopen(fd, "w");
+  if (!f) close(fd);
+  return f;
+}
+
+// Closes |f| and publishes |part| as |path| only when every write and the close
+// succeeded; a short file (/tmp full) is removed, never renamed as complete.
+static bool publish(FILE* f, bool ok, const std::string& part, const std::string& path) {
+  ok = !ferror(f) && ok;
+  ok = fclose(f) == 0 && ok;
+  if (ok && rename(part.c_str(), path.c_str()) == 0) return true;
+  unlink(part.c_str());
+  return false;
+}
+
 static void maybe_dump_frame() {
   if (access("/tmp/screenshot.req", F_OK) != 0 || !gr_draw) return;
   unlink("/tmp/screenshot.req");
-  FILE* f = fopen("/tmp/screenshot.raw.part", "we");
+  FILE* f = create_0644("/tmp/screenshot.raw.part");
   if (!f) return;
   fprintf(f, "MINUIRAW %zu %zu %zu %zu %d\n", gr_draw->width, gr_draw->height, gr_draw->row_bytes,
           gr_draw->pixel_bytes, static_cast<int>(pixel_format));
-  fwrite(gr_draw->data(), 1, gr_draw->row_bytes * gr_draw->height, f);
-  fclose(f);
-  rename("/tmp/screenshot.raw.part", "/tmp/screenshot.raw");
+  const size_t bytes = gr_draw->row_bytes * gr_draw->height;
+  const bool ok = fwrite(gr_draw->data(), 1, bytes, f) == bytes;
+  publish(f, ok, "/tmp/screenshot.raw.part", "/tmp/screenshot.raw");
 }
+
+// Flip capture (flip_capture.h): the draw path only copies into a ring slot;
+// a writer thread saves the files. A full ring drops the frame (counted), it never waits.
+namespace {
+struct FlipRec {
+  std::mutex mu;
+  std::condition_variable cv;
+  flip_capture::Plan plan;
+  std::vector<std::vector<uint8_t>> ring;  // staged rows (flip_capture::Stage)
+  std::vector<uint8_t> out;                 // one converted frame (writer only)
+  int pb = 4, fmt = 0;
+  std::vector<long long> t_us, cost_us;
+  std::vector<int> seq;
+  int head = 0, tail = 0;  // slots filled (head) and written (tail), ever increasing
+  int taken = 0, dropped = 0;
+  bool armed = false, writer = false;
+};
+FlipRec flip_rec;
+
+long long now_us() {
+  timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
+}
+
+void flips_write_text(const char* name, const std::string& text) {
+  std::string path = std::string(flip_capture::kDir) + "/" + name;
+  FILE* f = create_0644((path + ".part").c_str());
+  if (!f) return;
+  const bool ok = fputs(text.c_str(), f) >= 0;
+  publish(f, ok, path + ".part", path);
+}
+
+// All of |n| bytes to |fd| (a FIFO: the PC may read slowly; only this thread waits).
+bool write_all(int fd, const void* data, size_t n) {
+  const char* p = static_cast<const char*>(data);
+  while (n) {
+    ssize_t w = write(fd, p, n);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) return false;
+    p += w, n -= static_cast<size_t>(w);
+  }
+  return true;
+}
+
+void flips_writer(int stream_fd) {
+  FlipRec& r = flip_rec;
+  if (stream_fd >= 0) {
+    // A reader that went away gives EPIPE here, never a SIGPIPE that kills the recovery.
+    sigset_t s;
+    sigemptyset(&s);
+    sigaddset(&s, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &s, nullptr);
+  }
+  FILE* index = stream_fd >= 0 ? nullptr : create_0644((std::string(flip_capture::kDir) + "/index.txt").c_str());
+  int failed = (index || stream_fd >= 0) ? 0 : 1;  // frames (or the index) not saved whole
+  bool broken = false;                             // the stream reader went away
+  std::unique_lock<std::mutex> lk(r.mu);
+  for (;;) {
+    r.cv.wait(lk, [&] { return r.tail < r.head || !r.armed; });
+    if (r.tail == r.head && !r.armed) break;
+    int slot = r.tail % flip_capture::kRing;
+    int seq = r.seq[slot];
+    long long t = r.t_us[slot], c = r.cost_us[slot];
+    lk.unlock();
+    if (stream_fd >= 0) {
+      if (!broken) {
+        std::string h = flip_capture::Header(r.plan);
+        flip_capture::Convert(r.plan, r.ring[slot].data(), r.pb, r.fmt, r.out.data());
+        std::string rec = flip_capture::Record(seq, t, c, h.size() + r.plan.frame_bytes) + h;
+        broken = !write_all(stream_fd, rec.data(), rec.size()) ||
+                 !write_all(stream_fd, r.out.data(), r.plan.frame_bytes);
+      }
+      if (broken) ++failed;
+      lk.lock();
+      r.tail++;
+      continue;
+    }
+    char name[64];
+    snprintf(name, sizeof(name), "%s/%04d.raw", flip_capture::kDir, seq);
+    std::string part = std::string(name) + ".part";
+    bool saved = false;
+    if (FILE* f = create_0644(part.c_str())) {
+      std::string h = flip_capture::Header(r.plan);
+      bool ok = fwrite(h.data(), 1, h.size(), f) == h.size();
+      flip_capture::Convert(r.plan, r.ring[slot].data(), r.pb, r.fmt, r.out.data());
+      ok = fwrite(r.out.data(), 1, r.plan.frame_bytes, f) == r.plan.frame_bytes && ok;
+      saved = publish(f, ok, part, name);
+    }
+    if (!saved) ++failed;
+    if (index && (fprintf(index, "%04d %lld %lld\n", seq, t, c) < 0 || fflush(index) != 0)) ++failed;
+    lk.lock();
+    r.tail++;
+  }
+  if (index && fclose(index) != 0) ++failed;
+  const std::string done = "captured " + std::to_string(r.taken) + " dropped " + std::to_string(r.dropped) +
+                           (failed ? " failed " + std::to_string(failed) : "") + "\n";
+  if (stream_fd >= 0) {
+    if (!broken) write_all(stream_fd, ("END " + done).data(), done.size() + 4);
+    close(stream_fd);
+  }
+  flips_write_text("done", done);
+  r.ring.clear();
+  r.ring.shrink_to_fit();
+  r.out.clear();
+  r.out.shrink_to_fit();
+  r.writer = false;
+}
+
+void flips_arm() {
+  // Every frame comes here: no request, no lock.
+  if (access(flip_capture::kRequest, F_OK) != 0) return;
+  FlipRec& r = flip_rec;
+  {
+    // One capture at a time. A request made while the last writer is still
+    // finishing (it writes done before it lets go) stays for a later frame.
+    std::lock_guard<std::mutex> lk(r.mu);
+    if (r.armed || r.writer) return;
+  }
+  FILE* f = fopen(flip_capture::kRequest, "re");
+  if (!f) return;
+  char buf[256] = {};
+  fread(buf, 1, sizeof(buf) - 1, f);
+  fclose(f);
+  unlink(flip_capture::kRequest);
+  mkdir(flip_capture::kDir, 0755);
+  if (DIR* d = opendir(flip_capture::kDir)) {  // a fresh ring
+    while (dirent* e = readdir(d))
+      if (e->d_name[0] != '.') unlinkat(dirfd(d), e->d_name, 0);
+    closedir(d);
+  }
+  flip_capture::Plan plan;
+  std::string err = flip_capture::Parse(buf, gr_draw->width, gr_draw->height, &plan);
+  struct statvfs vfs;
+  if (err.empty())
+    err = statvfs("/tmp", &vfs) != 0 ? "statvfs /tmp failed"
+                                     : flip_capture::Fits(plan, static_cast<uint64_t>(vfs.f_bavail) * vfs.f_frsize);
+  int stream_fd = -1;
+  if (err.empty() && !plan.stream.empty()) {
+    // Non-blocking open: ENXIO when nobody reads the FIFO (never wait on the draw path).
+    struct stat st;
+    stream_fd = lstat(plan.stream.c_str(), &st) == 0 && S_ISFIFO(st.st_mode)
+                    ? open(plan.stream.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
+                    : -1;
+    if (stream_fd < 0) {
+      err = "stream " + plan.stream + ": not a FIFO with a reader";
+    } else {
+      fcntl(stream_fd, F_SETFL, fcntl(stream_fd, F_GETFL) & ~O_NONBLOCK);  // the writer thread may wait
+    }
+  }
+  if (!err.empty()) {
+    flips_write_text("error", err + "\n");
+    return;
+  }
+  std::lock_guard<std::mutex> lk(r.mu);
+  r.plan = plan;
+  r.pb = gr_draw->pixel_bytes;
+  r.fmt = static_cast<int>(pixel_format);
+  r.ring.assign(flip_capture::kRing, std::vector<uint8_t>(flip_capture::StageBytes(plan, r.pb)));
+  r.out.assign(plan.frame_bytes, 0);
+  r.t_us.assign(flip_capture::kRing, 0);
+  r.cost_us.assign(flip_capture::kRing, 0);
+  r.seq.assign(flip_capture::kRing, 0);
+  r.head = r.tail = r.taken = r.dropped = 0;
+  r.armed = r.writer = true;
+  std::thread(flips_writer, stream_fd).detach();
+}
+
+void maybe_capture_flip() {
+  FlipRec& r = flip_rec;
+  if (!gr_draw) return;
+  if (!r.armed) {
+    if (access(flip_capture::kRequest, F_OK) != 0) return;
+    flips_arm();
+    if (!r.armed) return;
+  }
+  long long t0 = now_us();
+  std::unique_lock<std::mutex> lk(r.mu);
+  int seq = r.taken++;
+  if (r.head - r.tail >= flip_capture::kRing) {
+    r.dropped++;
+  } else {
+    int slot = r.head % flip_capture::kRing;
+    lk.unlock();  // the writer never touches slots at or past head
+    flip_capture::Stage(r.plan, gr_draw->data(), gr_draw->row_bytes, r.pb, r.ring[slot].data());
+    lk.lock();
+    r.seq[slot] = seq;
+    r.t_us[slot] = t0;
+    r.cost_us[slot] = now_us() - t0;
+    r.head++;
+  }
+  if (r.taken >= r.plan.n) r.armed = false;
+  lk.unlock();
+  r.cv.notify_one();
+}
+}  // namespace
 
 void gr_save_frame(std::unique_ptr<GRSurface>* dst) {
   if (!gr_draw || !dst) return;
@@ -449,8 +680,15 @@ bool gr_restore_rows(const GRSurface* src, int y0, int y1) {
   return true;
 }
 
+const GRSurface* gr_draw_surface() {
+  if (!gr_draw || rotation != GRRotation::NONE || gr_draw->pixel_bytes != 4 || overscan_offset_x || overscan_offset_y)
+    return nullptr;
+  return gr_draw;
+}
+
 void gr_flip() {
   maybe_dump_frame();
+  maybe_capture_flip();
   gr_draw = gr_backend->Flip();
 }
 

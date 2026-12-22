@@ -1,0 +1,12 @@
+# trace v1: PLANTED (not a real run): a task progress file whose writer flips Running/Done every 0.5 s.
+# The oscillation check must catch it (the slab state 1 -> 2 -> 1): proof the check can see a flip.
+0.0000 file harness.progress 50 512 1024 Running a.bin
+0.5000 file harness.progress 50 512 1024 Done a.bin
+1.0000 file harness.progress 50 512 1024 Running a.bin
+1.5000 file harness.progress 50 512 1024 Done a.bin
+2.0000 file harness.progress 50 512 1024 Running a.bin
+2.5000 file harness.progress 50 512 1024 Done a.bin
+3.0000 file harness.progress 50 512 1024 Running a.bin
+3.5000 file harness.progress 50 512 1024 Done a.bin
+8.0000 file harness.progress -
+12.000 mark hold

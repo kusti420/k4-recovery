@@ -1,0 +1,21 @@
+# trace v1: PLANTED (not a real install): the same storage install with the fuse server of 52de877b,
+# which wrote "Receiving" for a local package on every read, also after the result: two writers of
+# one status file. The panel must flip here (Done white <-> Receiving orange): the check sees it.
+0.0000 side Clear
+0.0100 ui Print Supported API: 3
+0.0200 ui SetBackground INSTALLING_UPDATE
+0.0300 ui SetProgressType DETERMINATE
+0.0400 ui ShowProgress 0.25 60
+0.5000 ui SetProgress 1
+0.6000 upd progress 1 0
+1.0000 upd set_progress 0.5
+2.0000 upd set_progress 1
+2.5000 upd ui_print Installing boot image...
+2.8000 side Receiving 985 1000 package.zip
+3.0000 side Done 0 0 package.zip
+3.1000 ui Print Clearing BCB
+3.2000 ui Print Automount: mounted /data
+3.3000 side Receiving 990 1000 package.zip
+4.3000 side Receiving 995 1000 package.zip
+5.3000 side Receiving 1000 1000 package.zip
+8.0000 mark hold

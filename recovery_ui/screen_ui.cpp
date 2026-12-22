@@ -15,8 +15,15 @@
  */
 
 #include "recovery_ui/screen_ui.h"
+#include "recovery_ui/log_layout.h"
+#include "recovery_ui/read_small.h"
+#include "recovery_ui/key_nav.h"
+#include "recovery_ui/theme_picker.h"
+#include "recovery_ui/ui_strings.h"
 #include "custom_home.h"
+#include "recovery_ui/lab_request.h"
 #include "recovery_ui/sideload_status.h"
+#include "recovery_ui/size_text.h"
 #include "menu_rows.h"
 
 #include <dirent.h>
@@ -35,6 +42,7 @@
 #include <algorithm>
 #include <chrono>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -63,10 +71,18 @@ enum DirectRenderManager {
 };
 
 // Return the current time as a double (including fractions of a second).
+// Monotonic: recovery sets the wall clock years forward once it reads the
+// phone's time offset (clock_fix.h), and no animation or timeout may jump.
 static double now() {
-  struct timeval tv;
-  gettimeofday(&tv, nullptr);
-  return tv.tv_sec + tv.tv_usec / 1000000.0;
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return ts.tv_sec + ts.tv_nsec / 1000000000.0;
+}
+// Wall clock seconds for the drawing code (clock text, progress-file ages, the
+// minute redraw). Host tests define it from their frame counter, so a loaded
+// host never changes what a frame shows.
+static time_t wall_now() {
+  return time(nullptr);
 }
 
 Menu::Menu(size_t initial_selection, const DrawInterface& draw_func)
@@ -88,7 +104,7 @@ TextMenu::TextMenu(bool wrappable, size_t max_length,
 
   size_t items_count = items.size();
   for (size_t i = 0; i < items_count; ++i) {
-    text_items_.emplace_back(items[i].substr(0, max_item_length_));
+    text_items_.emplace_back(menu_rows::Limit(items[i], max_item_length_));
   }
 
   CHECK(!text_items_.empty());
@@ -219,6 +235,10 @@ int TextMenu::DrawItems(int x, int y, int screen_width, bool long_press) const {
   offset += horizontal_rule_height + 4;
 
   int item_container_offset = offset; // store it for drawing scrollbar on most top
+  {
+    std::string unused;
+    draw_funcs_.RowsScroll(ItemsOverflow(&unused));
+  }
 
   // A finger drag shifts the rows by offset_px_; a row cut by either edge of the
   // menu area is skipped (minui cannot clip), the next one shows up whole.
@@ -426,8 +446,8 @@ constexpr int kDefaultMarginWidth = 0;
 constexpr int kDefaultAnimationFps = 30;
 
 ScreenRecoveryUI::ScreenRecoveryUI()
-    : margin_width_(
-          android::base::GetIntProperty("ro.recovery.ui.margin_width", kDefaultMarginWidth)),
+    : // Text never touches the side edges (rounded panel): at least 40 px.
+      margin_width_(std::max(40, android::base::GetIntProperty("ro.recovery.ui.margin_width", kDefaultMarginWidth))),
       margin_height_(
           android::base::GetIntProperty("ro.recovery.ui.margin_height", kDefaultMarginHeight)),
       animation_fps_(
@@ -708,7 +728,10 @@ void ScreenRecoveryUI::SetColor(UIElement e) const {
 
 void ScreenRecoveryUI::SelectAndShowBackgroundText(const std::vector<std::string>& locales_entries,
                                                    size_t sel) {
-  SetLocale(locales_entries[sel]);
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    SetLocale(locales_entries[sel]);
+  }
   std::vector<std::string> text_name = { "erasing_text", "error_text", "installing_text",
                                          "installing_security_text", "no_command_text" };
   std::unordered_map<std::string, std::unique_ptr<GRSurface>> surfaces;
@@ -722,6 +745,10 @@ void ScreenRecoveryUI::SelectAndShowBackgroundText(const std::vector<std::string
   }
 
   std::lock_guard<std::mutex> lg(updateMutex);
+  // This diagnostic owns the front buffer until the next selection or exit.
+  // Never reuse card rows from a buffer containing the locale samples.
+  locale_preview_ = true;
+  console_bg_key_.clear();
   gr_color(0, 0, 0, 255);
   gr_clear();
 
@@ -785,7 +812,11 @@ void ScreenRecoveryUI::CheckBackgroundTextImages() {
     }
   }
 
+  std::lock_guard<std::mutex> lg(updateMutex);
   SetLocale(saved_locale);
+  locale_preview_ = false;
+  pagesIdentical = false;
+  update_screen_locked();
 }
 
 int ScreenRecoveryUI::ScreenWidth() const {
@@ -827,7 +858,8 @@ void ScreenRecoveryUI::DrawHighlightBar(int x, int y, int width, int height) con
     const int kind = last_color_ == UIElement::MENU_SEL_BG_ACTIVE ? 2
                      : last_color_ == UIElement::MENU_SEL_BG      ? 1
                                                                   : 0;
-    DrawCard(x, y, width, height, danger && kind ? kind + 2 : kind);
+    if (!theme_.is_default()) DrawRowThemed(x, y, width, height, danger && kind ? kind + 2 : kind);
+    else DrawCard(x, y, width, height, danger && kind ? kind + 2 : kind);
     return;
   }
   if (y + height > ScreenHeight())
@@ -919,6 +951,12 @@ std::vector<std::string> ScreenRecoveryUI::GetMenuHelpMessage() const {
 }
 
 #include "dashboard.inc"
+#include "credential.inc"
+#include "picker.inc"
+#include "home_controls.inc"
+#include "menu_controls.inc"
+#include "modal_controls.inc"
+#include "picker_controls.inc"
 
 // Frame-time statistics, logged at VERBOSE (Settings > Verbose log) every 30
 // frames while something moves: ms spent drawing, ms inside gr_flip (the commit
@@ -930,11 +968,30 @@ struct FrameStats {
 } g_fs;
 double g_fs_last = 0;
 }  // namespace
-static void TimedFlip() {
+void ScreenRecoveryUI::TimedFlip() {
   const double a = now();
   gr_flip();
   g_fs.flip += now() - a;
   ++g_fs.flips;
+  if (!lab_ui::Pending() || !LabInputReady()) return;
+  if (!cred_open_ && !picker_ && !console_open_ && (page_hold_.held() || (menu_ && !ReaderWaiting()))) return;
+  lab_ui::Serve(lab_ui::kRequest, lab_ui::kReply, [this] {
+    lab_ui::Page page;
+    page.title = page_name_;
+    page_hold::PageHold<Menu>::Draw hold(page_hold_, &menu_);
+    if (Styled()) {
+      if (cred_open_) DescribeModal(page);
+      else if (picker_) DescribePicker(page);
+      else if (console_open_) DescribeConsole(page);
+      else if (HasDashboard()) DescribeHome(page);
+      else if (menu_) DescribeMenu(page);
+      else if (page.title == "Log") {
+        DescribeConsoleButton(page, theme_, false, false);
+        page.controls.back().enabled = InstallPageLocked();
+      }
+    }
+    return page.Json();
+  });
 }
 static void LogFrames(double span) {
   LOG(VERBOSE) << android::base::StringPrintf(
@@ -968,14 +1025,27 @@ static void ReportFrame(double draw_s) {
 
 static constexpr double kThemeBudgetMs = 60;  // a theme's full redraw on the device
 
+bool ScreenRecoveryUI::RainFrame(const unsigned char** px, int* stride) const {
+  const GRSurface* s = gr_draw_surface();
+  if (!s || s->width != 1080 || s->height != 2400) return false;
+  *px = s->data();
+  *stride = static_cast<int>(s->row_bytes);
+  return true;
+}
+
+void ScreenRecoveryUI::RainGlyph(int x, int y, int glyph) const {
+  const char c[2] = { static_cast<char>('!' + glyph % 94), 0 };
+  gr_text(rain_font_, x, y, c, false);
+}
+
 void ScreenRecoveryUI::TText(int x, int y, const std::string& s, bool bold) const {
   gr_text(theme_font_ ? theme_font_ : gr_sys_font(), x, y, s.c_str(), bold);
 }
 
 // ---- Themes. A theme is a directory with theme.conf and optional sprites;
 // user themes in /cache override the built-in ones. See docs/THEMES.md.
-static const char* const kThemeDirs[] = { "/cache/recovery/themes", "/system/etc/recovery-themes" };
-static constexpr const char* kThemeChoice = "/cache/recovery/theme";
+static constexpr const char* kThemeDirs[] = { choice_store::kThemes, "/system/etc/recovery-themes" };
+static constexpr const char* kThemeChoice = choice_store::kTheme;
 
 static std::string ThemeDir(const std::string& id) {
   if (!theme::SafeAsset(id)) return "";
@@ -986,16 +1056,6 @@ static std::string ThemeDir(const std::string& id) {
   return "";
 }
 
-static bool ReadSmall(const std::string& path, std::string* out) {
-  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-  if (fd < 0) return false;
-  char buf[4096];
-  ssize_t n;
-  out->clear();
-  while (out->size() < 32768 && (n = read(fd, buf, sizeof(buf))) > 0) out->append(buf, n);
-  close(fd);
-  return true;
-}
 
 // Load and switch to a theme. Called under updateMutex. On any error the
 // current theme stays and false comes back.
@@ -1010,19 +1070,59 @@ struct FontFree {
 };
 }  // namespace
 
+// Theme loading, frame-budget fallback and bitmap decoding can run under
+// updateMutex. UiLogger calls Print on errors, which takes that same mutex.
+// Write both diagnostic sinks directly, outside the UI and operation state.
+template <typename... Parts>
+static void UiAssetError(const Parts&... parts) {
+  const int saved_errno = errno;
+  std::ostringstream stream;
+  (stream << ... << parts);
+  const auto message = stream.str();
+  android::base::KernelLogger(android::base::DEFAULT, android::base::ERROR, "recovery",
+                              __FILE__, __LINE__, message.c_str());
+  fprintf(stdout, "ERROR: %10s: %s\n", "recovery", message.c_str());
+  errno = saved_errno;
+}
+
+// Each directory that has the theme, /cache first: a broken user copy falls
+// back to the built-in one instead of the default theme.
 bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
+  if (id.empty() || id == "default") return LoadThemeFrom(id, "");
+  if (!theme::SafeAsset(id)) {
+    UiAssetError("Theme ", id, " not found");
+    return false;
+  }
+  bool found = false;
+  for (const char* root : kThemeDirs) {
+    const std::string dir = std::string(root) + "/" + id;
+    if (access((dir + "/theme.conf").c_str(), R_OK) != 0) continue;
+    found = true;
+    if (LoadThemeFrom(id, dir)) return true;
+  }
+  if (!found) UiAssetError("Theme ", id, " not found");
+  return false;
+}
+
+// Theme assets are plain files: the image and font loaders follow symlinks.
+static bool PlainFile(const std::string& path) {
+  struct stat st;
+  return lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+bool ScreenRecoveryUI::LoadThemeFrom(const std::string& id, const std::string& dir) {
   theme::Theme t;
   std::unique_ptr<GRSurface> home, sel, page, title;
-  std::unique_ptr<GRFont, FontFree> font;
+  std::unique_ptr<GRFont, FontFree> font, big, mid, name, body, rain;
+  std::vector<int> body_left[2], body_adv[2];
   if (!id.empty() && id != "default") {
-    const std::string dir = ThemeDir(id);
     std::string text;
     if (dir.empty() || !ReadSmall(dir + "/theme.conf", &text)) {
-      LOG(ERROR) << "Theme " << id << " not found";
+      UiAssetError("Theme ", id, ": ", dir, "/theme.conf unreadable");
       return false;
     }
     if (!theme::Parse(text, &t)) {
-      for (const auto& e : t.errors) LOG(ERROR) << "Theme " << id << ": " << e;
+      for (const auto& e : t.errors) UiAssetError("Theme ", id, ": ", e);
       return false;
     }
     t.id = id;
@@ -1030,32 +1130,95 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
     if (t.name.empty()) t.name = id;
     std::string why;
     if (!theme::Validate(theme::HomeGeometry(t), &why)) {
-      LOG(ERROR) << "Theme " << id << ": layout: " << why;
+      UiAssetError("Theme ", id, ": layout: ", why);
       return false;
     }
     for (auto [name, out] : { std::pair{ &t.home_image, &home }, std::pair{ &t.home_sel_image, &sel },
                               std::pair{ &t.page_image, &page } }) {
       if (name->empty()) continue;
-      *out = LoadBitmap(dir + "/" + *name);
+      if (PlainFile(dir + "/" + *name)) *out = LoadBitmap(dir + "/" + *name);
       if (!*out || (*out)->width != 1080 || (*out)->height != 2400) {
-        LOG(ERROR) << "Theme " << id << ": " << *name << " missing or not 1080x2400";
+        UiAssetError("Theme ", id, ": ", *name, " missing or not 1080x2400");
         return false;
       }
     }
     if (!t.title_image.empty()) {
-      title = LoadBitmap(dir + "/" + t.title_image);
+      if (PlainFile(dir + "/" + t.title_image)) title = LoadBitmap(dir + "/" + t.title_image);
       if (!title || title->width > 1080 || title->height > 250) {
-        LOG(ERROR) << "Theme " << id << ": " << t.title_image << " missing or over 1080x250";
+        UiAssetError("Theme ", id, ": ", t.title_image, " missing or over 1080x250");
         return false;
       }
     }
     if (!t.font.empty()) {
       GRFont* loaded = nullptr;
-      if (gr_init_font((dir + "/" + t.font).c_str(), &loaded) == 0) font.reset(loaded);
+      if (PlainFile(dir + "/" + t.font) && gr_init_font((dir + "/" + t.font).c_str(), &loaded) == 0) font.reset(loaded);
       if (!font || font->char_width < 8 || font->char_height < 16) {
-        LOG(ERROR) << "Theme " << id << ": bad font " << t.font;
+        UiAssetError("Theme ", id, ": bad font ", t.font);
         return false;
       }
+    }
+    if (!t.big_font.empty()) {
+      GRFont* loaded = nullptr;
+      if (PlainFile(dir + "/" + t.big_font) && gr_init_font((dir + "/" + t.big_font).c_str(), &loaded) == 0) big.reset(loaded);
+      if (!big || big->char_width < 8 || big->char_height < 16 || big->char_width * 8 > 1000) {
+        UiAssetError("Theme ", id, ": bad big font ", t.big_font);
+        return false;
+      }
+    }
+    if (!t.rain_font.empty()) {
+      GRFont* loaded = nullptr;
+      if (PlainFile(dir + "/" + t.rain_font) && gr_init_font((dir + "/" + t.rain_font).c_str(), &loaded) == 0) rain.reset(loaded);
+      if (!rain || rain->char_width < 8 || rain->char_height < 8 || rain->char_width > 60 || rain->char_height > 80) {
+        UiAssetError("Theme ", id, ": bad rain font ", t.rain_font);
+        return false;
+      }
+    }
+    if (!t.mid_font.empty()) {
+      GRFont* loaded = nullptr;
+      if (PlainFile(dir + "/" + t.mid_font) && gr_init_font((dir + "/" + t.mid_font).c_str(), &loaded) == 0) mid.reset(loaded);
+      if (!mid || mid->char_width < 8 || mid->char_height < 16) {
+        UiAssetError("Theme ", id, ": bad mid font ", t.mid_font);
+        return false;
+      }
+    }
+    if (!t.body_font.empty()) {
+      // Proportional body text: the atlas plus its advance widths, at the
+      // body font's own height (layout uses the theme font's line height).
+      GRFont* loaded = nullptr;
+      if (PlainFile(dir + "/" + t.body_font) && gr_init_font((dir + "/" + t.body_font).c_str(), &loaded) == 0) body.reset(loaded);
+      std::string metrics, base = t.body_font.substr(0, t.body_font.rfind('.'));
+      if (!body || body->char_width < 8 || body->char_height < 16 ||
+          (font && body->char_height != font->char_height) || !ReadSmall(dir + "/" + base + ".metrics", &metrics) ||
+          !theme::ParseMetrics(metrics, body->char_width, body_left, body_adv)) {
+        UiAssetError("Theme ", id, ": bad body font ", t.body_font);
+        return false;
+      }
+    }
+    if (!t.name_font.empty()) {
+      GRFont* loaded = nullptr;
+      if (PlainFile(dir + "/" + t.name_font) && gr_init_font((dir + "/" + t.name_font).c_str(), &loaded) == 0) name.reset(loaded);
+      if (!name || name->char_width < 8 || name->char_height < 16) {
+        UiAssetError("Theme ", id, ": bad name font ", t.name_font);
+        return false;
+      }
+    }
+  }
+  if (id.empty() || id == "default") {
+    // The default theme's display type for sub page headlines (optional).
+    GRFont* loaded = nullptr;
+    if (gr_init_font("custom_display", &loaded) == 0) mid.reset(loaded);
+    if (mid && (mid->char_width < 8 || mid->char_height < 16)) mid.reset();
+    // Its proportional body type for rows and Activity text (optional): the
+    // advances come from the glyph ink, regular and bold rows of the atlas.
+    loaded = nullptr;
+    if (gr_init_font("custom_body", &loaded) == 0) body.reset(loaded);
+    if (body && (body->char_width < 8 || body->char_height < 16)) body.reset();
+    if (body) {
+      const GRSurface* tex = body->texture;
+      for (int r = 0; r < 2; ++r)
+        theme::InkSpans(tex->data() + r * body->char_height * tex->row_bytes, static_cast<int>(tex->row_bytes),
+                        body->char_width, body->char_height, &body_left[r], &body_adv[r],
+                        std::max(3, body->char_height / 12));
     }
   }
   if (theme_font_) {
@@ -1065,7 +1228,70 @@ bool ScreenRecoveryUI::LoadTheme(const std::string& id) {
   theme_font_w_ = font ? font->char_width : 0;
   theme_font_h_ = font ? font->char_height : 0;
   theme_font_ = font.release();
+  if (big_font_) {
+    res_free_surface(big_font_->texture);
+    free(big_font_);
+  }
+  big_font_w_ = big ? big->char_width : 0;
+  big_font_h_ = big ? big->char_height : 0;
+  big_font_ = big.release();
+  big_left_.clear(), big_adv_.clear();
+  if (big_font_) {
+    const GRSurface* tex = big_font_->texture;
+    theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), big_font_w_, big_font_h_, &big_left_, &big_adv_);
+  }
+  if (rain_font_) {
+    res_free_surface(rain_font_->texture);
+    free(rain_font_);
+  }
+  rain_w_ = rain ? rain->char_width : 0;
+  rain_h_ = rain ? rain->char_height : 0;
+  rain_font_ = rain.release();
+  rain_seen_tick_ = rain_drawn_tick_ = -1, rain_owed_ = 0, rain_pause_until_ = 0;
+  if (mid_font_) {
+    res_free_surface(mid_font_->texture);
+    free(mid_font_);
+  }
+  mid_font_w_ = mid ? mid->char_width : 0;
+  mid_font_h_ = mid ? mid->char_height : 0;
+  mid_font_ = mid.release();
+  mid_left_.clear(), mid_adv_.clear();
+  if (mid_font_) {
+    const GRSurface* tex = mid_font_->texture;
+    theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), mid_font_w_, mid_font_h_, &mid_left_, &mid_adv_);
+  }
+  if (body_font_) {
+    res_free_surface(body_font_->texture);
+    free(body_font_);
+  }
+  body_font_w_ = body ? body->char_width : 0;
+  body_font_h_ = body ? body->char_height : 0;
+  body_font_ = body.release();
+  for (int r = 0; r < 2; ++r) body_left_[r] = body_left[r], body_adv_[r] = body_adv[r];
+  if (name_font_) {
+    res_free_surface(name_font_->texture);
+    free(name_font_);
+  }
+  name_font_w_ = name ? name->char_width : 0;
+  name_font_h_ = name ? name->char_height : 0;
+  name_font_ = name.release();
+  name_left_.clear(), name_adv_.clear();
+  text_left_.clear(), text_adv_.clear();
+  if (theme_font_) {  // body text spacing (text_spacing = ink, picker.inc PropT)
+    const GRSurface* tex = theme_font_->texture;
+    theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), theme_font_w_, theme_font_h_, &text_left_, &text_adv_,
+                    std::max(3, theme_font_h_ / 12));
+  }
+  if (name_font_) {
+    const GRSurface* tex = name_font_->texture;
+    theme::InkSpans(tex->data(), static_cast<int>(tex->row_bytes), name_font_w_, name_font_h_, &name_left_, &name_adv_);
+  }
   theme_ = t;
+  // Log rows wrap at the theme type's width (never wider than the buffer).
+  {
+    const int cw = std::max(char_width_, mono_w_);  // rows use the fixed font (DrawLogRow)
+    wrap_cols_ = std::min(text_cols_, static_cast<size_t>((ScreenWidth() - 2 * 56) / std::max(1, cw)));
+  }
   home_img_ = std::move(home);
   home_sel_img_ = std::move(sel);
   page_img_ = std::move(page);
@@ -1116,11 +1342,10 @@ bool ScreenRecoveryUI::ApplyTheme(const std::string& id, bool persist) {
     struct stat cache_st, root_st;
     if (stat("/cache", &cache_st) != 0 || stat("/", &root_st) != 0 ||
         cache_st.st_dev == root_st.st_dev) {
-      LOG(ERROR) << "Cannot save the theme: /cache is not mounted";
+      UiAssetError("Cannot save the theme: /cache is not mounted");
     } else {
-      mkdir("/cache/recovery", 0770);
-      if (!custom_settings::WriteDurably(kThemeChoice, theme_.id + "\n"))
-        PLOG(ERROR) << "Cannot save the theme to " << kThemeChoice;
+      if (!choice_store::Ensure() || !custom_settings::WriteDurably(kThemeChoice, theme_.id + "\n"))
+        UiAssetError("Cannot save the theme to ", kThemeChoice, ": ", strerror(errno));
     }
   }
   return true;
@@ -1134,7 +1359,7 @@ std::vector<std::string> ThemeList() {
     for (const auto& t : g_themed_ui->ThemeList()) ids.push_back(t.first);
   return ids;
 }
-// /cache/recovery/theme is the only store. "" reloads it (Settings calls that
+// The choice store is authoritative. "" reloads it (Settings calls that
 // at start, right after it mounts /cache); any other id is applied and stored.
 // Callers must not hold updateMutex.
 bool ApplyTheme(const std::string& name) {
@@ -1143,34 +1368,129 @@ bool ApplyTheme(const std::string& name) {
   if (id == "Default") id = "default";
   if (id.empty()) {
     std::string choice;
-    id = ReadSmall(kThemeChoice, &choice) ? android::base::Trim(choice) : "default";
-    if (id.empty()) id = "default";
-    if (id == g_themed_ui->CurrentTheme()) return true;
-    if (g_themed_ui->ApplyTheme(id, false)) return true;
-    return g_themed_ui->ApplyTheme("default", false);
+    if (ReadSmall(kThemeChoice, &choice)) choice = android::base::Trim(choice);
+    for (const auto& candidate : theme::BootThemes(choice)) {
+      if (candidate == g_themed_ui->CurrentTheme() || g_themed_ui->ApplyTheme(candidate, false)) return true;
+    }
+    return false;
   }
   return g_themed_ui->ApplyTheme(id, true);
 }
 std::string CurrentTheme() { return g_themed_ui ? g_themed_ui->CurrentTheme() : "default"; }
+std::string ThemeName(const std::string& id) {
+  if (g_themed_ui)
+    for (const auto& t : g_themed_ui->ThemeList())
+      if (t.first == id) return id == "default" ? "Default" : t.second;
+  return id;
+}
 
-// Advanced -> Theme. Moving the highlight previews the theme at once; the
-// previewed row tapped again, or power/enter, keeps it; back restores.
+// Settings -> Theme. Moving the highlight previews the theme at once; the
+// previewed row tapped again, or power/enter, keeps it. The top row, back or
+// holding power cancels and restores the saved theme.
+static Point TouchPosition(const Point& p, int width, int height);
+
+ScreenRecoveryUI::GRSurfaceT* ScreenRecoveryUI::PickerThumb(const std::string& id) {
+  auto it = thumbs_.find(id);
+  if (it == thumbs_.end()) {
+    // Decoded once while the picker is open; a missing or odd file is a
+    // placeholder card (picker.inc), never an error page.
+    std::unique_ptr<GRSurface> img;
+    const std::string dir = id == "default" ? "" : ThemeDir(id);
+    if (id == "default") img = LoadBitmap("theme_thumb_default");
+    else if (!dir.empty() && access((dir + "/thumb.png").c_str(), R_OK) == 0) img = LoadBitmap(dir + "/thumb.png");
+    if (img && (img->width != theme_picker::kThumbW || img->height != theme_picker::kThumbH)) img.reset();
+    it = thumbs_.emplace(id, std::move(img)).first;
+  }
+  return it->second.get();
+}
+
+// Settings -> Theme on a styled screen: the gallery (theme_picker.h). A tap
+// or power previews a theme full screen; Apply (power) keeps it, Cancel
+// (hold power) restores the saved theme and goes back to the gallery; back
+// from the gallery leaves with the saved theme.
 void ScreenRecoveryUI::ShowThemePicker() {
+  if (!Styled()) return ShowThemeList();
   const auto list = ThemeList();
   const std::string original = CurrentTheme();
-  std::vector<std::string> names;
-  size_t current = 0;
-  for (size_t i = 0; i < list.size(); ++i) {
-    names.push_back(list[i].second);
-    if (list[i].first == original) current = i;
-  }
+  theme_picker::State s = theme_picker::Make(list, original, theme_picker::ViewBottom(kActivityTop - char_height_ - 16));
+  // Every thumbnail decoded before the first frame: no frame pays for a PNG.
+  for (const auto& e : s.themes) PickerThumb(e.id);
   {
     std::lock_guard<std::mutex> lg(updateMutex);
-    menu_ = CreateMenu({ "Theme", "Highlight to preview. Tap again or press power to keep." }, names, current);
+    page_hold_.Release();
+    picker_home_ = CreateMenu(std::vector<std::string>{},
+                              { "Install", "Wipe", "Backup", "Restore", "Mount", "Files", "Advanced", "Reboot",
+                                "Activity logs" },
+                              0);
+    picker_fling_v_ = picker_fling_px_ = 0;
+    picker_ = &s;
     update_screen_locked();
   }
   FlushKeys();
-  size_t previewed = current;
+  for (bool done = false; !done;) {
+    const InputEvent evt = WaitInputEvent();
+    theme_picker::Action a;
+    if (evt.type() == EventType::EXTRA) {
+      if (evt.key() != static_cast<int>(KeyError::INTERRUPTED)) continue;
+      a.kind = theme_picker::Action::Leave;
+    } else if (evt.type() == EventType::TOUCH) {
+      const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
+      const bool back = p.x() >= kBackX && p.x() <= kBackX + kBackSize && p.y() >= kBackY && p.y() <= kBackY + kBackSize;
+      std::lock_guard<std::mutex> lg(updateMutex);
+      picker_fling_v_ = 0;
+      a = theme_picker::OnTap(s, p.x(), p.y(), back);
+    } else {
+      std::lock_guard<std::mutex> lg(updateMutex);
+      a = theme_picker::OnKey(s, evt.key());
+    }
+    using K = theme_picker::Action;
+    switch (a.kind) {
+      case K::Redraw: {
+        std::lock_guard<std::mutex> lg(updateMutex);
+        update_screen_locked();
+        break;
+      }
+      case K::Preview:
+        if (!ApplyTheme(s.themes[a.index].id, false)) {
+          Print("Theme %s failed to load\n", s.themes[a.index].name.c_str());
+          {
+            std::lock_guard<std::mutex> lg(updateMutex);
+            s.mode = theme_picker::Mode::Grid;
+          }
+          ApplyTheme(original, false);
+        }
+        break;
+      case K::Restore: ApplyTheme(original, false); break;
+      case K::Apply:
+        if (!ApplyTheme(s.themes[a.index].id, true)) ApplyTheme(original, false);
+        done = true;
+        break;
+      case K::Leave: ApplyTheme(original, false); done = true; break;
+      case K::None: break;
+    }
+  }
+  std::lock_guard<std::mutex> lg(updateMutex);
+  picker_ = nullptr;
+  picker_fling_v_ = 0;
+  picker_home_.reset();
+  thumbs_.clear();  // ~1 MiB each: freed when the picker closes
+  update_screen_locked();
+}
+
+// The stock (unstyled) screen: the text list with live preview.
+void ScreenRecoveryUI::ShowThemeList() {
+  const auto list = ThemeList();
+  const std::string original = CurrentTheme();
+  const auto rows = theme_picker::Rows(list, original);
+  size_t previewed = theme_picker::SavedRow(list, original);
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    page_hold_.Release();
+    menu_ = CreateMenu({ "Theme", "Highlight a theme to preview it.", "Tap it again or press power to keep." },
+                       rows, previewed);
+    update_screen_locked();
+  }
+  FlushKeys();
   for (;;) {
     const InputEvent evt = WaitInputEvent();
     int pick = -1;
@@ -1180,8 +1500,8 @@ void ScreenRecoveryUI::ShowThemePicker() {
       else continue;
     } else if (evt.type() == EventType::TOUCH) {
       const int r = SelectMenu(evt.pos());
-      if (r == Device::kGoBack) cancel = true;
-      else if (r >= 0) {
+      if (r == Device::kGoBack || r == 0) cancel = true;
+      else if (r > 0) {
         keep = static_cast<size_t>(r) == previewed;
         pick = r;
       }
@@ -1194,12 +1514,15 @@ void ScreenRecoveryUI::ShowThemePicker() {
       else if (key == KEY_POWER || key == KEY_ENTER) keep = true;
       else if (key == KEY_BACK || key == KEY_BACKSPACE || key == KEY_ESC) cancel = true;
     }
-    if (pick >= 0 && static_cast<size_t>(pick) < list.size() && static_cast<size_t>(pick) != previewed) {
-      if (ApplyTheme(list[pick].first, false)) previewed = pick;
-      else Print("Theme %s failed to load\n", list[pick].first.c_str());
+    if (pick >= 0 && static_cast<size_t>(pick) < rows.size() && static_cast<size_t>(pick) != previewed) {
+      // Row 0 (Cancel) previews the saved theme again.
+      const std::string id = pick == 0 ? original : list[pick - 1].first;
+      if (ApplyTheme(id, false)) previewed = pick;
+      else Print("Theme %s failed to load\n", id.c_str());
     }
+    if (keep && previewed == 0) cancel = true, keep = false;
     if (keep) {
-      ApplyTheme(list[previewed].first, true);
+      ApplyTheme(list[previewed - 1].first, true);
       break;
     }
     if (cancel) {
@@ -1208,7 +1531,10 @@ void ScreenRecoveryUI::ShowThemePicker() {
     }
   }
   std::lock_guard<std::mutex> lg(updateMutex);
-  menu_.reset();
+  // Back to the page that opened the picker: keep the picker on screen until
+  // that page is drawn complete (no frame of the bare log page in between).
+  if (Styled()) page_hold_.Leave(&menu_);
+  else menu_.reset();
   update_screen_locked();
 }
 
@@ -1223,39 +1549,59 @@ void ScreenRecoveryUI::draw_screen_locked() {
     draw_screen_locked();
     const double ms = (now() - t0) * 1000;
     if (ms > kThemeBudgetMs) {
-      LOG(ERROR) << "Theme " << theme_.id << " took " << ms << " ms per frame; using the default";
+      UiAssetError("Theme ", theme_.id, " took ", ms, " ms per frame; using the default");
       LoadTheme("default");
       draw_screen_locked();
     }
     return;
   }
-  if (!show_text) {
-    if (Styled() && max_stage == -1) {
-      // Our own progress page replaces the stock text image and animation.
-      gr_color(0, 0, 0, 255);
-      gr_clear();
-      pagesIdentical = false;
-      DrawBackdrop();
-      DrawPageHeader(false, false);
-      DrawInstallHero();
-      DrawActivity();
-      return;
+  // Between two pages the one just left is drawn, never the bare log page.
+  page_hold::PageHold<Menu>::Draw hold(page_hold_, &menu_);
+  // Rain: a full frame over the 8 ms budget while a job runs (install IO
+  // competing for the CPU) holds the rain still for 3 s; live frames resume.
+  struct RainPace {
+    ScreenRecoveryUI* ui;
+    double t0 = now();
+    ~RainPace() {
+      if (ui->RainOn() && ui->activity_.state == 1 && now() - t0 > 0.008) ui->rain_pause_until_ = now() + 3;
     }
+  } rain_pace{ this };
+  // Other pages also change the live panel geometry. Rebuild it on return.
+  if (!console_open_ || cred_open_ || picker_) console_bg_key_.clear();
+  // Styled pages never draw the progress hero for an install: the LOG page with
+  // the installer text, on every path (install_console.h).
+  if (install_console::Shown(show_text, console_open_, Styled()) == install_console::View::kHero) {
     draw_background_locked();
+    page_name_ = "Install";
     if (Styled()) DrawPageHeader(false, false);
     draw_foreground_locked();
     return;
   }
 
+  if (cred_open_ && Styled()) {
+    gr_color(0, 0, 0, 255);
+    gr_clear();
+    DrawCredential();
+    return;
+  }
+  if (picker_ && Styled()) {
+    gr_color(0, 0, 0, 255);
+    gr_clear();
+    pagesIdentical = false;
+    DrawThemePicker();
+    return;
+  }
   if (console_open_ && Styled()) {
-    // Everything but the console text is the same from frame to frame while
-    // it scrolls: keep that background and repaint only the rows over it.
+    // Reuse static ink during scroll, then refresh live layers and text.
+    // Its title is Console, whatever page was up before (the install's
+    // confirmation, the LOG page): set before the background key is taken.
+    page_name_ = "Console";
     // Both buffers carry the cached background once two frames came from it:
     // then only the console card rows need it again.
     const std::string key = ConsoleBackgroundKey();
     const bool same_bg = key == console_bg_key_ && console_bg_;
     console_bg_uses_ = same_bg ? console_bg_uses_ + 1 : 0;
-    const bool restored = same_bg && (console_bg_uses_ > 2 ? gr_restore_rows(console_bg_.get(), kConsoleTop, kConsoleBottom)
+    const bool restored = same_bg && (console_bg_uses_ > 2 && !RainOn() ? gr_restore_rows(console_bg_.get(), kConsoleTop, kConsoleBottom)
                                                          : gr_restore_frame(console_bg_.get()));
     if (!restored) {
       console_bg_uses_ = 0;
@@ -1264,9 +1610,11 @@ void ScreenRecoveryUI::draw_screen_locked() {
       DrawBackdrop();
       DrawPageHeader(true, false);
       DrawConsoleCard();
-      DrawActivity();
+      DrawSampledActivity();
       gr_save_frame(&console_bg_);
       console_bg_key_ = key;
+    } else {
+      RefreshConsoleLive();
     }
     DrawConsole();
     return;
@@ -1290,10 +1638,17 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
   int y = margin_height_;
 
   if (Styled()) {
+    // Sub page name and items for the themed header and row markers.
+    page_name_.clear();
+    page_items_.clear();
+    if (!menu_) page_name_ = "Log";  // text page: the install log or an error
+    if (menu_ && !menu_->IsMain()) {
+      page_name_ = PageNameOf(menu_->TextHeaders());
+      for (size_t i = 0; i < menu_->ItemsCount(); ++i) page_items_.push_back(menu_->TextItem(i));
+    }
     DrawBackdrop();
     DrawPageHeader(menu_ && !menu_->IsMain(), menu_ && menu_->selection() == -1);
     y = kPageTop;
-    if (!menu_) DrawCard(0, y - 16, ScreenWidth(), bottom - y + 16, 0);
   } else if (menu_) {
     auto& logo = fastbootd_logo_enabled_ ? fastbootd_logo_ : lineage_logo_;
     auto logo_width = gr_get_width(logo.get());
@@ -1312,17 +1667,52 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     }
   }
 
+  // Key-only users get one hint line above the Activity panel (key_nav.h).
+  const bool key_hint = menu_ && key_nav::ShowKeyHint(Styled(), menu_->IsMain());
+  // Styled pages: the build lines (version, product) are a quiet footer on
+  // Advanced only, never red text under the header.
+  // Parts that do not fit one line go on the next (theme::FooterLines): never cut.
+  std::vector<std::string> footer;
+  const int foot_x = margin_width_ + kMenuIndent;
+  if (Styled() && menu_ && page_name_ == "Advanced")
+    footer = theme::FooterLines(title_lines_, ScreenWidth() - 2 * foot_x, [&](const std::string& s) {
+      return body_font_w_ ? BW(s) : static_cast<int>(s.size()) * char_width_;
+    });
+  const int foot_pitch = (body_font_w_ ? TCH() : char_height_) + 8;
+  const int foot_h = footer.empty() ? 0 : static_cast<int>(footer.size()) * foot_pitch + 8;
+  const int menu_bottom = (key_hint ? bottom - char_height_ - 24 : bottom) - foot_h;
   if (menu_) {
     int x = margin_width_ + kMenuIndent;
-    if (!title_lines_.empty()) {
+    if (!title_lines_.empty() && !Styled()) {
       SetColor(UIElement::INFO);
       y += DrawTextLines(x, y, title_lines_);
     }
-    y += menu_->DrawHeader(x, y);
+    if (Styled() && !menu_->TextHeaders().empty())
+      y += DrawPageHeadings(x, y, menu_->TextHeaders());
+    else
+      y += menu_->DrawHeader(x, y);
     menu_start_y_ = y + 12; // Skip horizontal rule and some margin
-    menu_->SetMenuHeight(std::max(MenuItemHeight(), bottom - menu_start_y_));
+    menu_->SetMenuHeight(std::max(MenuItemHeight(), menu_bottom - menu_start_y_));
     y += menu_->DrawItems(x, y, ScreenWidth(), IsLongPress());
-    if (!help_message.empty()) {
+    if (key_hint) {
+      SetColor(UIElement::INFO);
+      // Light themes too: the hint takes the theme's mute, lifted to 4.5:1.
+      if (!theme_.is_default()) Col(theme::Readable(theme_.mute, theme_.bg));
+      // In the theme's proportional body type when it has one.
+      if (body_font_w_) BText(x, menu_bottom + foot_h + 8, ui_strings::kKeyHint, false);
+      else DrawTextLine(x, menu_bottom + foot_h + 8, ui_strings::kKeyHint, false);
+    }
+    if (!footer.empty()) {
+      SetColor(UIElement::INFO);
+      Col(theme::Readable(theme_.is_default() ? theme::Rgb{ 150, 140, 138 } : theme_.mute, theme_.bg));
+      for (size_t i = 0; i < footer.size(); ++i) {
+        const int fy = menu_bottom + 8 + static_cast<int>(i) * foot_pitch;
+        if (body_font_w_) BText(x, fy, footer[i], false);
+        else DrawTextLine(x, fy, footer[i], false);
+      }
+    }
+    if (key_hint) {
+    } else if (!help_message.empty()) {
       y -= MenuItemSpacing();
       y += 12; // Skip horizontal rule and some margin
       SetColor(UIElement::INFO);
@@ -1332,12 +1722,45 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
 
   // Display from the bottom up, until we hit the top of the screen, the bottom of the menu, or
   // we've displayed the entire text buffer.
+  // Styled menus carry no log lines: every Print would change the page under
+  // the user's finger. The Activity panel shows the newest line, the console all.
+  if (Styled() && menu_ && tiles_ && !fastbootd_logo_enabled_) return;
   SetColor(UIElement::LOG);
   int row = text_row_;
   size_t count = 0;
-  for (int ty = bottom - margin_height_ - char_height_; ty >= y && count < text_rows_;
-       ty -= char_height_, ++count) {
-    DrawMonoLine(margin_width_, ty, text_[row], false);
+  if (Styled() && !menu_) {
+    // Text page (install log, error): a card sized to the log, read from the
+    // top, newest line last; older lines drop off the top when it is full.
+    // Tight rows, one half-row gap per run of blank lines, art blocks whole
+    // (log_layout.h).
+    std::vector<std::string> all;
+    for (int r = text_row_; count < text_rows_; ++count) {
+      all.push_back(text_[r]);
+      if (--r < 0) r = text_rows_ - 1;
+    }
+    while (!all.empty() && all.back().empty()) all.pop_back();  // unused rows above the log
+    const int pitch = LogPitch();
+    const auto rows = log_layout::Fit(all, pitch, std::max(pitch, bottom - 8 - y - 48));
+    if (rows.empty()) return;
+    int h = 48;
+    for (const auto& r : rows) h += r.h;
+    DrawLogPanel(24, y - 16, ScreenWidth() - 48, h);
+    SetColor(UIElement::LOG);
+    int ty = y + 8;
+    for (const auto& r : rows) {
+      if (!r.text.empty()) DrawLogRow(56, ty, r.text);
+      ty += r.h;
+    }
+    return;
+  }
+  // Styled pages: the log sits inside the card, clear of its edges.
+  const int log_x = Styled() ? std::max(margin_width_, 56) : margin_width_;
+  const int log_bottom = Styled() && !menu_ ? bottom - 48 : menu_bottom - margin_height_;
+  const int pitch = Styled() ? LogPitch() : char_height_;
+  for (int ty = log_bottom - pitch; ty >= y && count < text_rows_;
+       ty -= pitch, ++count) {
+    if (Styled()) DrawLogRow(log_x, ty, text_[row]);
+    else DrawMonoLine(log_x, ty, text_[row], false);
     --row;
     if (row < 0) row = text_rows_ - 1;
   }
@@ -1402,6 +1825,7 @@ void ScreenRecoveryUI::draw_battery_capacity_locked() {
 // Redraw everything on the screen and flip the screen (make it visible).
 // Should only be called with updateMutex locked.
 void ScreenRecoveryUI::update_screen_locked() {
+  if (locale_preview_) return;
   draw_screen_locked();
   TimedFlip();
   full_pending_ = 1;  // the other buffer still shows an older frame
@@ -1409,7 +1833,16 @@ void ScreenRecoveryUI::update_screen_locked() {
 
 // Updates only the progress bar, if possible, otherwise redraws the screen.
 // Should only be called with updateMutex locked.
+// The installer's raw percent over its scopes (it falls when a new scope
+// opens): the operation shows it only rising (operation.h).
+void ScreenRecoveryUI::FeedOperationProgress() {
+  if (progressBarType == DETERMINATE)
+    op_.Progress(static_cast<int>((progressScopeStart + progress * progressScopeSize) * 100));
+}
+
 void ScreenRecoveryUI::update_progress_locked() {
+  if (locale_preview_) return;
+  FeedOperationProgress();
   // Styled pages carry the Activity panel, which must follow the progress too,
   // but only a change in the shown percent is worth a full redraw.
   if (Styled() && (show_text || max_stage == -1)) {
@@ -1446,48 +1879,43 @@ void ScreenRecoveryUI::BattMonitorThreadLoop() {
   bool is_first_call = true;
 
   while (!batt_monitor_thread_stopped_) {
-    bool redraw = false;
+    // Read the battery without updateMutex (the first read may retry for up to
+    // 5 s at boot, which froze every other screen writer); draw under it.
+    auto charge_status = static_cast<BatteryStatus>(batt_monitor->getChargeStatus());
+    // Treat unknown status as on charger.
+    bool charging = (charge_status != BatteryStatus::DISCHARGING &&
+                     charge_status != BatteryStatus::NOT_CHARGING &&
+                     charge_status != BatteryStatus::FULL);
+    android::BatteryProperty prop;
+    android::base::Timer t;
+    android::status_t status;
+    while (t.duration() < 5s) {
+      status = batt_monitor->getProperty(android::BATTERY_PROP_CAPACITY, &prop);
+      if (status == android::OK || !is_first_call) {
+        break;
+      }
+      LOG(WARNING) << "Trying again for reinitializing battery info";
+      batt_monitor->init(config.get());
+      std::this_thread::sleep_for(100ms);
+    }
+    is_first_call = false;
+    // If we can't read battery percentage, it may be a device without battery. In this
+    // situation, use 100 as a fake battery percentage.
+    if (status != android::OK) {
+      prop.valueInt64 = 100;
+    }
     {
       std::lock_guard<std::mutex> lg(updateMutex);
-
-      auto charge_status = static_cast<BatteryStatus>(batt_monitor->getChargeStatus());
-      // Treat unknown status as on charger.
-      bool charging = (charge_status != BatteryStatus::DISCHARGING &&
-                       charge_status != BatteryStatus::NOT_CHARGING &&
-                       charge_status != BatteryStatus::FULL);
+      bool redraw = false;
       if (charging_ != charging) {
         charging_ = charging;
         redraw = true;
       }
-
-      android::BatteryProperty prop;
-      android::base::Timer t;
-      android::status_t status;
-      while (t.duration() < 5s) {
-        status = batt_monitor->getProperty(android::BATTERY_PROP_CAPACITY, &prop);
-        if (status == android::OK || !is_first_call) {
-          break;
-        }
-
-        LOG(WARNING) << "Trying again for reinitializing battery info";
-        if (redraw) update_screen_locked();
-        batt_monitor->init(config.get());
-        std::this_thread::sleep_for(100ms);
-      }
-      is_first_call = false;
-
-      // If we can't read battery percentage, it may be a device without battery. In this
-      // situation, use 100 as a fake battery percentage.
-      if (status != android::OK) {
-        prop.valueInt64 = 100;
-      }
-
       int32_t batt_capacity = static_cast<int32_t>(prop.valueInt64);
       if (batt_capacity_ != batt_capacity) {
         batt_capacity_ = batt_capacity;
         redraw = true;
       }
-
       if (redraw) update_screen_locked();
     }
     std::this_thread::sleep_for(5s);
@@ -1495,14 +1923,23 @@ void ScreenRecoveryUI::BattMonitorThreadLoop() {
 }
 
 void ScreenRecoveryUI::ProgressThreadLoop() {
-  double interval = fish_ ? 1.0 / 24 : 1.0 / animation_fps_;
   double next_poll = 0;
+  long stock_minute = 0;
   while (!progress_thread_stopped_) {
+    double interval;
     double start = now();
     bool redraw = false;
     {
-      std::lock_guard<std::mutex> lg(updateMutex);
-      const bool timing = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_;
+      std::unique_lock<std::mutex> lg(updateMutex);
+      if (locale_preview_) {
+        lg.unlock();
+        usleep(20000);
+        continue;
+      }
+      interval = FishOn() || activity_.state == 1 ? 1.0 / 24 : 1.0 / animation_fps_;
+      // Partial frames (fish, Activity) see the same page as the full frame.
+      page_hold::PageHold<Menu>::Draw hold(page_hold_, &menu_);
+      const bool timing = fling_v_ != 0 || menu_fling_v_ != 0 || picker_fling_v_ != 0 || drag_dirty_;
       const double flip_before = g_fs.flip;
 
       // Styled pages: full redraws only on change (input, progress, polled
@@ -1522,20 +1959,23 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
         }
         if (console_open_ && console_px_ != want) fling_v_ = 0;  // DrawConsole clamped at an end
       } else if (animated) {
-        const bool install_page = !show_text;
+        const bool install_page = install_console::Shown(show_text, console_open_, Styled()) == install_console::View::kHero;
         if (full_pending_ > 0) {
-          draw_screen_locked();
+          DrawOwedFrame([this] { draw_screen_locked(); });
           TimedFlip();
-          --full_pending_;
         } else if (!DrawAnimationFrame(install_page)) {
           update_screen_locked();
-        } else {
+        } else if (anim_drew_) {
           TimedFlip();
         }
       }
       if (!animated && show_text && tiles_ && !fastbootd_logo_enabled_ && start >= next_poll) {
+        // The stock page with the Activity tile: redraw only when what it shows
+        // changed, not every half second (each flip is a frame that can flash).
         next_poll = start + 0.5;
-        redraw = true;
+        const long minute = ClockStamp();
+        if (ActivityChanged(ComputeActivity()) || minute != stock_minute) redraw = true;
+        stock_minute = minute;
       }
       // update the installation animation, if active
       // skip this if we have a text overlay (too expensive to update)
@@ -1568,6 +2008,8 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
       }
 
       if (redraw) update_progress_locked();
+      // A screenshot request on a page that is not redrawing: one full frame.
+      if (shot_poll_.Due(start, [] { return access(shot_request::kRequest, F_OK) == 0 || lab_ui::Pending(); })) update_screen_locked();
       if (timing) ReportFrame(now() - start - (g_fs.flip - flip_before));
       else FlushFrames();
     }
@@ -1581,7 +2023,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
       std::lock_guard<std::mutex> lg(updateMutex);
       // A finger still on the glass sends the next move within a frame or two:
       // keep the fast cadence until it has been still for a quarter second.
-      moving = fling_v_ != 0 || menu_fling_v_ != 0 || drag_dirty_ || end - last_motion_t_ < 0.25;
+      moving = fling_v_ != 0 || menu_fling_v_ != 0 || picker_fling_v_ != 0 || drag_dirty_ || end - last_motion_t_ < 0.25;
     }
     if (moving) delay = 1.0 / 60 - (end - start);
     if (delay < 0.001) delay = 0.001;
@@ -1593,7 +2035,7 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
 std::unique_ptr<GRSurface> ScreenRecoveryUI::LoadBitmap(const std::string& filename) {
   GRSurface* surface;
   if (auto result = res_create_display_surface(filename.c_str(), &surface); result < 0) {
-    LOG(ERROR) << "Failed to load bitmap " << filename << " (error " << result << ")";
+    UiAssetError("Failed to load bitmap ", filename, " (error ", result, ")");
     return nullptr;
   }
   return std::unique_ptr<GRSurface>(surface);
@@ -1642,7 +2084,8 @@ bool ScreenRecoveryUI::InitTextParams() {
   gr_font_size(gr_menu_font(), &menu_char_width_, &menu_char_height_);
   gr_font_size(gr_sys_font(), &mono_w_, &mono_h_);
   text_rows_ = (ScreenHeight() - margin_height_ * 2) / char_height_;
-  text_cols_ = (ScreenWidth() - margin_width_ * 2) / char_width_;
+  // Styled pages draw the log inside a card at x 56, so wrap to that width.
+  text_cols_ = (ScreenWidth() - std::max(margin_width_, 56) * 2) / char_width_;
   return true;
 }
 
@@ -1723,10 +2166,13 @@ bool ScreenRecoveryUI::Init(const std::string& locale) {
     if (title_ && fish_) tiles_ = sprite("custom_tiles", 474, 360 * 8);
     g_themed_ui = this;
     // The theme chosen in Advanced -> Theme; the default when it cannot load.
+    // The default theme loads too: its display type (sub page headlines) comes
+    // from LoadTheme("default"); skipped, every sub page showed the title sprite.
     std::string choice;
-    if (tiles_ && ReadSmall(kThemeChoice, &choice)) {
-      choice = android::base::Trim(choice);
-      if (!choice.empty() && choice != "default" && !LoadTheme(choice)) LoadTheme("default");
+    if (tiles_) {
+      if (ReadSmall(kThemeChoice, &choice)) choice = android::base::Trim(choice);
+      for (const auto& id : theme::BootThemes(choice))
+        if (LoadTheme(id)) break;
     }
   }
   error_icon_ = LoadBitmap("icon_error");
@@ -1818,14 +2264,90 @@ void ScreenRecoveryUI::LoadAnimation() {
 
 void ScreenRecoveryUI::SetBackground(Icon icon) {
   std::lock_guard<std::mutex> lg(updateMutex);
+  if (icon == INSTALLING_UPDATE || icon == ERASING) page_hold_.Release();  // an operation starts
 
   current_icon_ = icon;
   if (icon == INSTALLING_UPDATE) first_error_.clear();  // a new install starts
+
+  update_screen_locked();
+}
+
+void ScreenRecoveryUI::SideloadWaiting(bool waiting) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (op_.phase() == operation::Phase::kRunning) return;
+  pending_sideload_ = waiting;
+  if (waiting) {
+    // Without a menu the text renderer displays the full recovery log.
+    // Replace a held install result only when its waiting page is ready.
+    if (show_text && install_console_) return;
+    EnterSideloadWaitingLocked();
+  } else {
+    arbiter_.Retire(custom::PanelArbiter::kSideload);
+  }
+  update_screen_locked();
+}
+
+void ScreenRecoveryUI::EnterSideloadWaitingLocked() {
+  if (!pending_sideload_) return;
+  pending_sideload_ = false;
+  op_ = {};
+  if (current_icon_ == ERROR) current_icon_ = NONE;
+  first_error_.clear();
+  arbiter_.RetireError();
+  arbiter_.Retire(custom::PanelArbiter::kTask);
+}
+
+void ScreenRecoveryUI::BeginOperation(OperationKind kind, const std::string& name) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  const bool install = kind == OperationKind::kInstall;
+  const auto k = install ? operation::Kind::kInstall
+                 : kind == OperationKind::kWipe ? operation::Kind::kWipe : operation::Kind::kTask;
+  if (!op_.Begin(k, name, now())) {
+    LOG(WARNING) << "Operation " << name << " begins while another runs: ignored";
+    return;
+  }
+  pending_sideload_ = false;
+  // Retire the last operation's failure before the very first redraw.
+  if (current_icon_ == ERROR) current_icon_ = NONE;
+  first_error_.clear();
+  arbiter_.RetireError();
+  // A new install owns a new, empty output buffer (the install console's text).
+  if (install) {
+    last_step_.clear();
+    command_preview_ = false;  // the real install now owns the console through reboot
+    installer_out_.clear();
+    ++installer_gen_;
+  }
+  // An install opens the live console (install_console.h), unless a console is up already.
+  if (install && Styled() && tiles_ && !fastbootd_logo_enabled_ && (!console_open_ || install_console_ || SideloadWakePending())) {
+    console_bg_uses_ = 0;
+    console_scroll_ = 0;
+    console_px_ = 0;
+    fling_v_ = 0;
+    console_lines_.clear();
+    console_size_ = -1;
+    console_read_at_ = 0;
+    console_log_ = "/tmp/recovery.log";
+    console_title_ = "CONSOLE";
+    console_open_ = install_console_ = true;
+  }
+  update_screen_locked();
+}
+
+void ScreenRecoveryUI::EndOperation(bool ok, const std::string& detail) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (!op_.End(ok, detail, now())) return;  // nothing ran (it ended before it began)
   update_screen_locked();
 }
 
 void ScreenRecoveryUI::SetProgressType(ProgressType type) {
   std::lock_guard<std::mutex> lg(updateMutex);
+  // An operation starts: its own progress page replaces the page left behind
+  // (a confirmation must not stay up with "Yes" lit while it runs).
+  if (type != EMPTY) page_hold_.Release();
+  // The operation is over: its last printed line is no step of the next one
+  // (the "Working" detail showed an old prompt until the first new line).
+  if (type == EMPTY) last_step_.clear();
   if (progressBarType != type) {
     progressBarType = type;
   }
@@ -1886,29 +2408,30 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
       }
     }
   }
-  // The newest non-empty printed line names the step that is running now (the
-  // installer's ui_print text); the Activity panel shows it.
-  for (size_t end = str.size(); end > 0;) {
-    size_t start = str.rfind('\n', end - 1);
-    start = start == std::string::npos ? 0 : start + 1;
-    std::string line = android::base::Trim(str.substr(start, end - start));
-    if (!line.empty() && !IsArtLine(line)) {
-      last_step_ = line;
-      break;
-    }
-    if (start == 0) break;
-    end = start - 1;
+  // Installation owns its steps explicitly. Keep recovery diagnostics in
+  // the log and first_error_ without replacing the current install step.
+  if (op_.kind() != operation::Kind::kInstall || op_.phase() != operation::Phase::kRunning) {
+    RecordStepLocked(str);
   }
   if (text_rows_ > 0 && text_cols_ > 0) {
     for (const char* ptr = str.c_str(); *ptr != '\0'; ++ptr) {
       // A full row of ASCII art (installer banner, rule of '*') is cut with
       // "..." instead of wrapping the rest under it out of its columns.
-      if (*ptr != '\n' && text_col_ >= text_cols_ && text_cols_ > 3 &&
+      if (*ptr != '\n' && text_col_ >= WrapCols() && WrapCols() > 3 &&
           IsArtLine(std::string(text_[text_row_], text_col_))) {
-        memcpy(text_[text_row_] + text_cols_ - 3, "...", 3);
+        memcpy(text_[text_row_] + WrapCols() - 3, "...", 3);
         continue;
       }
-      if (*ptr == '\n' || text_col_ >= text_cols_) {
+      if (*ptr != '\n' && text_col_ >= WrapCols()) {
+        // Wrap after the last space, '/', ',' or ':' of the row, so no word or
+        // build id is split; a row without one is broken where it is full.
+        char* row = text_[text_row_];
+        const size_t sp = log_layout::WrapAt(row, text_col_);
+        std::string carry = sp < text_col_ ? std::string(row + sp, text_col_ - sp) : std::string();
+        row[carry.empty() ? text_col_ : sp] = '\0';
+        text_row_ = (text_row_ + 1) % text_rows_;
+        text_col_ = carry.copy(text_[text_row_], WrapCols());
+      } else if (*ptr == '\n') {
         text_[text_row_][text_col_] = '\0';
         text_col_ = 0;
         text_row_ = (text_row_ + 1) % text_rows_;
@@ -1918,6 +2441,43 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap) 
     text_[text_row_][text_col_] = '\0';
     update_screen_locked();
   }
+}
+
+void ScreenRecoveryUI::RecordStepLocked(const std::string& str) {
+  for (size_t end = str.size(); end > 0;) {
+    size_t start = str.rfind('\n', end - 1);
+    start = start == std::string::npos ? 0 : start + 1;
+    std::string line = android::base::Trim(str.substr(start, end - start));
+    if (!line.empty() && !IsArtLine(line)) {
+      last_step_ = line;
+      op_.Step(line);
+      break;
+    }
+    if (start == 0) break;
+    end = start - 1;
+  }
+}
+
+void ScreenRecoveryUI::InstallStatus(const std::string& line) {
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    if (op_.kind() == operation::Kind::kInstall && op_.phase() == operation::Phase::kRunning) {
+      RecordStepLocked(line);
+    }
+  }
+  Print("%s\n", line.c_str());
+}
+
+void ScreenRecoveryUI::InstallerPrint(const std::string& line) {
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    if (op_.kind() == operation::Kind::kInstall && op_.phase() == operation::Phase::kRunning) {
+      RecordStepLocked(line);
+      installer_out_.push_back(line);
+      ++installer_gen_;
+    }
+  }
+  Print("%s\n", line.c_str());  // the log and the LOG page keep everything
 }
 
 void ScreenRecoveryUI::Print(const char* fmt, ...) {
@@ -1937,7 +2497,7 @@ void ScreenRecoveryUI::PrintOnScreenOnly(const char* fmt, ...) {
 void ScreenRecoveryUI::PutChar(char ch) {
   std::lock_guard<std::mutex> lg(updateMutex);
   if (ch != '\n') text_[text_row_][text_col_++] = ch;
-  if (ch == '\n' || text_col_ >= text_cols_) {
+  if (ch == '\n' || text_col_ >= WrapCols()) {
     text_col_ = 0;
     ++text_row_;
   }
@@ -1985,6 +2545,10 @@ static Point TouchPosition(const Point& p, int width, int height) {
 }
 
 void ScreenRecoveryUI::ShowFile(FILE* fp) {
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    page_hold_.Release();  // the file viewer draws the text buffer
+  }
   // Match draw_menu_and_text_buffer_locked, which reserves the activity bar.
   int bottom, top;
   {
@@ -2133,10 +2697,201 @@ std::unique_ptr<Menu> ScreenRecoveryUI::CreateMenu(const std::vector<std::string
 // Live console over the current page. Touch: upper half scrolls back, lower half
 // forward, the back arrow or the Console button closes. Keys: volume scrolls,
 // power or enter closes.
-void ScreenRecoveryUI::ShowConsole(const std::string& path) {
-  const std::string live_log = console_log_;
+// The /data unlock prompt. Touch: the keys of the pad; keys: volume or arrows
+// move the focus, power or enter presses it, digits and backspace type
+// directly, back skips. Needs the styled 1080 x 2400 page; elsewhere it
+// returns false and /data stays locked.
+bool ScreenRecoveryUI::AskCredential(int kind, const std::string& title, const std::string& message,
+                                     const std::string& error, int attempts, std::string* out) {
+  const auto k = kind == 2 ? credential::Kind::kPattern : kind == 1 ? credential::Kind::kPassword
+                                                                    : credential::Kind::kPin;
+  if (!Styled()) return false;
+  // Drop stale input only when the page first opens, and before it is drawn: on a
+  // retry the page stayed up during the check, so taps made then are meant for it.
+  if (attempts == 0) FlushKeys();
   {
     std::lock_guard<std::mutex> lg(updateMutex);
+    cred_pad_ = credential::Pad();
+    cred_pad_.kind = k;
+    cred_title_ = title;
+    cred_msg_ = message;
+    cred_err_ = error;
+    cred_attempts_ = attempts;
+    // Keep the preview source (including an explicit switch to LOG),
+    // but release foreground and gestures through retries and checking.
+    if (command_preview_) console_open_ = false;
+    cred_open_ = true;
+    update_screen_locked();
+  }
+  credential::Result result = credential::Result::kNone;
+  while (result == credential::Result::kNone) {
+    const InputEvent evt = WaitInputEvent();
+    std::lock_guard<std::mutex> lg(updateMutex);
+    if (evt.type() == EventType::EXTRA) {
+      if (evt.key() == static_cast<int>(KeyError::INTERRUPTED)) result = credential::Result::kSkip;
+      continue;
+    }
+    const size_t typed = cred_pad_.entry.size();
+    if (evt.type() == EventType::TOUCH) {
+      const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
+      result = cred_pad_.Press(cred_pad_.Hit(p.x(), p.y()));
+    } else {
+      const int key = evt.key();
+      if (key == KEY_UP || key == KEY_VOLUMEUP || key == KEY_LEFT) cred_pad_.MoveFocus(-1);
+      else if (key == KEY_DOWN || key == KEY_VOLUMEDOWN || key == KEY_RIGHT) cred_pad_.MoveFocus(1);
+      else if (key == KEY_POWER || key == KEY_ENTER) result = cred_pad_.Press(cred_pad_.focus);
+      else if (key == KEY_BACK || key == KEY_ESC) result = credential::Result::kSkip;
+      else if (key == KEY_BACKSPACE && !cred_pad_.entry.empty()) cred_pad_.entry.pop_back();
+      else if (k != credential::Kind::kPattern && key >= KEY_1 && key <= KEY_0)
+        cred_pad_.entry += key == KEY_0 ? '0' : static_cast<char>('1' + key - KEY_1);
+    }
+    if (cred_pad_.entry.size() > typed) cred_err_.clear();  // typing again clears the last error
+    update_screen_locked();
+  }
+  std::lock_guard<std::mutex> lg(updateMutex);
+  const bool submit = result == credential::Result::kSubmit;
+  if (submit) *out = cred_pad_.entry;
+  cred_pad_.Wipe();
+  if (submit) {
+    // The page stays up while the secret is checked; EndCredential() or the next
+    // AskCredential() follows.
+    cred_pad_ = credential::Pad();
+    cred_pad_.kind = k;
+    cred_msg_ = "Checking...";
+    cred_err_.clear();
+  } else {
+    cred_open_ = false;
+    if (command_preview_) console_open_ = install_console_;
+  }
+  update_screen_locked();
+  return submit;
+}
+
+// Runs on the input thread: a pattern drawn by dragging over the dots. Lifting
+// the finger submits it (as on the lock screen); too short a line starts over.
+bool ScreenRecoveryUI::OnTouchPath(const Point& raw, int phase) {
+  bool submit = false;
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    if (!cred_open_ || cred_pad_.kind != credential::Kind::kPattern) return false;
+    const auto p = TouchPosition(raw, ScreenWidth(), ScreenHeight());
+    const bool on_dot = cred_pad_.Trace(p.x(), p.y(), phase == 0);
+    if (phase == 0 && !on_dot) return false;  // a tap on Clear, OK or Skip
+    if (phase == 0) cred_err_.clear();
+    if (phase == 2) {
+      if (cred_pad_.Ready()) {
+        cred_pad_.focus = cred_pad_.OkIndex();
+        submit = true;
+      } else {
+        cred_pad_.entry.clear();
+        cred_err_ = "Connect at least 4 dots";
+      }
+    }
+    update_screen_locked();
+  }
+  if (submit) EnqueueKey(KEY_ENTER);
+  return true;
+}
+
+// This command is the first install after boot. ShowText and EndCredential
+// both draw immediately, so give them the installer surface before either
+// flip. On cancellation/setup failure the following ShowText shows the error.
+void ScreenRecoveryUI::CommandInstallPreview(bool enabled) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (enabled && Styled() && !console_open_) {
+    command_preview_ = console_open_ = install_console_ = true;
+    console_title_ = "CONSOLE";
+    console_lines_.clear();
+    console_bg_key_.clear();
+  } else if (!enabled && command_preview_) {
+    command_preview_ = console_open_ = install_console_ = false;
+    console_lines_.clear();
+    console_size_ = -1;
+    console_read_at_ = 0;
+  }
+}
+
+void ScreenRecoveryUI::EndCredential() {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (!cred_open_) return;
+  cred_pad_.Wipe();
+  cred_open_ = false;
+  if (command_preview_) console_open_ = install_console_;
+  update_screen_locked();
+}
+
+bool ScreenRecoveryUI::InstallPageLocked() const {
+  return install_console::InputThreadHandles(Styled() && max_stage == -1 && tiles_ && !fastbootd_logo_enabled_,
+                                             menu_ != nullptr, picker_ || cred_open_ || HasDashboard(),
+                                             ReaderWaiting(), console_open_, install_console_);
+}
+
+// The console over the install page, opened and closed on the input thread
+// (ShowConsole's own loop needs the main thread, which runs the installer).
+// The same controls as ShowConsole: the Console button or power with volume
+// up opens it; the button, the back arrow, power or back close it; volume scrolls.
+bool ScreenRecoveryUI::OnInstallInput(const InputEvent& evt) {
+  std::lock_guard<std::mutex> lg(updateMutex);
+  if (!InstallPageLocked()) return false;
+  install_console::Input in;
+  if (evt.type() == EventType::TOUCH) {
+    const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
+    in.touch = true;
+    in.on_button = theme_.is_default() ? InConsoleButton(p.x(), p.y()) : theme::PageConsoleOf(theme_).in(p.x(), p.y());
+    in.on_back = p.x() >= kBackX && p.x() <= kBackX + kBackSize && p.y() >= kBackY && p.y() <= kBackY + kBackSize;
+    in.on_pill = console_pill_w_ && p.x() >= console_pill_x_ && p.x() <= console_pill_x_ + console_pill_w_ &&
+                 p.y() >= console_pill_y_ - 20 && p.y() <= console_pill_y_ + console_pill_h_ + 20;
+    in.in_page = p.y() >= kPageTop && p.y() < kActivityTop;
+    in.upper = p.y() < (kPageTop + kActivityTop) / 2;
+  } else if (evt.type() == EventType::KEY) {
+    in.key = evt.key();
+    if (in.key == KEY_POWER) in.volup_held = IsKeyPressed(KEY_VOLUMEUP);
+  } else {
+    return false;
+  }
+  int delta = 0;
+  const auto act = install_console::Decide(console_open_, !ReaderWaiting(), in, std::max(1, console_rows_ - 2), &delta);
+  auto reset = [this] {
+    console_bg_uses_ = 0;  // the buffers hold the hero
+    console_scroll_ = 0;
+    console_px_ = 0;
+    fling_v_ = 0;
+    console_lines_.clear();
+    console_size_ = -1;
+    console_read_at_ = 0;
+  };
+  switch (act) {
+    case install_console::Act::kPass: return false;
+    case install_console::Act::kSwallow: return true;
+    case install_console::Act::kOpen:
+      reset();
+      console_log_ = "/tmp/recovery.log";
+      console_title_ = "CONSOLE";
+      console_open_ = install_console_ = true;
+      break;
+    case install_console::Act::kClose:
+      reset();
+      console_open_ = install_console_ = false;
+      break;
+    case install_console::Act::kJump:
+      fling_v_ = 0;
+      console_px_ = 0;
+      break;
+    case install_console::Act::kScroll:
+      fling_v_ = 0;
+      console_px_ += delta * console_line_h_;  // DrawConsole clamps
+      break;
+  }
+  update_screen_locked();
+  return true;
+}
+
+void ScreenRecoveryUI::ShowConsole(const std::string& path, bool refreshable) {
+  std::string live_log;
+  {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    if (refreshable && SideloadWakePending()) return;
+    live_log = console_log_;
     if (!path.empty()) {
       console_log_ = path;
       const size_t slash = path.find_last_of('/');
@@ -2153,7 +2908,8 @@ void ScreenRecoveryUI::ShowConsole(const std::string& path) {
     update_screen_locked();
   }
   for (;;) {
-    InputEvent evt = WaitInputEvent();
+    InputEvent evt = refreshable ? WaitForInput(true) : WaitInputEvent();
+    if (refreshable && SideloadWakePending()) break;
     int page;
     {
       std::lock_guard<std::mutex> lg(updateMutex);
@@ -2165,7 +2921,7 @@ void ScreenRecoveryUI::ShowConsole(const std::string& path) {
       continue;
     } else if (evt.type() == EventType::TOUCH) {
       const auto p = TouchPosition(evt.pos(), ScreenWidth(), ScreenHeight());
-      if (InConsoleButton(p.x(), p.y()) ||
+      if ((theme_.is_default() ? InConsoleButton(p.x(), p.y()) : theme::PageConsoleOf(theme_).in(p.x(), p.y())) ||
           (p.x() >= kBackX && p.x() <= kBackX + kBackSize && p.y() >= kBackY &&
            p.y() <= kBackY + kBackSize))
         break;
@@ -2199,6 +2955,7 @@ void ScreenRecoveryUI::ShowConsole(const std::string& path) {
   }
   FlushKeys();
   std::lock_guard<std::mutex> lg(updateMutex);
+  if (install_console_) return;  // the listener took over during ShowConsole
   console_open_ = false;
   fling_v_ = 0;
   console_log_ = live_log;
@@ -2229,6 +2986,16 @@ bool ScreenRecoveryUI::OnDrag(int dy, bool release, double velocity) {
       fling_v_ = 0;
       console_px_ += dy;  // finger down shows older lines
       drag_dirty_ = true;
+    }
+    return true;
+  }
+  // The theme gallery follows the finger and flings like the console.
+  if (picker_ && Styled()) {
+    if (release) {
+      picker_fling_v_ = std::abs(velocity) > 150 ? velocity : 0;
+    } else {
+      picker_fling_v_ = 0;
+      if (theme_picker::OnDrag(*picker_, dy)) drag_dirty_ = true;
     }
     return true;
   }
@@ -2272,6 +3039,15 @@ void ScreenRecoveryUI::StepFling(double t) {
     menu_fling_px_ -= step;
     if (step && !menu_->ScrollPixels(step)) menu_fling_v_ = 0;  // reached an end
     if (std::abs(menu_fling_v_) < 40) menu_fling_v_ = 0;
+    if (step) motion_frame_ = true;
+  }
+  if (picker_fling_v_ != 0 && picker_) {
+    picker_fling_px_ += picker_fling_v_ * dt;
+    picker_fling_v_ *= std::exp(-4.0 * dt);
+    const int step = static_cast<int>(picker_fling_px_);
+    picker_fling_px_ -= step;
+    if (step && !theme_picker::OnDrag(*picker_, step)) picker_fling_v_ = 0;  // reached an end
+    if (std::abs(picker_fling_v_) < 40) picker_fling_v_ = 0;
     if (step) motion_frame_ = true;
   }
 }
@@ -2367,6 +3143,21 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
   // Starts and displays the menu
   {
     std::lock_guard<std::mutex> lg(updateMutex);
+    if (refreshable && SideloadWakePending()) return static_cast<size_t>(Device::kDoSideload);
+    if (refreshable) EnterSideloadWaitingLocked();
+    // Retire the installer overlay before the menu's first frame. Otherwise
+    // dashboard taps hit invisible tiles and prompts stay behind the console.
+    if (install_console::EnterMenu(console_open_, install_console_)) {
+      fling_v_ = 0;
+      drag_dirty_ = false;
+      console_px_ = 0;
+      console_scroll_ = 0;
+      console_lines_.clear();
+      console_size_ = -1;
+      console_read_at_ = 0;
+    }
+    // The new page replaces the held one in the same complete frame.
+    page_hold_.Release();
     menu_ = std::move(menu);
     update_screen_locked();
   }
@@ -2374,7 +3165,11 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
   int selected = menu_->selection();
   int chosen_item = -1;
   while (chosen_item < 0) {
-    InputEvent evt = WaitInputEvent();
+    InputEvent evt = refreshable ? WaitForInput(true) : WaitInputEvent();
+    if (refreshable && SideloadWakePending() && evt.type() == EventType::KEY && evt.key() == KEY_AGAIN) {
+      chosen_item = Device::kDoSideload;
+      break;
+    }
     if (evt.type() == EventType::EXTRA) {
       if (evt.key() == static_cast<int>(KeyError::INTERRUPTED)) {
         // WaitKey() was interrupted.
@@ -2401,12 +3196,13 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
         std::lock_guard<std::mutex> lg(updateMutex);
         open_console = HasDashboard() && !theme_.is_default()
                            ? theme::HomeGeometry(theme_).console.in(p.x(), p.y())
-                           : InConsoleButton(p.x(), p.y());
+                           : theme_.is_default() ? InConsoleButton(p.x(), p.y())
+                                                 : theme::PageConsoleOf(theme_).in(p.x(), p.y());
       } else if (evt.type() == EventType::KEY) {
         open_console = evt.key() == KEY_POWER && IsKeyPressed(KEY_VOLUMEUP);
       }
       if (open_console) {
-        ShowConsole();
+        ShowConsole("", refreshable);
         continue;
       }
     }
@@ -2480,7 +3276,9 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
   }
 
   std::lock_guard<std::mutex> lg(updateMutex);
-  menu_.reset();
+  // Keep the page on screen until the next one is ready (page_hold.h).
+  if (Styled()) page_hold_.Leave(&menu_);
+  else menu_.reset();
   return chosen_item;
 }
 
@@ -2489,12 +3287,24 @@ size_t ScreenRecoveryUI::ShowMenu(const std::vector<std::string>& headers,
                                   bool menu_only,
                                   const std::function<int(int, bool)>& key_handler,
                                   bool refreshable) {
+  // Navigable menus (not menu_only confirmations) come back on the row the
+  // user left them on, so going back does not jump to the top.
+  const std::string sig = menu_only ? std::string() : page_hold::Signature(headers, items);
+  if (!menu_only && initial_selection == 0) {
+    const int remembered = page_hold_.Recall(sig, 0);
+    if (remembered >= 0 && static_cast<size_t>(remembered) < items.size()) initial_selection = remembered;
+  }
   auto menu = CreateMenu(headers, items, initial_selection);
   if (menu == nullptr) {
     return initial_selection;
   }
 
-  return ShowMenu(std::move(menu), menu_only, key_handler, refreshable);
+  const size_t chosen = ShowMenu(std::move(menu), menu_only, key_handler, refreshable);
+  if (!menu_only) {
+    if (chosen < items.size()) page_hold_.Remember(sig, static_cast<int>(chosen));
+    else if (chosen == static_cast<size_t>(Device::kGoBack)) page_hold_.Forget(sig);
+  }
+  return chosen;
 }
 
 size_t ScreenRecoveryUI::ShowPromptWipeDataMenu(const std::vector<std::string>& backup_headers,
@@ -2536,6 +3346,9 @@ bool ScreenRecoveryUI::WasTextEverVisible() {
 
 void ScreenRecoveryUI::ShowText(bool visible) {
   std::lock_guard<std::mutex> lg(updateMutex);
+  // A real switch (graphics page <-> text) drops the held page; ShowText(true)
+  // while text is already up changes nothing and must not flash the log.
+  if (show_text != visible) page_hold_.Release();
   show_text = visible;
   if (show_text) show_text_ever = true;
   update_screen_locked();
@@ -2580,6 +3393,9 @@ int ScreenRecoveryUI::SetSwCallback(int code, int value) {
   /* detect dual display */
   if (!gr_has_multiple_connectors()) { return -1; }
 
+  // The input thread: the progress thread may be drawing, so one lock for the
+  // blank frame, and both buffers owe a full frame afterwards.
+  std::unique_lock<std::mutex> lk(updateMutex);
   /* turn off all screen */
   gr_fb_blank(true, DirectRenderManager::DRM_INNER);
   gr_fb_blank(true, DirectRenderManager::DRM_OUTER);
@@ -2589,6 +3405,7 @@ int ScreenRecoveryUI::SetSwCallback(int code, int value) {
   /* turn on the screen */
   gr_fb_blank(false, value);
   TimedFlip();
+  full_pending_ = 2;
 
   /* set the retation */
   std::string rotation_str;
@@ -2609,6 +3426,7 @@ int ScreenRecoveryUI::SetSwCallback(int code, int value) {
   } else {  // "ROTATION_NONE" or unknown string
     gr_rotate(GRRotation::NONE);
   }
+  lk.unlock();
   Redraw();
 
   return 0;

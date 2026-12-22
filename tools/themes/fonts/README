@@ -1,0 +1,12 @@
+OFL fonts the theme builder (tools/themes/build.py) bakes into minui font
+atlases and title sprites. Shipped so a build does not depend on the host's
+fonts. All are SIL Open Font License 1.1; each family's licence is the
+matching *-OFL.txt file. Sources: github.com/google/fonts (ofl/).
+
+Inter (VF)            neutral grotesk: oneui, glass, brutalist (Black)
+JetBrains Mono (VF)   terminal, HUD, console type
+Space Grotesk (VF)    geometric grotesk: material, card themes
+Barlow Condensed      condensed grotesk: brutalist / industrial display
+Nunito (VF)           rounded: material-you, oneui pills
+VT323                 retro CRT
+Noto Sans Mono/Serif  e-ink and fallback mono
